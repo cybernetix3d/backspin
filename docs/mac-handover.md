@@ -1,0 +1,66 @@
+# Picking this up on the Mac
+
+Written 2026-12-14 on the Windows PC. Read this first, then `docs/2026-12-14-dj-app-design.md` (the
+approved design) and the "Rulings" section at the end of `docs/2026-12-14-dj-app-build-plan-phase-0-and-1.md`.
+
+## What this is
+
+Backspin: Tim's own two-deck DJ app for the AlphaTheta DDJ-FLX4, in the spirit of rekordbox.
+Electron + React + TypeScript. The Mac (M2, FLX4 on USB-C) is his main DJ machine.
+
+## Getting it running
+
+```
+npm install
+npm run build
+npm start
+```
+
+Tests: `npx vitest run` (68 should pass). Rust is not needed on the Mac yet.
+
+## State of the build
+
+Phase 1 (two working decks) is built and passes its automated tests. On Windows with the FLX4:
+play, cue, tempo fader, jog, load buttons and lights work; tempo fader direction is confirmed.
+
+On the Mac nothing has been run. The app will start on the browser-audio path
+(`src/audio/worklet/engine.worklet.ts`, set up in `Engine.startWeb` in `src/audio/engine.ts`),
+because the native output module (`native/`) is Windows-only.
+
+## First jobs on the Mac, in order
+
+1. **Does it start and play at all?** `npm start`, load a track with the on-screen Load button, press Play.
+2. **Get sound to the FLX4 on four channels.** `startWeb` currently opens the default output in
+   stereo. It needs to pick the FLX4 (`AudioContext` `sinkId`, device found by label via
+   `navigator.mediaDevices.enumerateDevices()`), set `destination.channelCount = 4` with
+   `channelInterpretation = 'discrete'`, and create the worklet node with `outputChannelCount: [4]`.
+   `mixBlock` already writes master to channels 1-2 and headphones to 3-4. `spike/spike.js` has a
+   working version of this device setup from the Windows hardware check.
+3. **Measure the delay** (`baseLatency + outputLatency`). Target 20 ms or less, and Tim's hands decide.
+   If the browser path is too slow on macOS, the plan is a macOS backend for the native module
+   (CoreAudio, e.g. through the `cpal` crate) behind the same interface as `native/src/wasapi_out.rs`.
+4. **Run `docs/phase1-checklist.md`** with Tim. Still unmeasured: one full jog turn should move about
+   1.8 s (`JOG_TICKS_PER_REV` in `src/controller/flx4.ts`), and the jog top is assumed to send CC 22.
+
+## Known faults
+
+- **Windows only:** sound once turned slow and distorted after about a minute. Never reproduced;
+  see the last section of `docs/phase0-results.md`.
+- **Loading a track while the other deck plays caused a click** in long test runs on Windows
+  (2 to 4 underruns at the moment of the load). Not fixed. Check whether it happens on the Mac.
+- Until the mixer exists (Phase 2), both decks play at full volume to both master and headphones.
+
+## How Tim works
+
+- He dictates; read typos tolerantly. Discuss before anything non-trivial, be brief, plain language.
+- No coloured stripes on the edges of cards or panels. The approved look is `docs/design/mockup.html`
+  and `src/renderer/src/styles/tokens.css`.
+- No attribution lines in commits. Ask before pushing.
+- `spike/` is throwaway from the hardware check; delete it once the Mac passes.
+
+## Developer aids
+
+- `DJ_SELFTEST=<audio file>` loads and plays a file, prints a report and quits.
+  `DJ_SELFTEST_SECONDS=<n>` adds a long two-deck run; `DJ_SELFTEST_SHOT=<png>` saves a picture.
+- `node scripts/make-test-tone.mjs <out.wav> <seconds> [0 for silence]` makes a test file.
+- The app prints `[audio]` lines (output opened, dropouts, health every 10 s on the native path).

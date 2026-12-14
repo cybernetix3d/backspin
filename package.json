@@ -1,5 +1,5 @@
 {
-  "name": "dj-app",
+  "name": "backspin",
   "version": "1.0.0",
   "description": "Two-deck DJ app for the DDJ-FLX4",
   "main": "./out/main/index.js",

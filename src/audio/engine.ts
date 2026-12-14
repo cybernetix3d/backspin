@@ -132,7 +132,7 @@ export class Engine {
       for (const cb of this.dropoutListeners) cb(this.dropouts)
     } else if (ev.type === 'dropouts') {
       this.dropouts = ev.count
-      console.info('[audio] dropouts ' + ev.count)
+      console.info(`[audio] ${new Date().toLocaleTimeString()} dropouts ${ev.count}, ${ev.msSinceCommand} ms after ${ev.lastCommand}`)
       for (const cb of this.dropoutListeners) cb(ev.count)
     } else if (ev.type === 'loadRefused') {
       for (const cb of this.refusedListeners) cb(ev.deck)

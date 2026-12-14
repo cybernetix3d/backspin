@@ -43,6 +43,9 @@ let controllerWasUsed = false
 let lastState = 0
 let lastStats = 0
 let lastDropouts = 0
+/** What the engine was last asked to do, to help explain a dropout. */
+let lastCommand = 'start'
+let lastCommandAt = 0
 let retryTimer: ReturnType<typeof setTimeout> | null = null
 let running = false
 let tickQueued = false
@@ -129,7 +132,7 @@ function postState(): void {
     const count = native.stats().underruns
     if (count !== lastDropouts) {
       lastDropouts = count
-      post({ type: 'dropouts', count })
+      post({ type: 'dropouts', count, lastCommand, msSinceCommand: Math.round(now - lastCommandAt) })
     }
   }
 }
@@ -192,6 +195,10 @@ function recheckDevices(): void {
 onmessage = (ev: MessageEvent<EngineRequest>): void => {
   const m = ev.data
   if (m.type === 'cmd') {
+    if (m.cmd.type !== 'scratchMove' && m.cmd.type !== 'nudge' && m.cmd.type !== 'setRate') {
+      lastCommand = m.cmd.type
+      lastCommandAt = performance.now()
+    }
     if (!core.apply(m.cmd)) post({ type: 'loadRefused', deck: m.cmd.deck })
     // With no sound card the loop is stopped, so report changes directly.
     if (output === null) post({ type: 'state', state: core.state() })

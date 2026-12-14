@@ -58,5 +58,5 @@ export type EngineEvent =
   | { type: 'output'; info: OutputInfo | null; reason: string }
   | { type: 'loadRefused'; deck: DeckId }
   /** Times the sound card ran out of audio since the output opened. Sent when it changes. */
-  | { type: 'dropouts'; count: number }
+  | { type: 'dropouts'; count: number; lastCommand: string; msSinceCommand: number }
   | { type: 'fatal'; message: string }

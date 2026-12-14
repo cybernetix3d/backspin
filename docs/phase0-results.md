@@ -1,5 +1,15 @@
 # Phase 0 hardware check results
 
+## MacBook Air M2 (2026-12-14, Electron 45.7.0 / Chromium 156, browser-audio path)
+
+| Check | Result |
+|---|---|
+| 4-channel output | Pass. `maxChannelCount` 4 on `DDJ-FLX4 (2b73:0045)`, 44100 Hz. macOS names the channels MASTER L, MASTER R, PHONES L, PHONES R. |
+| Master on channels 1-2 | Pass (Tim). Once silent at first; the app's routing was correct, so the cause was outside the app. |
+| Headphones on channels 3-4 | Pass (Tim). |
+| Latency | Pass. 128-frame buffer: 2.9 ms + 8 ms = about 11 ms. `interactive`: about 20 ms. CoreAudio fixed part 2.6 ms. Tim: 11 ms feels tighter. |
+| Dropouts | None in a 3-minute two-deck run at 11 ms, including a load onto deck B while A played. |
+
 ## Windows 11 PC (2026-12-14, Electron 45.7.0 / Chromium 156)
 
 | Check | Result |

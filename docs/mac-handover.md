@@ -42,6 +42,16 @@ because the native output module (`native/`) is Windows-only.
 4. **Run `docs/phase1-checklist.md`** with Tim. Still unmeasured: one full jog turn should move about
    1.8 s (`JOG_TICKS_PER_REV` in `src/controller/flx4.ts`), and the jog top is assumed to send CC 22.
 
+## Progress on the Mac (2026-12-14, end of day)
+
+- Jobs 1-3 done: the app runs, sound goes to the FLX4 on 4 channels (master and headphones both heard),
+  delay is about 11 ms with no dropouts in a 3-minute run. Tim: 11 ms feels tighter than 20 ms.
+- Job 4 started. Jog measured by hand (single turns, about 5-8% error): top is CC 22 as assumed,
+  about 750-800 ticks a turn; edge is CC 21, about 950-1030 ticks a turn. The code uses 720 for both.
+  Next: Tim does 5 full turns on the top and 5 on the edge for exact figures, then set separate
+  top and edge values in `src/controller/flx4.ts`. Then the rest of `docs/phase1-checklist.md`
+  (lines 1, 3, 5-14, and the 30-minute run on line 15).
+
 ## Known faults
 
 - **Windows only:** sound once turned slow and distorted after about a minute. Never reproduced;

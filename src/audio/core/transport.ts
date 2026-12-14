@@ -116,7 +116,8 @@ export class DeckTransport {
         this.playing = false
         return
       case 'cueDown':
-        if (this.playing) {
+        if (this.playing || this.pos >= this.length) {
+          // At the very end there is nothing to preview or mark: go back to the cue.
           this.playing = false
           this.jump(this.cue)
         } else if (Math.abs(this.pos - this.cue) < 0.5) {
@@ -261,9 +262,12 @@ export class DeckTransport {
 
   /** Move instantly, cross-fading from what was just heard so there is no click. */
   private jump(position: number): void {
-    this.tailL = this.lastL
-    this.tailR = this.lastR
-    this.tailGain = this.lastL !== 0 || this.lastR !== 0 ? 1 : 0
+    // Two jumps before any audio is rendered: keep fading the first one's tail.
+    if (this.lastL !== 0 || this.lastR !== 0 || this.tailGain === 0) {
+      this.tailL = this.lastL
+      this.tailR = this.lastR
+      this.tailGain = this.lastL !== 0 || this.lastR !== 0 ? 1 : 0
+    }
     this.lastL = 0
     this.lastR = 0
     this.gain = 0

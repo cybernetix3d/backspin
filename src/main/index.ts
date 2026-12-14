@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, session, shell } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, session } from 'electron'
 import { existsSync } from 'fs'
 import { readFile, writeFile } from 'fs/promises'
 import { extname, join } from 'path'
@@ -40,10 +40,9 @@ function createWindow(): void {
   })
 
   // The app is offline-only: never open or navigate to anything external in-app.
-  mainWindow.webContents.setWindowOpenHandler((details) => {
-    shell.openExternal(details.url)
-    return { action: 'deny' }
-  })
+  mainWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+  // A file dropped in the wrong place must not replace the app with that file.
+  mainWindow.webContents.on('will-navigate', (event) => event.preventDefault())
 
   if (is.dev && process.env['ELECTRON_RENDERER_URL']) {
     mainWindow.loadURL(process.env['ELECTRON_RENDERER_URL'])

@@ -73,15 +73,22 @@ export class Session {
   private readonly previous: (DeckTrack | null)[] = [null, null]
   private readonly noticeTimer: (ReturnType<typeof setTimeout> | null)[] = [null, null]
   private readonly peaksWorker = new PeaksWorker()
-  private readonly peaksWaiting = new Map<number, (r: PeaksReply) => void>()
+  private readonly peaksWaiting = new Map<number, { resolve: (r: PeaksReply) => void; reject: (e: Error) => void }>()
   private peaksId = 0
 
   private constructor(readonly engine: Engine) {
     this.peaksWorker.onmessage = (ev: MessageEvent<PeaksReply>): void => {
       const done = this.peaksWaiting.get(ev.data.id)
       this.peaksWaiting.delete(ev.data.id)
-      done?.(ev.data)
+      done?.resolve(ev.data)
     }
+    // If the worker fails, every load waiting on it fails too, rather than hanging.
+    const failAll = (): void => {
+      for (const w of this.peaksWaiting.values()) w.reject(new Error('waveform worker failed'))
+      this.peaksWaiting.clear()
+    }
+    this.peaksWorker.onerror = failAll
+    this.peaksWorker.onmessageerror = failAll
   }
 
   static async start(): Promise<Session> {
@@ -159,7 +166,12 @@ export class Session {
     const decoded = await decodeTrack(new OfflineAudioContext(2, 1, rate), bytes)
     if (!decoded.ok) return fail(decoded.reason === 'too-long' ? NOTICES.tooLong : NOTICES.unreadable)
 
-    const peaks = await this.computePeaks(decoded.channels)
+    let peaks: PeaksReply
+    try {
+      peaks = await this.computePeaks(decoded.channels)
+    } catch {
+      return fail(NOTICES.unreadable)
+    }
     if (token !== this.loadToken[deck]) return // a newer load took over
     if (this.refuseIfPlaying(deck)) {
       this.patchDeck(deck, { loading: false })
@@ -186,9 +198,9 @@ export class Session {
   }
 
   private computePeaks(channels: Float32Array[]): Promise<PeaksReply> {
-    return new Promise((resolve) => {
+    return new Promise((resolve, reject) => {
       const id = ++this.peaksId
-      this.peaksWaiting.set(id, resolve)
+      this.peaksWaiting.set(id, { resolve, reject })
       const req: PeaksRequest = {
         id,
         channels,

@@ -48,7 +48,8 @@ export class MidiLink {
       }
     }
     this.output = output
-    const now = input !== null
+    // Connected means both directions: lights sent before the output exists would be lost.
+    const now = input !== null && output !== null
     if (now !== this.wasConnected) {
       this.wasConnected = now
       for (const cb of this.connectionListeners) cb(now)

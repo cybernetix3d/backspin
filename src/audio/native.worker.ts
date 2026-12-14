@@ -42,6 +42,10 @@ let controllerWasUsed = false
 let lastState = 0
 let retryTimer: ReturnType<typeof setTimeout> | null = null
 let running = false
+let tickQueued = false
+let lastNullReason = ''
+/** After a plug event, look again at these delays: the sound card can show up after the MIDI port. */
+const RECHECK_MS = [400, 1200, 3000]
 
 function tryOpen(name: string, ring: number): StreamInfo | null {
   if (native === null) return null
@@ -77,10 +81,13 @@ function openBest(): void {
   if (info === null && !controllerWasUsed) info = tryOpen('', RING_SHARED)
   if (info === null) {
     output = null
-    post({ type: 'output', info: null, reason: controllerWasUsed ? 'controller-lost' : 'no-device' })
+    const reason = controllerWasUsed ? 'controller-lost' : 'no-device'
+    if (reason !== lastNullReason) post({ type: 'output', info: null, reason })
+    lastNullReason = reason
     scheduleRetry()
     return
   }
+  lastNullReason = ''
   if (isController) controllerWasUsed = true
   native.boostThread()
   core.setOutputRate(info.sampleRate)
@@ -119,10 +126,13 @@ function postState(): void {
 const chan = new MessageChannel()
 chan.port1.onmessage = tick
 function next(): void {
+  if (tickQueued) return // never run two loops at once
+  tickQueued = true
   chan.port2.postMessage(0)
 }
 
 function tick(): void {
+  tickQueued = false
   if (native === null || output === null) {
     running = false
     return
@@ -137,7 +147,8 @@ function tick(): void {
     }
     output = null
     running = false
-    post({ type: 'output', info: null, reason: controllerWasUsed ? 'controller-lost' : 'device-lost' })
+    lastNullReason = controllerWasUsed ? 'controller-lost' : 'device-lost'
+    post({ type: 'output', info: null, reason: lastNullReason })
     post({ type: 'state', state: core.state() })
     scheduleRetry()
     return
@@ -150,6 +161,22 @@ function tick(): void {
   next()
 }
 
+/** Move to the controller's sound card when it appears; reopen if there is no output. */
+function recheckDevices(): void {
+  if (output !== null && !output.controller && controllerPresent()) {
+    try {
+      native?.closeOutput()
+    } catch {
+      /* ignore */
+    }
+    output = null
+    running = false
+    openBest()
+  } else if (output === null) {
+    openBest()
+  }
+}
+
 onmessage = (ev: MessageEvent<EngineRequest>): void => {
   const m = ev.data
   if (m.type === 'cmd') {
@@ -157,19 +184,8 @@ onmessage = (ev: MessageEvent<EngineRequest>): void => {
     // With no sound card the loop is stopped, so report changes directly.
     if (output === null) post({ type: 'state', state: core.state() })
   } else if (m.type === 'devicesChanged') {
-    // Move to the controller's sound card when it appears.
-    if (output !== null && !output.controller && controllerPresent()) {
-      try {
-        native?.closeOutput()
-      } catch {
-        /* ignore */
-      }
-      output = null
-      running = false
-      openBest()
-    } else if (output === null) {
-      openBest()
-    }
+    recheckDevices()
+    for (const ms of RECHECK_MS) setTimeout(recheckDevices, ms)
   } else if (m.type === 'init') {
     controllerName = m.controllerName
     try {

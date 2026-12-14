@@ -158,6 +158,34 @@ describe('DeckTransport', () => {
     expect(t.state().positionSec).toBeCloseTo((2 * BLOCK) / SR, 9)
   })
 
+  test('cue at the end of the track goes back to the cue point', () => {
+    const t = loaded()
+    t.apply({ type: 'seek', deck, seconds: 0.3 })
+    t.apply({ type: 'cueDown', deck })
+    t.apply({ type: 'cueUp', deck })
+    t.apply({ type: 'seek', deck, seconds: 0.999 })
+    t.apply({ type: 'play', deck })
+    run(t, 100) // runs off the end and stops
+    t.apply({ type: 'cueDown', deck })
+    t.apply({ type: 'cueUp', deck })
+    expect(t.state().cueSec).toBeCloseTo(0.3, 9)
+    expect(t.state().positionSec).toBeCloseTo(0.3, 9)
+    t.apply({ type: 'play', deck })
+    expect(t.state().playing).toBe(true)
+  })
+
+  test('two jumps in a row still fade out what was playing', () => {
+    const t = loaded()
+    t.apply({ type: 'seek', deck, seconds: 0.5 })
+    t.apply({ type: 'play', deck })
+    run(t, 4)
+    t.apply({ type: 'pause', deck })
+    t.apply({ type: 'seek', deck, seconds: 0.1 })
+    t.apply({ type: 'seek', deck, seconds: 0.2 })
+    const { l } = run(t, 1)
+    expect(l[0]).toBeGreaterThan(0.4) // the old sound fades, it is not cut
+  })
+
   test('load is refused while playing', () => {
     const t = loaded()
     t.apply({ type: 'play', deck })

@@ -11,7 +11,7 @@
 //   Jog turn, top      B0 22       B1 22       relative, centre 40
 //   Jog turn, side     B0 21       B1 21       relative, centre 40
 //   Jog turn, no vinyl B0 23       B1 23       treated as side
-//   Tempo fader        B0 00 + 20  B1 00 + 20  14-bit: coarse then fine
+//   Tempo fader        B0 00 + 20  B1 00 + 20  14-bit: coarse then fine; 0 = top = slowest
 //   Load               96 46       96 47
 //   Browse turn        B6 40                   01 = one step right, 7F = one left
 //   Browse press       96 41
@@ -36,10 +36,10 @@ export type Led = { type: 'play' | 'cue'; deck: DeckId }
 export const JOG_TICKS_PER_REV = 720
 
 /**
- * The fader reports 0 at its fast end. Taken from the Mixxx mapping, not yet
- * confirmed on the hardware: if the fader works backwards, flip this.
+ * The fader reports 0 at the top (slow end) and 16383 at the bottom (fast end).
+ * Confirmed on Tim's unit, 2026-12-14.
  */
-const TEMPO_ZERO_IS_FAST = true
+const TEMPO_ZERO_IS_FAST = false
 
 const NOTE_PLAY = 0x0b
 const NOTE_CUE = 0x0c

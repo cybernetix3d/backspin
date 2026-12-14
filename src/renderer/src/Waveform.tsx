@@ -3,7 +3,7 @@ import type { DeckId } from '../../shared/types'
 import type { DeckTrack, Session } from './session'
 import { cssVar, fitCanvas, livePosition, useFrame } from './useFrame'
 
-/** Seconds of audio shown across the scrolling waveform. */
+/** Seconds of playing time shown across the scrolling waveform. */
 const ZOOM_SECONDS = 8
 
 interface Props {
@@ -22,7 +22,7 @@ export function ZoomWave({ session, deck, track }: Props): React.JSX.Element {
     colors.current = { main: cssVar(`--${letter}`), cue: cssVar('--text') }
   }, [letter])
 
-  const last = useRef({ pos: -1, track: null as DeckTrack | null, cue: -1 })
+  const last = useRef({ pos: -1, track: null as DeckTrack | null, cue: -1, rate: 1 })
 
   useFrame((now) => {
     const canvas = canvasRef.current
@@ -31,7 +31,8 @@ export function ZoomWave({ session, deck, track }: Props): React.JSX.Element {
     const s = session.engine.state[deck]
     const pos = track === null ? 0 : livePosition(s, session.engine.stateAt, now)
     const was = last.current
-    if (!resized && was.pos === pos && was.track === track && was.cue === s.cueSec) return
+    if (!resized && was.pos === pos && was.track === track && was.cue === s.cueSec && was.rate === s.rate) return
+    was.rate = s.rate
     was.pos = pos
     was.track = track
     was.cue = s.cueSec
@@ -45,11 +46,14 @@ export function ZoomWave({ session, deck, track }: Props): React.JSX.Element {
 
     const { min, max, samplesPerBucket } = track.zoom
     const bucketsPerSec = track.sampleRate / samplesPerBucket
-    const pxPerSec = w / ZOOM_SECONDS
+    // The width always shows the same playing time, so a faster track is squeezed
+    // and a slower one stretched: beats on the two decks line up when tempos match.
+    const span = ZOOM_SECONDS * Math.min(4, Math.max(0.25, s.rate))
+    const pxPerSec = w / span
     const pxPerBucket = pxPerSec / bucketsPerSec
-    const t0 = pos - ZOOM_SECONDS / 2
+    const t0 = pos - span / 2
     const first = Math.max(0, Math.floor(t0 * bucketsPerSec))
-    const lastBucket = Math.min(min.length - 1, Math.ceil((t0 + ZOOM_SECONDS) * bucketsPerSec))
+    const lastBucket = Math.min(min.length - 1, Math.ceil((t0 + span) * bucketsPerSec))
     const mid = h / 2
     const scale = mid * 0.94
     const barWidth = Math.max(1, pxPerBucket + 0.5)

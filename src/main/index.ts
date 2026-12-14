@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, session } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, powerSaveBlocker, session } from 'electron'
 import { existsSync } from 'fs'
 import { readFile, writeFile } from 'fs/promises'
 import { extname, join } from 'path'
@@ -6,6 +6,13 @@ import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import { AUDIO_EXTENSIONS } from '../shared/types'
 
 const ALLOWED_PERMISSIONS = new Set(['midi', 'midiSysex', 'media', 'speaker-selection'])
+
+// Windows and Chromium both slow down apps whose window is hidden or covered.
+// For a DJ app that means crackling sound, so opt out of all of it.
+app.commandLine.appendSwitch('disable-renderer-backgrounding')
+app.commandLine.appendSwitch('disable-background-timer-throttling')
+app.commandLine.appendSwitch('disable-backgrounding-occluded-windows')
+app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion')
 
 function isAudioPath(path: string): boolean {
   return AUDIO_EXTENSIONS.includes(extname(path).slice(1).toLowerCase())
@@ -26,8 +33,15 @@ function createWindow(): void {
       nodeIntegration: false,
       // The sound engine's worker loads the native output module.
       nodeIntegrationInWorker: true,
+      // Sound must not slow down when another window is in front.
+      backgroundThrottling: false,
       sandbox: false
     }
+  })
+
+  // Sound engine reports go to the terminal the app was started from.
+  mainWindow.webContents.on('console-message', (details) => {
+    if (details.message.startsWith('[audio]')) console.log(details.message)
   })
 
   mainWindow.on('ready-to-show', () => {
@@ -95,6 +109,7 @@ app.whenReady().then(() => {
     app.quit()
   })
 
+  powerSaveBlocker.start('prevent-app-suspension')
   createWindow()
 
   app.on('activate', () => {

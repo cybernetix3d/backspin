@@ -46,6 +46,8 @@ export interface View {
   output: OutputInfo | null
   /** False until the engine has first reported in. */
   outputKnown: boolean
+  /** Times the sound has dropped out on the current output. */
+  dropouts: number
 }
 
 function splitName(path: string): { name: string; kind: string } {
@@ -65,7 +67,8 @@ export class Session {
     controllerConnected: false,
     controllerSeen: false,
     output: null,
-    outputKnown: false
+    outputKnown: false,
+    dropouts: 0
   }
 
   private readonly listeners = new Set<() => void>()
@@ -98,6 +101,7 @@ export class Session {
     })
     const session = new Session(engine)
     engine.onOutput((info) => session.patch({ output: info, outputKnown: true }))
+    engine.onDropouts((count) => session.patch({ dropouts: count }))
     engine.onLoadRefused((deck) => {
       // The deck started playing while the file was being read.
       session.patchDeck(deck, { track: session.previous[deck] })

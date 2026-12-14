@@ -19,6 +19,7 @@ interface Native {
   write(buf: Float32Array): number
   waitForSpace(frames: number, timeoutMs: number): number
   closeOutput(): void
+  stats(): { underruns: number; fillFrames: number }
   boostThread(): boolean
 }
 declare const require: (id: string) => unknown
@@ -40,6 +41,8 @@ let output: OutputInfo | null = null
 /** Once the controller has carried the sound, never fall back to the PC speakers mid-session. */
 let controllerWasUsed = false
 let lastState = 0
+let lastStats = 0
+let lastDropouts = 0
 let retryTimer: ReturnType<typeof setTimeout> | null = null
 let running = false
 let tickQueued = false
@@ -88,6 +91,7 @@ function openBest(): void {
     return
   }
   lastNullReason = ''
+  lastDropouts = 0
   if (isController) controllerWasUsed = true
   native.boostThread()
   core.setOutputRate(info.sampleRate)
@@ -120,6 +124,14 @@ function postState(): void {
   if (now - lastState < STATE_INTERVAL_MS) return
   lastState = now
   post({ type: 'state', state: core.state() })
+  if (now - lastStats > 1000 && native !== null) {
+    lastStats = now
+    const count = native.stats().underruns
+    if (count !== lastDropouts) {
+      lastDropouts = count
+      post({ type: 'dropouts', count })
+    }
+  }
 }
 
 // Yield to the message queue between blocks so commands get through.

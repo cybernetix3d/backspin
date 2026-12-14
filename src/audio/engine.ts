@@ -38,10 +38,13 @@ export class Engine {
   /** Time `state` arrived (performance.now), for smoothing positions between updates. */
   stateAt = 0
   output: OutputInfo | null = null
+  /** Times the sound has dropped out on the current output. */
+  dropouts = 0
 
   private readonly stateListeners = new Set<(s: EngineState) => void>()
   private readonly outputListeners = new Set<OutputListener>()
   private readonly refusedListeners = new Set<(deck: DeckId) => void>()
+  private readonly dropoutListeners = new Set<(count: number) => void>()
   private post: (req: EngineRequest, transfer?: Transferable[]) => void = () => {}
 
   static async create(options: EngineOptions): Promise<Engine> {
@@ -124,6 +127,13 @@ export class Engine {
     } else if (ev.type === 'output') {
       this.output = ev.info
       for (const cb of this.outputListeners) cb(ev.info, ev.reason)
+      if (ev.info !== null) this.dropouts = 0
+      console.info('[audio] output ' + JSON.stringify(ev.info) + ' ' + ev.reason)
+      for (const cb of this.dropoutListeners) cb(this.dropouts)
+    } else if (ev.type === 'dropouts') {
+      this.dropouts = ev.count
+      console.info('[audio] dropouts ' + ev.count)
+      for (const cb of this.dropoutListeners) cb(ev.count)
     } else if (ev.type === 'loadRefused') {
       for (const cb of this.refusedListeners) cb(ev.deck)
     }
@@ -149,6 +159,11 @@ export class Engine {
     this.outputListeners.add(cb)
     cb(this.output, '')
     return () => this.outputListeners.delete(cb)
+  }
+
+  onDropouts(cb: (count: number) => void): () => void {
+    this.dropoutListeners.add(cb)
+    return () => this.dropoutListeners.delete(cb)
   }
 
   onLoadRefused(cb: (deck: DeckId) => void): () => void {

@@ -34,6 +34,11 @@ function Screen({ session }: { session: Session }): React.JSX.Element {
           <span className="chip">No controller, preview only</span>
         )}
         <span className={`chip${out.warn ? ' warn' : ''}`}>{out.text}</span>
+        {view.dropouts > 0 ? (
+          <span className="chip warn" role="status">
+            {view.dropouts === 1 ? '1 sound dropout' : `${view.dropouts} sound dropouts`}
+          </span>
+        ) : null}
       </header>
 
       <div className="waves">

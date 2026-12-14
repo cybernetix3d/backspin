@@ -34,15 +34,15 @@ describe('Flx4Decoder', () => {
 
   test('tempo joins the coarse and fine bytes', () => {
     const dec = new Flx4Decoder()
-    // The fader sends 0 at the fast end (bottom) and 16383 at the slow end (top).
+    // The fader sends 0 at the top (slow end) and 16383 at the bottom (fast end).
     expect(d([0xb0, 0x00, 0x00], dec)).toBeNull()
-    const fast = d([0xb0, 0x20, 0x00], dec)
-    expect(fast).toMatchObject({ type: 'tempo', deck: 0 })
-    expect((fast as { fader01: number }).fader01).toBeCloseTo(1, 4)
+    const slow = d([0xb0, 0x20, 0x00], dec)
+    expect(slow).toMatchObject({ type: 'tempo', deck: 0 })
+    expect((slow as { fader01: number }).fader01).toBeCloseTo(0, 4)
 
     d([0xb0, 0x00, 0x7f], dec)
-    const slow = d([0xb0, 0x20, 0x7f], dec) as { fader01: number }
-    expect(slow.fader01).toBeCloseTo(0, 4)
+    const fast = d([0xb0, 0x20, 0x7f], dec) as { fader01: number }
+    expect(fast.fader01).toBeCloseTo(1, 4)
 
     d([0xb1, 0x00, 0x40], dec)
     const mid = d([0xb1, 0x20, 0x00], dec) as { fader01: number; deck: number }
@@ -54,7 +54,7 @@ describe('Flx4Decoder', () => {
     const dec = new Flx4Decoder()
     d([0xb0, 0x00, 0x7f], dec)
     d([0xb1, 0x00, 0x00], dec)
-    expect((d([0xb0, 0x20, 0x7f], dec) as { fader01: number }).fader01).toBeCloseTo(0, 4)
+    expect((d([0xb0, 0x20, 0x7f], dec) as { fader01: number }).fader01).toBeCloseTo(1, 4)
   })
 
   test('load buttons and browse', () => {

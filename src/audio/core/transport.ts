@@ -1,0 +1,273 @@
+import type { DeckState, EngineCommand } from '../../shared/types'
+
+/** Starts, stops and jumps are smoothed over this long so they never click. */
+const RAMP_SECONDS = 0.005
+/** A jog movement is spread over this long so scratching is smooth, not stepped. */
+const SCRATCH_SPREAD_SECONDS = 0.008
+
+type TransportCommand = Exclude<EngineCommand, { type: 'load' }>
+
+/**
+ * One deck's playback: where it is in the track, how fast it moves, and the
+ * audio that comes out. Pure maths with no browser dependencies.
+ *
+ * `process` runs on the audio thread: it must never allocate.
+ * Positions are kept in source samples (fractional).
+ */
+export class DeckTransport {
+  private readonly outRate: number
+  private readonly rampStep: number
+  private readonly scratchSpreadFrames: number
+
+  private left: Float32Array | null = null
+  private right: Float32Array | null = null
+  private length = 0
+  private srcRate = 0
+  /** Source samples advanced per output frame at rate 1. */
+  private ratio = 1
+
+  private pos = 0
+  private cue = 0
+  private rate = 1
+  private bend = 0
+  private playing = false
+  /** Cue button held at the cue point: sounds like playing, returns on release. */
+  private cueHold = false
+
+  private scratching = false
+  private scratchPending = 0
+  private scratchRemain = 0
+
+  /** Gain of the main read position, ramped between 0 and 1. */
+  private gain = 0
+  private lastL = 0
+  private lastR = 0
+  /** After a jump the last sample heard fades out here while the new spot fades in. */
+  private tailL = 0
+  private tailR = 0
+  private tailGain = 0
+
+  constructor(outputSampleRate: number) {
+    this.outRate = outputSampleRate
+    this.rampStep = 1 / (RAMP_SECONDS * outputSampleRate)
+    this.scratchSpreadFrames = Math.max(1, Math.round(SCRATCH_SPREAD_SECONDS * outputSampleRate))
+  }
+
+  /** Returns false, changing nothing, if the deck is playing (load lock). */
+  load(channels: Float32Array[], sampleRate: number): boolean {
+    if (this.playing || this.cueHold) return false
+    if (channels.length === 0 || channels[0].length === 0 || !(sampleRate > 0)) return false
+    this.left = channels[0]
+    this.right = channels.length > 1 ? channels[1] : channels[0]
+    this.length = Math.min(this.left.length, this.right.length)
+    this.srcRate = sampleRate
+    this.ratio = sampleRate / this.outRate
+    this.cue = 0
+    this.scratching = false
+    this.scratchPending = 0
+    this.scratchRemain = 0
+    this.jump(0)
+    return true
+  }
+
+  eject(): void {
+    this.playing = false
+    this.cueHold = false
+    this.scratching = false
+    this.scratchPending = 0
+    this.scratchRemain = 0
+    this.jump(0)
+    this.left = null
+    this.right = null
+    this.length = 0
+    this.srcRate = 0
+    this.cue = 0
+  }
+
+  apply(cmd: TransportCommand): void {
+    if (cmd.type === 'eject') {
+      this.eject()
+      return
+    }
+    if (cmd.type === 'setRate') {
+      if (Number.isFinite(cmd.rate)) this.rate = cmd.rate
+      return
+    }
+    if (cmd.type === 'nudge') {
+      if (Number.isFinite(cmd.bend)) this.bend = cmd.bend
+      return
+    }
+    if (this.left === null) return
+
+    switch (cmd.type) {
+      case 'play':
+        if (this.pos >= this.length) return
+        this.cueHold = false
+        this.playing = true
+        return
+      case 'pause':
+        this.playing = false
+        return
+      case 'cueDown':
+        if (this.playing) {
+          this.playing = false
+          this.jump(this.cue)
+        } else if (Math.abs(this.pos - this.cue) < 0.5) {
+          if (this.pos < this.length) this.cueHold = true
+        } else {
+          this.cue = this.pos
+        }
+        return
+      case 'cueUp':
+        if (this.cueHold) {
+          this.cueHold = false
+          this.jump(this.cue)
+        }
+        return
+      case 'seek':
+        if (Number.isFinite(cmd.seconds)) this.jump(cmd.seconds * this.srcRate)
+        return
+      case 'scratchStart':
+        this.scratching = true
+        this.scratchPending = 0
+        this.scratchRemain = 0
+        return
+      case 'scratchMove':
+        if (this.scratching && Number.isFinite(cmd.seconds)) {
+          this.scratchPending += cmd.seconds * this.srcRate
+          this.scratchRemain = this.scratchSpreadFrames
+        }
+        return
+      case 'scratchEnd':
+        this.scratching = false
+        this.scratchPending = 0
+        this.scratchRemain = 0
+        return
+    }
+  }
+
+  /** Fills both buffers completely; silence when nothing is sounding. */
+  process(outL: Float32Array, outR: Float32Array): void {
+    const n = outL.length
+    const left = this.left
+    const right = this.right
+    if (left === null || right === null) {
+      for (let i = 0; i < n; i++) {
+        outL[i] = 0
+        outR[i] = 0
+      }
+      return
+    }
+    const len = this.length
+    const last = len - 1
+    const rampStep = this.rampStep
+
+    for (let i = 0; i < n; i++) {
+      // How far this frame moves, and whether anything should be heard.
+      let step = 0
+      if (this.scratching) {
+        if (this.scratchRemain > 0) {
+          step = this.scratchPending / this.scratchRemain
+          this.scratchPending -= step
+          this.scratchRemain--
+        }
+      } else if (this.playing || this.cueHold) {
+        step = (this.rate + this.bend) * this.ratio
+      }
+      const sounding = step !== 0
+
+      let gain = this.gain
+      if (sounding) {
+        if (gain < 1) {
+          gain += rampStep
+          if (gain > 1) gain = 1
+        }
+      } else if (gain > 0) {
+        gain -= rampStep
+        if (gain < 0) gain = 0
+      }
+      this.gain = gain
+
+      let l = 0
+      let r = 0
+      if (gain > 0) {
+        const pos = this.pos
+        let i1 = Math.floor(pos)
+        if (i1 > last) i1 = last
+        const f = pos - i1
+        if (f === 0) {
+          l = left[i1]
+          r = right[i1]
+        } else {
+          const i0 = i1 > 0 ? i1 - 1 : 0
+          const i2 = i1 < last ? i1 + 1 : last
+          const i3 = i2 < last ? i2 + 1 : last
+          l = cubic(left[i0], left[i1], left[i2], left[i3], f)
+          r = cubic(right[i0], right[i1], right[i2], right[i3], f)
+        }
+        l *= gain
+        r *= gain
+      }
+      this.lastL = l
+      this.lastR = r
+
+      if (this.tailGain > 0) {
+        l += this.tailL * this.tailGain
+        r += this.tailR * this.tailGain
+        this.tailGain -= rampStep
+        if (this.tailGain < 0) this.tailGain = 0
+      }
+      outL[i] = l
+      outR[i] = r
+
+      if (step !== 0) {
+        let next = this.pos + step
+        if (next <= 0) {
+          next = 0
+          this.scratchPending = 0
+        } else if (next >= len) {
+          next = len
+          this.scratchPending = 0
+          if (!this.scratching) {
+            this.playing = false
+            this.cueHold = false
+          }
+        }
+        this.pos = next
+      }
+    }
+  }
+
+  state(): DeckState {
+    const loaded = this.left !== null
+    const sr = loaded ? this.srcRate : 1
+    return {
+      loaded,
+      playing: this.playing,
+      positionSec: loaded ? this.pos / sr : 0,
+      durationSec: loaded ? this.length / sr : 0,
+      cueSec: loaded ? this.cue / sr : 0,
+      rate: this.rate,
+      scratching: this.scratching
+    }
+  }
+
+  /** Move instantly, cross-fading from what was just heard so there is no click. */
+  private jump(position: number): void {
+    this.tailL = this.lastL
+    this.tailR = this.lastR
+    this.tailGain = this.lastL !== 0 || this.lastR !== 0 ? 1 : 0
+    this.lastL = 0
+    this.lastR = 0
+    this.gain = 0
+    this.pos = Math.min(this.length, Math.max(0, position))
+  }
+}
+
+/** Catmull-Rom interpolation between p1 and p2. */
+function cubic(p0: number, p1: number, p2: number, p3: number, f: number): number {
+  const a = -0.5 * p0 + 1.5 * p1 - 1.5 * p2 + 0.5 * p3
+  const b = p0 - 2.5 * p1 + 2 * p2 - 0.5 * p3
+  const c = -0.5 * p0 + 0.5 * p2
+  return ((a * f + b) * f + c) * f + p1
+}

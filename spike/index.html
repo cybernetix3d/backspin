@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'">
+<title>FLX4 hardware check</title>
+<style>
+  :root { color-scheme: dark; }
+  body { font: 14px/1.45 system-ui, sans-serif; background: #14161a; color: #e6e8ec; margin: 0; padding: 20px; }
+  h1 { font-size: 18px; margin: 0 0 4px; }
+  h2 { font-size: 15px; margin: 0 0 10px; }
+  p.lead { color: #9aa1ad; margin: 0 0 16px; }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  section { background: #1d2026; border-radius: 10px; padding: 16px; }
+  button { font: inherit; background: #2d6cdf; color: #fff; border: 0; border-radius: 6px; padding: 8px 14px; cursor: pointer; margin: 0 8px 8px 0; }
+  button.on { background: #1f9d55; }
+  button.plain { background: #343944; }
+  select { font: inherit; background: #0f1114; color: inherit; border: 1px solid #343944; border-radius: 6px; padding: 6px; max-width: 100%; }
+  .status { display: inline-block; padding: 2px 10px; border-radius: 999px; background: #343944; font-size: 12px; }
+  .status.ok { background: #14432a; color: #7ee2a8; }
+  .status.bad { background: #4a1d1d; color: #ff9c9c; }
+  pre { background: #0f1114; border-radius: 6px; padding: 10px; margin: 8px 0 0; overflow: auto; font: 12px/1.5 ui-monospace, Consolas, monospace; }
+  #log { height: 220px; }
+  #summary { height: 220px; }
+  #report { height: 160px; white-space: pre-wrap; }
+  table { border-collapse: collapse; }
+  td { padding: 2px 14px 2px 0; }
+  td.k { color: #9aa1ad; }
+  ol { margin: 0; padding-left: 20px; color: #c3c8d2; }
+  .full { grid-column: 1 / -1; }
+</style>
+</head>
+<body>
+  <h1>FLX4 hardware check</h1>
+  <p class="lead">Plug in the DDJ-FLX4, then work through the four panels. Finish with "Copy report" and paste it to Claude.</p>
+
+  <div class="grid">
+    <section>
+      <h2>1. Controller <span id="midiStatus" class="status">looking...</span></h2>
+      <div id="midiPorts"></div>
+      <p>Move every kind of control once: play, cue, a pad, a knob, a fader, the crossfader, the tempo fader end to end, and each jog wheel (one slow full turn touching the top, then one touching only the edge).</p>
+      <button id="clearMidi" class="plain">Clear</button>
+      <pre id="log"></pre>
+    </section>
+
+    <section>
+      <h2>Controls seen</h2>
+      <p>One line per control. "sum" is the net jog movement, used to count ticks per turn.</p>
+      <pre id="summary"></pre>
+    </section>
+
+    <section>
+      <h2>2. Lights</h2>
+      <p>Every light on the controller should flash for one second.</p>
+      <button id="flash">Flash all lights</button>
+      <span id="flashStatus" class="status">not run</span>
+    </section>
+
+    <section>
+      <h2>3. Sound</h2>
+      <p>Pick the DDJ-FLX4 output, then start. The low tone should come only from the speakers (master), the high tone only from the headphones.</p>
+      <select id="devices"></select>
+      <button id="startAudio">Start</button>
+      <div>
+        <button id="toneMaster" class="plain" disabled>Low tone to master (1-2)</button>
+        <button id="tonePhones" class="plain" disabled>High tone to headphones (3-4)</button>
+      </div>
+      <table id="audioInfo"></table>
+    </section>
+
+    <section>
+      <h2>4. Feel</h2>
+      <p>With sound started, tap any pad or button on the controller. Each tap plays a click on the master output. Does it feel instant?</p>
+      <span id="clicks" class="status">0 clicks</span>
+    </section>
+
+    <section>
+      <h2>What to tell Claude</h2>
+      <ol>
+        <li>Did all the lights flash?</li>
+        <li>Low tone: speakers only? High tone: headphones only?</li>
+        <li>Did the pad click feel instant?</li>
+      </ol>
+    </section>
+
+    <section class="full">
+      <h2>Report</h2>
+      <button id="copy">Copy report</button> <span id="copyStatus" class="status">not copied</span>
+      <pre id="report"></pre>
+    </section>
+  </div>
+  <script src="spike.js"></script>
+</body>
+</html>

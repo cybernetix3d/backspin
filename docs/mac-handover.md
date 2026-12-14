@@ -63,4 +63,7 @@ because the native output module (`native/`) is Windows-only.
 - `DJ_SELFTEST=<audio file>` loads and plays a file, prints a report and quits.
   `DJ_SELFTEST_SECONDS=<n>` adds a long two-deck run; `DJ_SELFTEST_SHOT=<png>` saves a picture.
 - `node scripts/make-test-tone.mjs <out.wav> <seconds> [0 for silence]` makes a test file.
-- The app prints `[audio]` lines (output opened, dropouts, health every 10 s on the native path).
+- The app prints `[audio]` lines (output opened, dropouts, health every 10 s).
+- `DJ_WEB_LATENCY=interactive` (or a number of seconds) overrides the browser path's buffer size.
+  The default asks for the smallest (128 frames): about 11 ms in all on the M2 with the FLX4,
+  against about 20 ms for `interactive`. A 3-minute two-deck run at 11 ms had no dropouts.

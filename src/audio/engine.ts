@@ -47,6 +47,22 @@ export interface EngineOptions {
   nativeAddon: string | null
   /** Part of the controller's sound card name, e.g. "FLX4". */
   controllerName: string
+  /** Browser path only: latencyHint for the AudioContext, in seconds or a named hint. */
+  webLatency?: AudioContextLatencyCategory | number
+}
+
+/**
+ * Browser path default: ask for the smallest buffer Chromium allows (one 128-frame block).
+ * On the M2 with the FLX4 this measured about 11 ms in all, against about 20 ms for 'interactive'.
+ */
+const WEB_LATENCY_DEFAULT = 0.001
+
+/** Chromium's playback figures (AudioContext.playbackStats), not yet in TypeScript's types. */
+interface PlaybackStats {
+  underrunEvents: number
+  underrunDuration: number
+  averageLatency: number
+  maximumLatency: number
 }
 
 type OutputListener = (info: OutputInfo | null, reason: string) => void
@@ -73,7 +89,7 @@ export class Engine {
   static async create(options: EngineOptions): Promise<Engine> {
     const engine = new Engine()
     if (options.nativeAddon !== null && (await engine.startNative(options))) return engine
-    await engine.startWeb(options.controllerName)
+    await engine.startWeb(options.controllerName, options.webLatency ?? WEB_LATENCY_DEFAULT)
     return engine
   }
 
@@ -103,10 +119,13 @@ export class Engine {
     })
   }
 
-  private async startWeb(controllerName: string): Promise<void> {
+  private async startWeb(
+    controllerName: string,
+    latencyHint: AudioContextLatencyCategory | number
+  ): Promise<void> {
     let device = await findOutputDevice(controllerName)
     const context = new AudioContext({
-      latencyHint: 'interactive',
+      latencyHint,
       ...(device !== null ? { sinkId: device.deviceId } : {})
     })
     await context.audioWorklet.addModule(workletUrl)
@@ -126,11 +145,26 @@ export class Engine {
     }
     fitChannels()
     node.connect(dest)
+    let lastCommand = 'start'
+    let lastCommandAt = performance.now()
     this.post = (req, transfer) => {
-      if (req.type === 'devicesChanged') void follow('controller changed')
-      else node.port.postMessage(req, transfer ?? [])
+      if (req.type === 'devicesChanged') {
+        void follow('controller changed')
+        return
+      }
+      if (req.type === 'cmd') {
+        lastCommand = req.cmd.type
+        lastCommandAt = performance.now()
+      }
+      node.port.postMessage(req, transfer ?? [])
     }
+    const latencyMs = (): number => (context.baseLatency + (context.outputLatency || 0)) * 1000
+    const stats = (): PlaybackStats | undefined =>
+      (context as AudioContext & { playbackStats?: PlaybackStats }).playbackStats
+    // Underruns are counted from when the current output opened.
+    let underrunBase = stats()?.underrunEvents ?? 0
     const report = (reason = ''): void => {
+      underrunBase = stats()?.underrunEvents ?? 0
       this.receive({
         type: 'output',
         info: {
@@ -140,7 +174,7 @@ export class Engine {
           exclusive: false,
           channels: dest.channelCount,
           sampleRate: context.sampleRate,
-          latencyMs: (context.baseLatency + (context.outputLatency || 0)) * 1000
+          latencyMs: latencyMs()
         },
         reason
       })
@@ -172,6 +206,44 @@ export class Engine {
       addEventListener('pointerdown', resume)
       addEventListener('keydown', resume)
     }
+    // Once a second: count dropouts, and correct the delay figure, which the browser only
+    // knows once sound is flowing (it reads 0 for the sound card's part at the start).
+    let seconds = 0
+    setInterval(() => {
+      const s = stats()
+      const count = s === undefined ? 0 : s.underrunEvents - underrunBase
+      if (count !== this.dropouts) {
+        this.receive({
+          type: 'dropouts',
+          count,
+          lastCommand,
+          msSinceCommand: Math.round(performance.now() - lastCommandAt)
+        })
+      }
+      const now = latencyMs()
+      if (this.output !== null && Math.abs(now - this.output.latencyMs) >= 0.5) {
+        this.refreshOutput({ ...this.output, latencyMs: now }, 'delay measured')
+      }
+      if (++seconds % 10 === 0 && s !== undefined) {
+        console.info(
+          `[audio] ${new Date().toLocaleTimeString()} health ` +
+            JSON.stringify({
+              latencyMs: +now.toFixed(1),
+              averageLatencyMs: +(s.averageLatency * 1000).toFixed(1),
+              maximumLatencyMs: +(s.maximumLatency * 1000).toFixed(1),
+              underruns: count,
+              underrunMs: +(s.underrunDuration * 1000).toFixed(1)
+            })
+        )
+      }
+    }, 1000)
+  }
+
+  /** Update the output's figures without restarting the dropout count. */
+  private refreshOutput(info: OutputInfo, reason: string): void {
+    this.output = info
+    for (const cb of this.outputListeners) cb(info, reason)
+    console.info('[audio] output ' + JSON.stringify(info) + ' ' + reason)
   }
 
   private receive(ev: EngineEvent): void {

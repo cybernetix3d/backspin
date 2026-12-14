@@ -102,6 +102,8 @@ app.whenReady().then(() => {
 
   // Developer self-test: DJ_SELFTEST=<audio file> loads and plays it, prints the result, quits.
   ipcMain.handle('selfTestFile', (): string | null => process.env['DJ_SELFTEST'] ?? null)
+  // Developer aid: DJ_WEB_LATENCY=interactive or a number of seconds, to compare buffer sizes.
+  ipcMain.handle('webLatency', (): string | null => process.env['DJ_WEB_LATENCY'] ?? null)
   ipcMain.handle('selfTestSeconds', (): string => process.env['DJ_SELFTEST_SECONDS'] ?? '0')
   ipcMain.on('selfTestDone', async (event, report: unknown) => {
     console.log('selftest=' + JSON.stringify(report))

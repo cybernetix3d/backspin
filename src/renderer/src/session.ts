@@ -97,7 +97,8 @@ export class Session {
   static async start(): Promise<Session> {
     const engine = await Engine.create({
       nativeAddon: await window.api.nativeAddonPath(),
-      controllerName: CONTROLLER_NAME
+      controllerName: CONTROLLER_NAME,
+      webLatency: parseLatency(await window.api.webLatency())
     })
     const session = new Session(engine)
     engine.onOutput((info) => session.patch({ output: info, outputKnown: true }))
@@ -260,6 +261,14 @@ let started: Promise<Session> | null = null
 export function getSession(): Promise<Session> {
   started ??= Session.start()
   return started
+}
+
+/** DJ_WEB_LATENCY: a named hint or a number of seconds; anything else means the default. */
+function parseLatency(value: string | null): AudioContextLatencyCategory | number | undefined {
+  if (value === null) return undefined
+  if (value === 'interactive' || value === 'balanced' || value === 'playback') return value
+  const n = Number(value)
+  return Number.isFinite(n) && n > 0 ? n : undefined
 }
 
 /** Developer self-test (DJ_SELFTEST=<file>): load, play briefly, report, quit. */

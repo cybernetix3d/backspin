@@ -15,6 +15,27 @@
 
 Jog ticks per revolution: NOT MEASURED. Only 39 ticks (deck 1) and 6 ticks (deck 2) were recorded, all on CC `21`. No turn with the top touched was captured. Re-measure in the real app.
 
+### Decision: native output on Windows (Tim, 2026-12-14)
+
+Tim chose to build the low-latency path now rather than wait for the Mac result. What was measured on this PC with the FLX4:
+
+| Route | Channels | Latency | Verdict |
+|---|---|---|---|
+| Chromium Web Audio, default | 4 | 52 ms | too slow |
+| Chromium with `--enable-exclusive-audio` | 2 | about 131 ms | worse, and loses the headphone pair |
+| Windows shared mode, low-latency API | 4 | engine period fixed at 10 ms | no gain |
+| Direct (WASAPI exclusive, event driven), 24-bit, 48 kHz | 4 | 3.33 ms buffer (160 frames) | works, zero late wakeups |
+
+Built: `native/` (Rust, N-API), a small module that owns the device thread and a ring buffer. The engine thread pushes 128-frame blocks of 4-channel float audio; the device thread pulls them. With a 288-frame ring the total added delay is 12.7 ms, measured with zero dropouts over 10 s under CPU load from plain Node, and over 6 s from a worker inside Electron (`nodeIntegrationInWorker`). A 192-frame ring underruns constantly, so 288 is the floor for 128-frame blocks.
+
+Consequences:
+- Direct mode takes the FLX4 for the app alone while it runs. If another program is already playing through the FLX4, the module falls back to shared mode and reports why.
+- The engine no longer runs in an AudioWorklet on Windows. It runs in a worker thread that feeds the native module. The engine code itself (transport, mixing) is unchanged and still plain TypeScript.
+- The 44.1 kHz and 16-bit formats are also supported by the device in direct mode; 48 kHz 24-bit is used.
+- Build needs Rust (`node scripts/build-native.mjs`). The build output must go to a short path: the Windows linker fails inside deep folders.
+
+Still to confirm by ear: pad click feels instant through the native path (`spike/native-main.js`).
+
 ## macOS (M2)
 
 Not run yet.

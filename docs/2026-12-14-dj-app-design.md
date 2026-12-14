@@ -75,6 +75,10 @@ So the first piece of work is a hardware check (Phase 0). It passes on a machine
 
 If all pass on both machines, the audio engine stays in Web Audio. If any fails on either, audio output moves to a small native output module inside the same Electron app, and everything else in this design is unchanged. The audio engine is therefore built behind one interface ("give me master and cue stereo buffers") so that swap is contained.
 
+### Outcome (2026-12-14)
+
+On Windows the built-in audio path measured 52 ms, so the fallback was taken (Tim's decision): audio output on Windows goes through a native module in `native/` that drives the FLX4 directly, at 12.7 ms. The engine runs in a worker thread feeding that module instead of in an AudioWorklet. Details and measurements are in `docs/phase0-results.md`. The Mac path is decided when the Mac is measured: Web Audio if it meets 20 ms, otherwise the same native module with a macOS backend.
+
 ## How it is built
 
 These are Claude's calls unless marked as Tim's.

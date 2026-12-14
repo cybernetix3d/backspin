@@ -6,6 +6,8 @@
   "author": "Tim",
   "scripts": {
     "test": "vitest run",
+    "native:build": "node scripts/build-native.mjs",
+    "native:test": "node scripts/build-native.mjs --test",
     "format": "prettier --write .",
     "lint": "eslint --cache .",
     "typecheck:node": "tsc --noEmit -p tsconfig.node.json --composite false",

@@ -6,3 +6,5 @@ out
 *.log*
 spike/node_modules
 .superpowers
+*.node
+target

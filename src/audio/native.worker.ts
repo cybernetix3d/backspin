@@ -15,17 +15,23 @@ interface StreamInfo {
 }
 interface Native {
   listOutputs(): string[]
-  openOutput(o: { nameContains: string; sampleRate: number; ringFrames: number }): StreamInfo
+  openOutput(o: { nameContains: string; sampleRate: number; ringFrames: number; periodMs?: number }): StreamInfo
   write(buf: Float32Array): number
   waitForSpace(frames: number, timeoutMs: number): number
   closeOutput(): void
-  stats(): { underruns: number; fillFrames: number }
+  stats(): { underruns: number; fillFrames: number; lateWakes: number; framesOut: number }
   boostThread(): boolean
 }
 declare const require: (id: string) => unknown
 
-/** Smallest buffer that never underran in testing with the controller in exclusive mode. */
-const RING_EXCLUSIVE = 288
+/**
+ * Exclusive-mode sizes. The smallest that worked in short tests (3.3 ms period,
+ * 288-frame buffer, 12.7 ms total) clicked about once a minute in long runs on
+ * Tim's PC because Windows sometimes serves the card several ms late. These
+ * leave room for that and still come in under the 20 ms target.
+ */
+const RING_EXCLUSIVE = 384
+const PERIOD_EXCLUSIVE_MS = 5.34
 /** Shared devices are pulled in 10 ms chunks, so they need more room. */
 const RING_SHARED = 1440
 const STATE_INTERVAL_MS = 15
@@ -46,6 +52,11 @@ let lastDropouts = 0
 /** What the engine was last asked to do, to help explain a dropout. */
 let lastCommand = 'start'
 let lastCommandAt = 0
+let lastHealth = 0
+let lastFramesOut = 0
+let worstLoopMs = 0
+let lastTickAt = 0
+const HEALTH_MS = 10000
 let retryTimer: ReturnType<typeof setTimeout> | null = null
 let running = false
 let tickQueued = false
@@ -56,7 +67,12 @@ const RECHECK_MS = [400, 1200, 3000]
 function tryOpen(name: string, ring: number): StreamInfo | null {
   if (native === null) return null
   try {
-    return native.openOutput({ nameContains: name, sampleRate: 48000, ringFrames: ring })
+    return native.openOutput({
+      nameContains: name,
+      sampleRate: 48000,
+      ringFrames: ring,
+      periodMs: ring === RING_EXCLUSIVE ? PERIOD_EXCLUSIVE_MS : undefined
+    })
   } catch {
     return null
   }
@@ -95,6 +111,8 @@ function openBest(): void {
   }
   lastNullReason = ''
   lastDropouts = 0
+  lastHealth = 0
+  lastTickAt = 0
   if (isController) controllerWasUsed = true
   native.boostThread()
   core.setOutputRate(info.sampleRate)
@@ -129,7 +147,23 @@ function postState(): void {
   post({ type: 'state', state: core.state() })
   if (now - lastStats > 1000 && native !== null) {
     lastStats = now
-    const count = native.stats().underruns
+    const st = native.stats()
+    // A dropout is either us failing to feed the buffer, or the card being served late.
+    const count = st.underruns + st.lateWakes
+    if (now - lastHealth >= HEALTH_MS) {
+      if (lastHealth > 0) {
+        post({
+          type: 'health',
+          framesPerSec: Math.round((st.framesOut - lastFramesOut) / ((now - lastHealth) / 1000)),
+          lateWakes: st.lateWakes,
+          underruns: st.underruns,
+          worstLoopMs: Math.round(worstLoopMs * 10) / 10
+        })
+      }
+      lastHealth = now
+      lastFramesOut = st.framesOut
+      worstLoopMs = 0
+    }
     if (count !== lastDropouts) {
       lastDropouts = count
       post({ type: 'dropouts', count, lastCommand, msSinceCommand: Math.round(now - lastCommandAt) })
@@ -171,6 +205,9 @@ function tick(): void {
   if (free >= BLOCK_FRAMES) {
     core.renderInterleaved(buf)
     native.write(buf)
+    const t = performance.now()
+    if (lastTickAt > 0 && t - lastTickAt > worstLoopMs) worstLoopMs = t - lastTickAt
+    lastTickAt = t
   }
   postState()
   next()

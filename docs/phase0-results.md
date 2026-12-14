@@ -83,3 +83,22 @@ Mixer and browse (`96` / `B6`):
 Beat FX (`94` / `95` / `B4`): `94 47` on/off (?), `94 4A`, `94 4B` select (?), `94 63` (?), `94 10`, `94 11`, `95 10`, `95 11` channel switch positions (?), `B4 02` / `B4 22` level/depth, 14-bit.
 
 Buttons send `7F` on press and `00` on release.
+
+## Long-run findings on Windows (2026-12-14, evening)
+
+Tim heard the sound turn slow and distorted after about a minute of playing. Not reproduced in two
+200-second runs of the real app (silent audio, both decks), but the runs showed the margins were too thin:
+
+| Setting | Total delay | Late wake-ups of the sound card thread | Engine underruns |
+|---|---|---|---|
+| 3.3 ms period, 288-frame buffer | 12.7 ms | 4 in 200 s (about one click a minute) | 0 while playing |
+| 5.3 ms period, 384-frame buffer | 18.7 ms | 0 in 194 s | 0 while playing |
+
+- The app now uses the second row.
+- It also asks Windows not to throttle the process or coarsen its timers, and Chromium not to slow
+  the window when it is covered. Neither removed the late wake-ups on its own.
+- **Open:** loading a track while a deck plays caused 2 to 4 underruns in these runs (a click on the
+  playing deck). Not yet fixed.
+- **Open:** the sustained slow, distorted sound is unexplained. The app logs health figures every
+  10 seconds (`[audio] ... health`) and counts both kinds of dropout on screen, so the next
+  occurrence will show which side failed.

@@ -102,6 +102,7 @@ app.whenReady().then(() => {
 
   // Developer self-test: DJ_SELFTEST=<audio file> loads and plays it, prints the result, quits.
   ipcMain.handle('selfTestFile', (): string | null => process.env['DJ_SELFTEST'] ?? null)
+  ipcMain.handle('selfTestSeconds', (): string => process.env['DJ_SELFTEST_SECONDS'] ?? '0')
   ipcMain.on('selfTestDone', async (event, report: unknown) => {
     console.log('selftest=' + JSON.stringify(report))
     const shot = process.env['DJ_SELFTEST_SHOT']

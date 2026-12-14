@@ -22,6 +22,12 @@ pub struct Ring {
     /// True once the producer has pushed anything; underruns before that are not counted.
     pub primed: AtomicBool,
     pub underruns: AtomicU64,
+    /// Device wake-ups where it asked for less than a whole buffer (diagnostic).
+    pub short_writes: AtomicU64,
+    /// Device wake-ups that came more than two periods after the previous one (diagnostic).
+    pub late_wakes: AtomicU64,
+    /// Frames handed to the device since the stream opened (diagnostic).
+    pub frames_out: AtomicU64,
 }
 
 // SAFETY: one thread only ever calls `push`, one thread only ever calls `pop`.
@@ -41,6 +47,9 @@ impl Ring {
             lost: AtomicBool::new(false),
             primed: AtomicBool::new(false),
             underruns: AtomicU64::new(0),
+            short_writes: AtomicU64::new(0),
+            late_wakes: AtomicU64::new(0),
+            frames_out: AtomicU64::new(0),
         }
     }
 

@@ -4,6 +4,8 @@ import { writeFileSync } from 'node:fs'
 
 const out = process.argv[2]
 const seconds = Number(process.argv[3] ?? 10)
+// A third argument of 0 writes digital silence (for long unattended tests).
+const level = Number(process.argv[4] ?? 1)
 if (!out) {
   console.error('Usage: node scripts/make-test-tone.mjs <out.wav> [seconds]')
   process.exit(1)
@@ -15,8 +17,8 @@ for (let i = 0; i < frames; i++) {
   // Quiet tone with a tick twice a second, so position is audible too.
   const tick = i % (rate / 2) < 400 ? 0.08 : 0
   const v = Math.round((Math.sin((2 * Math.PI * 220 * i) / rate) * 0.05 + tick * Math.sin(i * 0.5)) * 32767)
-  data.writeInt16LE(v, i * 4)
-  data.writeInt16LE(v, i * 4 + 2)
+  data.writeInt16LE(Math.round(v * level), i * 4)
+  data.writeInt16LE(Math.round(v * level), i * 4 + 2)
 }
 const header = Buffer.alloc(44)
 header.write('RIFF', 0)

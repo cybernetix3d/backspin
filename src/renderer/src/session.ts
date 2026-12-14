@@ -271,6 +271,13 @@ async function selfTest(session: Session, path: string): Promise<void> {
   await wait(200)
   session.togglePlay(0)
   await wait(1500)
+  const extra = Number(await window.api.selfTestSeconds())
+  if (extra > 0) {
+    await session.loadPath(1, path)
+    session.togglePlay(1)
+    await wait(extra * 1000)
+    session.togglePlay(1)
+  }
   const playing = session.engine.state[0]
   await session.loadPath(0, path) // must be refused: the deck is playing
   const refusedNotice = session.view.decks[0].notice

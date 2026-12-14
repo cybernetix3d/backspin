@@ -83,6 +83,9 @@ pub struct Stats {
     pub lost: bool,
     pub underruns: f64,
     pub fill_frames: u32,
+    pub short_writes: f64,
+    pub late_wakes: f64,
+    pub frames_out: f64,
 }
 
 #[napi]
@@ -176,8 +179,11 @@ pub fn stats() -> Stats {
             lost: ring.lost.load(Ordering::Acquire),
             underruns: ring.underruns.load(Ordering::Relaxed) as f64,
             fill_frames: (ring.filled() / RING_CHANNELS) as u32,
+            short_writes: ring.short_writes.load(Ordering::Relaxed) as f64,
+            late_wakes: ring.late_wakes.load(Ordering::Relaxed) as f64,
+            frames_out: ring.frames_out.load(Ordering::Relaxed) as f64,
         },
-        None => Stats { open: false, lost: false, underruns: 0.0, fill_frames: 0 },
+        None => Stats { open: false, lost: false, underruns: 0.0, fill_frames: 0, short_writes: 0.0, late_wakes: 0.0, frames_out: 0.0 },
     }
 }
 

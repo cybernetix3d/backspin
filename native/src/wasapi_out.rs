@@ -56,8 +56,46 @@ pub fn list_outputs() -> Result<Vec<String>, String> {
 pub fn boost_current_thread() -> bool {
     use windows::core::w;
     use windows::Win32::System::Threading::AvSetMmThreadCharacteristicsW;
+    use windows::Win32::System::Threading::{AvSetMmThreadPriority, AVRT_PRIORITY_CRITICAL};
     let mut task_index = 0u32;
-    unsafe { AvSetMmThreadCharacteristicsW(w!("Pro Audio"), &mut task_index).is_ok() }
+    unsafe {
+        match AvSetMmThreadCharacteristicsW(w!("Pro Audio"), &mut task_index) {
+            Ok(handle) => {
+                let _ = AvSetMmThreadPriority(handle, AVRT_PRIORITY_CRITICAL);
+                true
+            }
+            Err(_) => false,
+        }
+    }
+}
+
+/// Ask Windows to keep this whole process at full speed with fine-grained timing.
+/// Windows 11 otherwise treats a process whose window is covered or unfocused as
+/// background work: it coarsens its timers and slows its threads, which starves a
+/// 3 ms audio stream about a minute in. Safe to call more than once.
+pub fn keep_process_realtime() {
+    use windows::Win32::Media::timeBeginPeriod;
+    use windows::Win32::System::Threading::{
+        GetCurrentProcess, ProcessPowerThrottling, SetProcessInformation,
+        PROCESS_POWER_THROTTLING_CURRENT_VERSION, PROCESS_POWER_THROTTLING_EXECUTION_SPEED,
+        PROCESS_POWER_THROTTLING_IGNORE_TIMER_RESOLUTION, PROCESS_POWER_THROTTLING_STATE,
+    };
+    unsafe {
+        let _ = timeBeginPeriod(1);
+        // Take control of both throttles and switch them off (StateMask 0).
+        let state = PROCESS_POWER_THROTTLING_STATE {
+            Version: PROCESS_POWER_THROTTLING_CURRENT_VERSION,
+            ControlMask: PROCESS_POWER_THROTTLING_EXECUTION_SPEED
+                | PROCESS_POWER_THROTTLING_IGNORE_TIMER_RESOLUTION,
+            StateMask: 0,
+        };
+        let _ = SetProcessInformation(
+            GetCurrentProcess(),
+            ProcessPowerThrottling,
+            &state as *const _ as *const core::ffi::c_void,
+            std::mem::size_of::<PROCESS_POWER_THROTTLING_STATE>() as u32,
+        );
+    }
 }
 
 struct Stream {
@@ -197,6 +235,7 @@ fn run(stream: Stream, ring: Arc<Ring>, stop: Arc<AtomicBool>, ready: mpsc::Send
     };
 
     let max_frames = info.buffer_frames as usize;
+    let info_period_secs = info.period_frames.max(1) as f64 / info.sample_rate.max(1) as f64;
     let mut floats = vec![0f32; max_frames * RING_CHANNELS];
     let mut bytes = vec![0u8; max_frames * blockalign];
 
@@ -213,17 +252,28 @@ fn run(stream: Stream, ring: Arc<Ring>, stop: Arc<AtomicBool>, ready: mpsc::Send
     boost_current_thread();
     let _ = ready.send(Ok(info));
 
+    let late_after = std::time::Duration::from_secs_f64(2.0 * info_period_secs);
+    let mut last_wake = std::time::Instant::now();
     while !stop.load(Ordering::Acquire) {
         if event.wait_for_event(1000).is_err() {
             break; // device stopped delivering: treat as lost
         }
+        let woke = std::time::Instant::now();
+        if woke.duration_since(last_wake) > late_after {
+            ring.late_wakes.fetch_add(1, Ordering::Relaxed);
+        }
+        last_wake = woke;
         let space = match client.get_available_space_in_frames() {
             Ok(s) => (s as usize).min(max_frames),
             Err(_) => break,
         };
+        if space < max_frames {
+            ring.short_writes.fetch_add(1, Ordering::Relaxed);
+        }
         if space == 0 {
             continue;
         }
+        ring.frames_out.fetch_add(space as u64, Ordering::Relaxed);
         let want = space * RING_CHANNELS;
         let got = ring.pop(&mut floats[..want]);
         if got < want {
@@ -245,6 +295,7 @@ fn run(stream: Stream, ring: Arc<Ring>, stop: Arc<AtomicBool>, ready: mpsc::Send
 }
 
 pub fn open(name_contains: &str, sample_rate: u32, ring_frames: usize, period_ms: Option<f64>) -> Result<Opened, String> {
+    keep_process_realtime();
     let ring = Arc::new(Ring::new(ring_frames * RING_CHANNELS));
     let stop = Arc::new(AtomicBool::new(false));
     let (tx, rx) = mpsc::channel::<Result<Info, String>>();

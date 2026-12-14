@@ -22,6 +22,9 @@ console.log('boosted thread:', native.boostThread())
 const block = new Float32Array(BLOCK * 4) // silence
 const end = Date.now() + seconds * 1000
 let blocks = 0
+const started = Date.now()
+let lastReport = started
+let lastFrames = 0
 let timeouts = 0
 let worstMs = 0
 let last = performance.now()
@@ -37,6 +40,13 @@ while (Date.now() < end) {
   }
   native.write(block)
   blocks++
+  if (Date.now() - lastReport >= 10000) {
+    const s = native.stats()
+    const secs = (Date.now() - started) / 1000
+    console.log(`t=${secs.toFixed(0)}s framesOut/s=${Math.round((s.framesOut - lastFrames) / ((Date.now() - lastReport) / 1000))} shortWrites=${s.shortWrites} lateWakes=${s.lateWakes} underruns=${s.underruns}`)
+    lastFrames = s.framesOut
+    lastReport = Date.now()
+  }
   const now = performance.now()
   if (blocks > 20) worstMs = Math.max(worstMs, now - last)
   last = now

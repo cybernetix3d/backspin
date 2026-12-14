@@ -30,3 +30,31 @@ export interface DeckState {
 }
 
 export type EngineState = [DeckState, DeckState]
+
+/** What the sound is coming out of right now. */
+export interface OutputInfo {
+  /** 'native' is the low-latency Windows path; 'web' is the built-in browser audio. */
+  kind: 'native' | 'web'
+  deviceName: string
+  /** True when this is the DJ controller's own sound card. */
+  controller: boolean
+  /** True when the app has the device to itself (lowest latency). */
+  exclusive: boolean
+  channels: number
+  sampleRate: number
+  latencyMs: number
+}
+
+/** Messages from the page to the engine thread. */
+export type EngineRequest =
+  | { type: 'init'; addon: string | null; controllerName: string }
+  | { type: 'cmd'; cmd: EngineCommand }
+  /** The controller was plugged in or unplugged: re-check which sound card to use. */
+  | { type: 'devicesChanged' }
+
+/** Messages from the engine thread to the page. */
+export type EngineEvent =
+  | { type: 'state'; state: EngineState }
+  | { type: 'output'; info: OutputInfo | null; reason: string }
+  | { type: 'loadRefused'; deck: DeckId }
+  | { type: 'fatal'; message: string }

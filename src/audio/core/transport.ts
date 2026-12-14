@@ -15,9 +15,9 @@ type TransportCommand = Exclude<EngineCommand, { type: 'load' }>
  * Positions are kept in source samples (fractional).
  */
 export class DeckTransport {
-  private readonly outRate: number
-  private readonly rampStep: number
-  private readonly scratchSpreadFrames: number
+  private outRate = 0
+  private rampStep = 0
+  private scratchSpreadFrames = 1
 
   private left: Float32Array | null = null
   private right: Float32Array | null = null
@@ -48,9 +48,16 @@ export class DeckTransport {
   private tailGain = 0
 
   constructor(outputSampleRate: number) {
+    this.setOutputRate(outputSampleRate)
+  }
+
+  /** The sound card changed rate. Position, in track time, is unaffected. */
+  setOutputRate(outputSampleRate: number): void {
+    if (!(outputSampleRate > 0)) return
     this.outRate = outputSampleRate
     this.rampStep = 1 / (RAMP_SECONDS * outputSampleRate)
     this.scratchSpreadFrames = Math.max(1, Math.round(SCRATCH_SPREAD_SECONDS * outputSampleRate))
+    if (this.srcRate > 0) this.ratio = this.srcRate / outputSampleRate
   }
 
   /** Returns false, changing nothing, if the deck is playing (load lock). */

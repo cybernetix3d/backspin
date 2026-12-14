@@ -1,0 +1,186 @@
+/// <reference lib="webworker" />
+// Engine thread for the native (Windows) sound path.
+// Renders 128-frame blocks and feeds them to the native output's small buffer.
+// Runs in a worker with Node integration so it can load the native module.
+import type { EngineEvent, EngineRequest, OutputInfo } from '../shared/types'
+import { BLOCK_FRAMES, EngineCore, OUT_CHANNELS } from './core/engine-core'
+
+interface StreamInfo {
+  deviceName: string
+  exclusive: boolean
+  sampleRate: number
+  deviceChannels: number
+  latencyMs: number
+  note: string
+}
+interface Native {
+  listOutputs(): string[]
+  openOutput(o: { nameContains: string; sampleRate: number; ringFrames: number }): StreamInfo
+  write(buf: Float32Array): number
+  waitForSpace(frames: number, timeoutMs: number): number
+  closeOutput(): void
+  boostThread(): boolean
+}
+declare const require: (id: string) => unknown
+
+/** Smallest buffer that never underran in testing with the controller in exclusive mode. */
+const RING_EXCLUSIVE = 288
+/** Shared devices are pulled in 10 ms chunks, so they need more room. */
+const RING_SHARED = 1440
+const STATE_INTERVAL_MS = 15
+const RETRY_MS = 1000
+
+const post = (ev: EngineEvent): void => postMessage(ev)
+
+let native: Native | null = null
+let controllerName = 'FLX4'
+const core = new EngineCore(48000)
+const buf = new Float32Array(BLOCK_FRAMES * OUT_CHANNELS)
+let output: OutputInfo | null = null
+/** Once the controller has carried the sound, never fall back to the PC speakers mid-session. */
+let controllerWasUsed = false
+let lastState = 0
+let retryTimer: ReturnType<typeof setTimeout> | null = null
+let running = false
+
+function tryOpen(name: string, ring: number): StreamInfo | null {
+  if (native === null) return null
+  try {
+    return native.openOutput({ nameContains: name, sampleRate: 48000, ringFrames: ring })
+  } catch {
+    return null
+  }
+}
+
+function controllerPresent(): boolean {
+  try {
+    const needle = controllerName.toLowerCase()
+    return native !== null && native.listOutputs().some((n) => n.toLowerCase().includes(needle))
+  } catch {
+    return false
+  }
+}
+
+function openBest(): void {
+  if (native === null) return
+  let info: StreamInfo | null = null
+  let isController = false
+  if (controllerPresent()) {
+    info = tryOpen(controllerName, RING_EXCLUSIVE)
+    if (info !== null && !info.exclusive) {
+      // Shared mode needs the larger buffer or it crackles.
+      native.closeOutput()
+      info = tryOpen(controllerName, RING_SHARED)
+    }
+    isController = info !== null
+  }
+  if (info === null && !controllerWasUsed) info = tryOpen('', RING_SHARED)
+  if (info === null) {
+    output = null
+    post({ type: 'output', info: null, reason: controllerWasUsed ? 'controller-lost' : 'no-device' })
+    scheduleRetry()
+    return
+  }
+  if (isController) controllerWasUsed = true
+  native.boostThread()
+  core.setOutputRate(info.sampleRate)
+  output = {
+    kind: 'native',
+    deviceName: info.deviceName,
+    controller: isController,
+    exclusive: info.exclusive,
+    channels: info.deviceChannels,
+    sampleRate: info.sampleRate,
+    latencyMs: info.latencyMs
+  }
+  post({ type: 'output', info: output, reason: info.note })
+  if (!running) {
+    running = true
+    next()
+  }
+}
+
+function scheduleRetry(): void {
+  if (retryTimer !== null) return
+  retryTimer = setTimeout(() => {
+    retryTimer = null
+    if (output === null) openBest()
+  }, RETRY_MS)
+}
+
+function postState(): void {
+  const now = performance.now()
+  if (now - lastState < STATE_INTERVAL_MS) return
+  lastState = now
+  post({ type: 'state', state: core.state() })
+}
+
+// Yield to the message queue between blocks so commands get through.
+const chan = new MessageChannel()
+chan.port1.onmessage = tick
+function next(): void {
+  chan.port2.postMessage(0)
+}
+
+function tick(): void {
+  if (native === null || output === null) {
+    running = false
+    return
+  }
+  const free = native.waitForSpace(BLOCK_FRAMES, 20)
+  if (free === -2) {
+    // The device went away (unplugged, or taken by another program).
+    try {
+      native.closeOutput()
+    } catch {
+      /* already gone */
+    }
+    output = null
+    running = false
+    post({ type: 'output', info: null, reason: controllerWasUsed ? 'controller-lost' : 'device-lost' })
+    post({ type: 'state', state: core.state() })
+    scheduleRetry()
+    return
+  }
+  if (free >= BLOCK_FRAMES) {
+    core.renderInterleaved(buf)
+    native.write(buf)
+  }
+  postState()
+  next()
+}
+
+onmessage = (ev: MessageEvent<EngineRequest>): void => {
+  const m = ev.data
+  if (m.type === 'cmd') {
+    if (!core.apply(m.cmd)) post({ type: 'loadRefused', deck: m.cmd.deck })
+    // With no sound card the loop is stopped, so report changes directly.
+    if (output === null) post({ type: 'state', state: core.state() })
+  } else if (m.type === 'devicesChanged') {
+    // Move to the controller's sound card when it appears.
+    if (output !== null && !output.controller && controllerPresent()) {
+      try {
+        native?.closeOutput()
+      } catch {
+        /* ignore */
+      }
+      output = null
+      running = false
+      openBest()
+    } else if (output === null) {
+      openBest()
+    }
+  } else if (m.type === 'init') {
+    controllerName = m.controllerName
+    try {
+      if (m.addon === null) throw new Error('no native module')
+      native = require(m.addon) as Native
+      native.listOutputs() // throws on platforms the module is not built for
+    } catch (err) {
+      native = null
+      post({ type: 'fatal', message: String(err instanceof Error ? err.message : err) })
+      return
+    }
+    openBest()
+  }
+}

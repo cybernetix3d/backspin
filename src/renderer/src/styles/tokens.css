@@ -1,0 +1,63 @@
+/* Design tokens from the approved mockup (docs/design/mockup.html).
+   All interface styling uses these; do not hard-code colours or fonts elsewhere. */
+
+@font-face {
+  font-family: 'Big Shoulders';
+  src: url('@fontsource-variable/big-shoulders/files/big-shoulders-latin-wght-normal.woff2')
+    format('woff2');
+  font-weight: 100 900;
+  font-display: block;
+}
+@font-face {
+  font-family: 'Hanken Grotesk';
+  src: url('@fontsource-variable/hanken-grotesk/files/hanken-grotesk-latin-wght-normal.woff2')
+    format('woff2');
+  font-weight: 100 900;
+  font-display: block;
+}
+
+:root {
+  /* Surfaces: a dark indigo room */
+  --ink: #100f18;
+  --floor: #171622;
+  --panel: #1f1e2d;
+  --raised: #2a2940;
+  --line: #34334c;
+
+  /* Text */
+  --text: #efeae0;
+  --text-dim: #a5a1b8;
+  --text-faint: #9490ab;
+
+  /* Deck identities */
+  --a: #ff6fb5;
+  --a-deep: #b8327a;
+  --a-light: #ffd3e8;
+  --a-tint: rgba(255, 111, 181, 0.14);
+  --a-ink: #2a0718;
+  --b: #45e0b8;
+  --b-deep: #17876d;
+  --b-light: #d2fff3;
+  --b-tint: rgba(69, 224, 184, 0.13);
+  --b-ink: #04261d;
+
+  --warn: #ffc857;
+  --warn-tint: rgba(255, 200, 87, 0.14);
+
+  /* Hot cue colours */
+  --c1: #ff5d5d;
+  --c2: #ff9f43;
+  --c3: #ffd93d;
+  --c4: #7bed6f;
+  --c5: #4dd8ff;
+  --c6: #6f8bff;
+  --c7: #c77dff;
+  --c8: #ff7ac6;
+
+  --display: 'Big Shoulders', 'Arial Narrow', sans-serif;
+  --body: 'Hanken Grotesk', system-ui, sans-serif;
+
+  --r-s: 6px;
+  --r-m: 10px;
+  --r-l: 16px;
+}

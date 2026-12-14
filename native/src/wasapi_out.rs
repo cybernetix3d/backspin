@@ -70,6 +70,12 @@ struct Stream {
 
 fn find_device(name_contains: &str) -> Result<Device, String> {
     let enumerator = DeviceEnumerator::new().map_err(|e| e.to_string())?;
+    // An empty name means "whatever Windows plays sound through by default".
+    if name_contains.is_empty() {
+        return enumerator
+            .get_default_device(Direction::Render)
+            .map_err(|e| e.to_string());
+    }
     let collection = enumerator
         .get_device_collection(Direction::Render)
         .map_err(|e| e.to_string())?;

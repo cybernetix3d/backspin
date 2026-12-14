@@ -6,8 +6,31 @@ import type {
   EngineState,
   OutputInfo
 } from '../shared/types'
+import { OUT_CHANNELS } from './core/engine-core'
 import NativeWorker from './native.worker?worker'
 import workletUrl from './worklet/engine.worklet?worker&url'
+
+/** AudioContext.setSinkId exists in Chromium but is not in TypeScript's types yet. */
+type SinkableContext = AudioContext & { setSinkId(id: string): Promise<void> }
+
+/** The controller's sound output, found by name, or null to use the default output. */
+async function findOutputDevice(name: string): Promise<MediaDeviceInfo | null> {
+  const outs = (await navigator.mediaDevices.enumerateDevices()).filter(
+    (d) => d.kind === 'audiooutput'
+  )
+  if (outs.length > 0 && outs.every((d) => d.label === '')) {
+    console.warn('[audio] output names are hidden, using the default output')
+  }
+  const wanted = name.toLowerCase()
+  return (
+    outs.find(
+      (d) =>
+        d.label.toLowerCase().includes(wanted) &&
+        d.deviceId !== 'default' &&
+        d.deviceId !== 'communications'
+    ) ?? null
+  )
+}
 
 const EMPTY_DECK = {
   loaded: false,
@@ -50,7 +73,7 @@ export class Engine {
   static async create(options: EngineOptions): Promise<Engine> {
     const engine = new Engine()
     if (options.nativeAddon !== null && (await engine.startNative(options))) return engine
-    await engine.startWeb()
+    await engine.startWeb(options.controllerName)
     return engine
   }
 
@@ -80,37 +103,69 @@ export class Engine {
     })
   }
 
-  private async startWeb(): Promise<void> {
-    const context = new AudioContext({ latencyHint: 'interactive' })
+  private async startWeb(controllerName: string): Promise<void> {
+    let device = await findOutputDevice(controllerName)
+    const context = new AudioContext({
+      latencyHint: 'interactive',
+      ...(device !== null ? { sinkId: device.deviceId } : {})
+    })
     await context.audioWorklet.addModule(workletUrl)
+    // The engine always renders 4 channels: master on 1-2, headphones on 3-4.
+    // On a stereo output, 'discrete' simply drops 3-4.
     const node = new AudioWorkletNode(context, 'dj-engine', {
       numberOfInputs: 0,
       numberOfOutputs: 1,
-      outputChannelCount: [2]
+      outputChannelCount: [OUT_CHANNELS]
     })
     node.port.onmessage = (ev: MessageEvent<EngineEvent>): void => this.receive(ev.data)
-    node.connect(context.destination)
-    this.post = (req, transfer) => node.port.postMessage(req, transfer ?? [])
-    const report = (): void => {
+    const dest = context.destination
+    const fitChannels = (): void => {
+      dest.channelCount = Math.min(OUT_CHANNELS, dest.maxChannelCount)
+      dest.channelCountMode = 'explicit'
+      dest.channelInterpretation = 'discrete'
+    }
+    fitChannels()
+    node.connect(dest)
+    this.post = (req, transfer) => {
+      if (req.type === 'devicesChanged') void follow('controller changed')
+      else node.port.postMessage(req, transfer ?? [])
+    }
+    const report = (reason = ''): void => {
       this.receive({
         type: 'output',
         info: {
           kind: 'web',
-          deviceName: 'Default output',
-          controller: false,
+          deviceName: device?.label ?? 'Default output',
+          controller: device !== null,
           exclusive: false,
-          channels: 2,
+          channels: dest.channelCount,
           sampleRate: context.sampleRate,
           latencyMs: (context.baseLatency + (context.outputLatency || 0)) * 1000
         },
-        reason: ''
+        reason
       })
     }
+    // Move to the controller when it is plugged in, back to the default when it goes.
+    let following = Promise.resolve()
+    const follow = (reason: string): Promise<void> =>
+      (following = following.then(async () => {
+        const next = await findOutputDevice(controllerName)
+        if ((next?.deviceId ?? '') === (device?.deviceId ?? '')) return
+        try {
+          await (context as SinkableContext).setSinkId(next?.deviceId ?? '')
+          device = next
+          fitChannels()
+          report(reason)
+        } catch (err) {
+          console.warn('[audio] could not switch output: ' + String(err))
+        }
+      }))
+    navigator.mediaDevices.addEventListener('devicechange', () => void follow('devices changed'))
     report()
     // Browsers keep audio suspended until the first click or key press.
     if (context.state !== 'running') {
       const resume = (): void => {
-        void context.resume().then(report)
+        void context.resume().then(() => report())
         removeEventListener('pointerdown', resume)
         removeEventListener('keydown', resume)
       }

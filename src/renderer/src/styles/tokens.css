@@ -3,14 +3,14 @@
 
 @font-face {
   font-family: 'Big Shoulders';
-  src: url('@fontsource-variable/big-shoulders/files/big-shoulders-latin-wght-normal.woff2')
+  src: url('../assets/fonts/big-shoulders-latin-wght-normal.woff2')
     format('woff2');
   font-weight: 100 900;
   font-display: block;
 }
 @font-face {
   font-family: 'Hanken Grotesk';
-  src: url('@fontsource-variable/hanken-grotesk/files/hanken-grotesk-latin-wght-normal.woff2')
+  src: url('../assets/fonts/hanken-grotesk-latin-wght-normal.woff2')
     format('woff2');
   font-weight: 100 900;
   font-display: block;

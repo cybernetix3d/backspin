@@ -1,5 +1,6 @@
 import { app, BrowserWindow, dialog, ipcMain, session, shell } from 'electron'
-import { readFile } from 'fs/promises'
+import { existsSync } from 'fs'
+import { readFile, writeFile } from 'fs/promises'
 import { extname, join } from 'path'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import { AUDIO_EXTENSIONS } from '../shared/types'
@@ -17,12 +18,14 @@ function createWindow(): void {
     minWidth: 1100,
     minHeight: 700,
     show: false,
-    backgroundColor: '#0e0f12',
+    backgroundColor: '#100f18',
     autoHideMenuBar: true,
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
       contextIsolation: true,
       nodeIntegration: false,
+      // The sound engine's worker loads the native output module.
+      nodeIntegrationInWorker: true,
       sandbox: false
     }
   })
@@ -74,6 +77,23 @@ app.whenReady().then(() => {
     }
     const data = await readFile(path)
     return data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength) as ArrayBuffer
+  })
+
+  // Where the native sound output lives, or null if it has not been built for this machine.
+  ipcMain.handle('nativeAddonPath', (): string | null => {
+    if (process.env['DJ_FORCE_WEB_AUDIO']) return null
+    const base = app.isPackaged ? process.resourcesPath : app.getAppPath()
+    const path = join(base, 'native', 'dj-audio.node')
+    return existsSync(path) ? path : null
+  })
+
+  // Developer self-test: DJ_SELFTEST=<audio file> loads and plays it, prints the result, quits.
+  ipcMain.handle('selfTestFile', (): string | null => process.env['DJ_SELFTEST'] ?? null)
+  ipcMain.on('selfTestDone', async (event, report: unknown) => {
+    console.log('selftest=' + JSON.stringify(report))
+    const shot = process.env['DJ_SELFTEST_SHOT']
+    if (shot) await writeFile(shot, (await event.sender.capturePage()).toPNG())
+    app.quit()
   })
 
   createWindow()

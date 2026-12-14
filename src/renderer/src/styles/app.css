@@ -1,0 +1,311 @@
+/* Main screen. Follows docs/design/mockup.html; all colours and fonts come from tokens.css. */
+
+* {
+  box-sizing: border-box;
+}
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+}
+body {
+  background: var(--ink);
+  color: var(--text);
+  font: 400 13px/1.4 var(--body);
+  -webkit-font-smoothing: antialiased;
+  overflow: hidden;
+  user-select: none;
+}
+
+.app {
+  height: 100vh;
+  display: grid;
+  grid-template-rows: 34px minmax(190px, 30vh) auto minmax(0, 1fr);
+}
+.app-message {
+  height: 100vh;
+  display: grid;
+  place-content: center;
+  text-align: center;
+  color: var(--text-dim);
+  font-size: 15px;
+}
+.app-message .detail {
+  color: var(--text-faint);
+  font-size: 12px;
+}
+
+/* ---------- status bar ---------- */
+.bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 14px;
+}
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: var(--panel);
+  color: var(--text-dim);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.chip .dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--b);
+}
+.chip.warn,
+.notice {
+  background: var(--warn-tint);
+  color: var(--warn);
+}
+.notice {
+  display: inline-flex;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+}
+
+/* ---------- waveforms ---------- */
+.waves {
+  display: grid;
+  grid-template-rows: 1fr 1fr;
+  gap: 6px;
+  background: var(--ink);
+}
+.wave {
+  position: relative;
+  min-height: 0;
+  background: var(--floor);
+}
+.wave canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+.wave-tag {
+  position: absolute;
+  left: 12px;
+  top: 8px;
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
+  display: grid;
+  place-items: center;
+  font: 800 19px/1 var(--display);
+}
+.wave.a .wave-tag {
+  background: var(--a);
+  color: var(--a-ink);
+}
+.wave.b .wave-tag {
+  background: var(--b);
+  color: var(--b-ink);
+}
+.wave-empty {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  display: grid;
+  place-items: center;
+  color: var(--text-faint);
+}
+.playhead {
+  position: absolute;
+  left: 50%;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  margin-left: -1px;
+  background: var(--text);
+  box-shadow: 0 0 12px rgba(239, 234, 224, 0.55);
+  pointer-events: none;
+}
+
+/* ---------- decks ---------- */
+.middle {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 10px;
+  padding: 10px;
+}
+.deck {
+  background: var(--panel);
+  border-radius: var(--r-l);
+  padding: 14px 16px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: 16px;
+  row-gap: 12px;
+  min-width: 0;
+}
+.deck.dropping {
+  background: var(--raised);
+}
+.track {
+  min-width: 0;
+}
+.track h2 {
+  margin: 0;
+  font: 650 17px/1.2 var(--body);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.track p {
+  margin: 2px 0 0;
+  color: var(--text-dim);
+}
+.states {
+  display: flex;
+  gap: 6px;
+  margin-top: 8px;
+  flex-wrap: wrap;
+  min-height: 24px;
+}
+.deck .chip {
+  background: var(--floor);
+}
+.deck.a .chip.on {
+  background: var(--a-tint);
+  color: var(--a);
+}
+.deck.b .chip.on {
+  background: var(--b-tint);
+  color: var(--b);
+}
+
+.readout {
+  text-align: right;
+}
+.tempo-big {
+  font: 800 58px/0.86 var(--display);
+  letter-spacing: 0.01em;
+  font-variant-numeric: tabular-nums;
+}
+.tempo-big small {
+  font: 600 24px/1 var(--display);
+  color: var(--text-dim);
+  margin-left: 2px;
+}
+.deck.a .tempo-big {
+  color: var(--a);
+}
+.deck.b .tempo-big {
+  color: var(--b);
+}
+.tempo-label {
+  margin-top: 6px;
+  color: var(--text-dim);
+}
+
+.overview,
+.buttons {
+  grid-column: 1 / -1;
+}
+.strip {
+  position: relative;
+  height: 48px;
+  border-radius: var(--r-s);
+  overflow: hidden;
+  background: var(--floor);
+  cursor: pointer;
+}
+.strip canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+.strip-played {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  background: var(--floor);
+  opacity: 0.6;
+  pointer-events: none;
+}
+.strip-head {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  margin-left: -1px;
+  background: var(--text);
+  pointer-events: none;
+}
+.times {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 6px;
+  font: 700 20px/1 var(--display);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.02em;
+}
+.times .left {
+  color: var(--text-dim);
+}
+
+.buttons {
+  display: flex;
+  gap: 8px;
+}
+.buttons .spacer {
+  flex: 1;
+}
+.btn {
+  min-width: 84px;
+  padding: 9px 16px;
+  border: 0;
+  border-radius: var(--r-m);
+  background: var(--raised);
+  color: var(--text);
+  font: 600 13px/1 var(--body);
+  cursor: pointer;
+}
+.btn:hover:not(:disabled) {
+  background: var(--line);
+}
+.btn:active:not(:disabled) {
+  transform: translateY(1px);
+}
+.btn:disabled {
+  color: var(--text-faint);
+  cursor: default;
+  opacity: 0.6;
+}
+.btn:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: 2px;
+}
+.deck.a .btn.primary:not(:disabled) {
+  background: var(--a);
+  color: var(--a-ink);
+}
+.deck.b .btn.primary:not(:disabled) {
+  background: var(--b);
+  color: var(--b-ink);
+}
+
+/* ---------- library placeholder ---------- */
+.library-soon {
+  background: var(--floor);
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  min-height: 0;
+}
+.library-soon p {
+  margin: 0;
+  color: var(--text-faint);
+  max-width: 46ch;
+  text-align: center;
+}

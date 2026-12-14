@@ -339,3 +339,18 @@ Interface behaviour:
   10. Leave both decks looping tracks for 30 minutes: no dropouts.
 - [ ] **Step 2:** Fix anything that fails, with a test where one can be written, and re-run the failed items.
 - [ ] **Step 3:** Commit the filled-in checklist. Phase 2 (mixer and headphone cue) gets its own plan; the Mac check comes after Phase 2, per the spec.
+
+---
+
+## Rulings made while building (2026-12-14)
+
+- **Renderer code lives in `src/renderer/src/`**, the starter's layout, not `src/renderer/`. Cost if wrong: none, paths only.
+- **Task 4 "plays at rate 1" test checks exact samples after the 5 ms start ramp**, not in the first block: the plan's test contradicted its own ramp requirement.
+- **Task 5 is built on the native output, not `WebAudioOutput`.** Phase 0 showed Chromium audio at 52 ms on Windows. The engine (`EngineCore`) is host-independent; `native.worker.ts` hosts it on Windows and `engine.worklet.ts` hosts it on browser audio (the Mac's first path, and the fallback). `Engine.create` takes options instead of an `AudioOutput`; `findFlx4Output` is gone because the native side finds the device by name. `mixBlock` lives in `src/audio/core/mix.ts`. Cost if wrong: the Mac check may show browser audio is too slow there too, in which case the native module gets a macOS backend, as the spec already allows.
+- **The native output also opens the default Windows device** (shared mode) so the app works for preparing tracks with no controller, and moves to the FLX4 when it appears without losing loaded tracks. Once the FLX4 has carried the sound, the app never falls back to the PC speakers mid-session; it waits for the controller.
+- **Jog resolution 720 ticks per turn and tempo fader direction come from the Mixxx mapping**, not from a measurement on Tim's unit. Both are single constants in `flx4.ts` and are on the Phase 1 checklist. Cost if wrong: scratch distance is off, or the fader works backwards, until the constant is changed.
+- **Jog top turn is CC 22** (Mixxx); only CC 21 was captured in Phase 0. Same cost and check as above.
+- **Tracks are decoded at the output's sample rate** by the browser decoder, so the deck rarely has to resample.
+- **Bindings release held controls on disconnect** (scratch, cue, nudge), beyond the plan: a controller that is gone cannot be holding anything.
+- **Phase 1 screen omits the mixer panel, hot cues, BPM and library** from the mockup: those arrive with their phases. The big number is tempo percent until BPM analysis exists.
+- **A developer self-test** (`DJ_SELFTEST=<file>`, optional `DJ_SELFTEST_SHOT=<png>`, `DJ_FORCE_WEB_AUDIO=1`) loads and plays a file in the real app and prints the result.

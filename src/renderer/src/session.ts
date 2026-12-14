@@ -1,0 +1,277 @@
+// Everything behind the screen: the sound engine, the controller, and what is
+// loaded on each deck. One of these exists for the life of the window.
+import { decodeTrack } from '../../audio/decode'
+import { Engine } from '../../audio/engine'
+import type { Peaks } from '../../audio/peaks'
+import PeaksWorker from '../../audio/peaks.worker?worker'
+import type { PeaksReply, PeaksRequest } from '../../audio/peaks.worker'
+import { Bindings } from '../../controller/bindings'
+import { Flx4Decoder } from '../../controller/flx4'
+import { MidiLink } from '../../controller/midi'
+import type { DeckId, OutputInfo } from '../../shared/types'
+
+const CONTROLLER_NAME = 'FLX4'
+const ZOOM_SAMPLES_PER_BUCKET = 256
+const OVERVIEW_BUCKETS = 2400
+const NOTICE_MS = 4500
+
+export const NOTICES = {
+  unreadable: 'Could not read this file',
+  tooLong: 'Tracks longer than 30 minutes are not supported yet',
+  playing: 'Deck is playing, stop it to load',
+  controllerLost: 'Controller disconnected',
+  noSound: 'No sound output found'
+} as const
+
+export interface DeckTrack {
+  name: string
+  kind: string
+  durationSec: number
+  sampleRate: number
+  zoom: Peaks
+  overview: Peaks
+}
+
+export interface DeckView {
+  track: DeckTrack | null
+  loading: boolean
+  notice: string | null
+}
+
+export interface View {
+  decks: [DeckView, DeckView]
+  controllerConnected: boolean
+  /** True once a controller has been seen, so its absence is worth a warning. */
+  controllerSeen: boolean
+  output: OutputInfo | null
+  /** False until the engine has first reported in. */
+  outputKnown: boolean
+}
+
+function splitName(path: string): { name: string; kind: string } {
+  const file = path.split(/[\\/]/).pop() ?? path
+  const dot = file.lastIndexOf('.')
+  return dot > 0
+    ? { name: file.slice(0, dot), kind: file.slice(dot + 1).toUpperCase() }
+    : { name: file, kind: '' }
+}
+
+export class Session {
+  view: View = {
+    decks: [
+      { track: null, loading: false, notice: null },
+      { track: null, loading: false, notice: null }
+    ],
+    controllerConnected: false,
+    controllerSeen: false,
+    output: null,
+    outputKnown: false
+  }
+
+  private readonly listeners = new Set<() => void>()
+  private readonly loadToken = [0, 0]
+  private readonly previous: (DeckTrack | null)[] = [null, null]
+  private readonly noticeTimer: (ReturnType<typeof setTimeout> | null)[] = [null, null]
+  private readonly peaksWorker = new PeaksWorker()
+  private readonly peaksWaiting = new Map<number, (r: PeaksReply) => void>()
+  private peaksId = 0
+
+  private constructor(readonly engine: Engine) {
+    this.peaksWorker.onmessage = (ev: MessageEvent<PeaksReply>): void => {
+      const done = this.peaksWaiting.get(ev.data.id)
+      this.peaksWaiting.delete(ev.data.id)
+      done?.(ev.data)
+    }
+  }
+
+  static async start(): Promise<Session> {
+    const engine = await Engine.create({
+      nativeAddon: await window.api.nativeAddonPath(),
+      controllerName: CONTROLLER_NAME
+    })
+    const session = new Session(engine)
+    engine.onOutput((info) => session.patch({ output: info, outputKnown: true }))
+    engine.onLoadRefused((deck) => {
+      // The deck started playing while the file was being read.
+      session.patchDeck(deck, { track: session.previous[deck] })
+      session.notify(deck, NOTICES.playing)
+    })
+    await session.connectController()
+    return session
+  }
+
+  private async connectController(): Promise<void> {
+    const bindings = new Bindings(
+      (cmd) => this.engine.send(cmd),
+      (bytes) => link?.send(bytes)
+    )
+    bindings.onLoadRequest = (deck): void => void this.pickAndLoad(deck)
+    this.engine.subscribe((s) => bindings.onState(s))
+
+    let link: MidiLink | null = null
+    try {
+      link = await MidiLink.open(CONTROLLER_NAME)
+    } catch {
+      return // MIDI unavailable: the on-screen buttons still work
+    }
+    const decoder = new Flx4Decoder()
+    link.onMessage((msg) => {
+      const ev = decoder.decode(msg)
+      if (ev !== null) bindings.handle(ev)
+    })
+    const onConnection = (connected: boolean): void => {
+      bindings.onConnection(connected)
+      this.engine.devicesChanged()
+      this.patch({
+        controllerConnected: connected,
+        controllerSeen: this.view.controllerSeen || connected
+      })
+    }
+    link.onConnection(onConnection)
+    onConnection(link.connected)
+  }
+
+  // ---- loading ----
+
+  async pickAndLoad(deck: DeckId): Promise<void> {
+    if (this.refuseIfPlaying(deck)) return
+    const paths = await window.api.pickAudioFiles()
+    if (paths.length > 0) await this.loadPath(deck, paths[0])
+  }
+
+  async loadPath(deck: DeckId, path: string): Promise<void> {
+    if (this.refuseIfPlaying(deck)) return
+    const token = ++this.loadToken[deck]
+    this.patchDeck(deck, { loading: true, notice: null })
+    const fail = (message: string): void => {
+      if (token !== this.loadToken[deck]) return
+      this.patchDeck(deck, { loading: false })
+      this.notify(deck, message)
+    }
+
+    let bytes: ArrayBuffer
+    try {
+      bytes = await window.api.readFile(path)
+    } catch {
+      return fail(NOTICES.unreadable)
+    }
+    const rate = this.engine.output?.sampleRate ?? 48000
+    const decoded = await decodeTrack(new OfflineAudioContext(2, 1, rate), bytes)
+    if (!decoded.ok) return fail(decoded.reason === 'too-long' ? NOTICES.tooLong : NOTICES.unreadable)
+
+    const peaks = await this.computePeaks(decoded.channels)
+    if (token !== this.loadToken[deck]) return // a newer load took over
+    if (this.refuseIfPlaying(deck)) {
+      this.patchDeck(deck, { loading: false })
+      return
+    }
+    this.previous[deck] = this.view.decks[deck].track
+    this.engine.send({ type: 'load', deck, channels: peaks.channels, sampleRate: decoded.sampleRate })
+    this.patchDeck(deck, {
+      loading: false,
+      track: {
+        ...splitName(path),
+        durationSec: decoded.durationSec,
+        sampleRate: decoded.sampleRate,
+        zoom: peaks.zoom,
+        overview: peaks.overview
+      }
+    })
+  }
+
+  private refuseIfPlaying(deck: DeckId): boolean {
+    if (!this.engine.state[deck].playing) return false
+    this.notify(deck, NOTICES.playing)
+    return true
+  }
+
+  private computePeaks(channels: Float32Array[]): Promise<PeaksReply> {
+    return new Promise((resolve) => {
+      const id = ++this.peaksId
+      this.peaksWaiting.set(id, resolve)
+      const req: PeaksRequest = {
+        id,
+        channels,
+        zoomSamplesPerBucket: ZOOM_SAMPLES_PER_BUCKET,
+        overviewBuckets: OVERVIEW_BUCKETS
+      }
+      this.peaksWorker.postMessage(req, channels.map((c) => c.buffer as ArrayBuffer))
+    })
+  }
+
+  // ---- on-screen transport (for preparing tracks without the controller) ----
+
+  togglePlay(deck: DeckId): void {
+    this.engine.send({ type: this.engine.state[deck].playing ? 'pause' : 'play', deck })
+  }
+  cue(deck: DeckId, down: boolean): void {
+    this.engine.send({ type: down ? 'cueDown' : 'cueUp', deck })
+  }
+  seek(deck: DeckId, seconds: number): void {
+    this.engine.send({ type: 'seek', deck, seconds })
+  }
+
+  // ---- change notification for React ----
+
+  subscribe = (cb: () => void): (() => void) => {
+    this.listeners.add(cb)
+    return () => this.listeners.delete(cb)
+  }
+  getView = (): View => this.view
+
+  private patch(part: Partial<View>): void {
+    this.view = { ...this.view, ...part }
+    for (const cb of this.listeners) cb()
+  }
+  private patchDeck(deck: DeckId, part: Partial<DeckView>): void {
+    const decks: [DeckView, DeckView] = [this.view.decks[0], this.view.decks[1]]
+    decks[deck] = { ...decks[deck], ...part }
+    this.patch({ decks })
+  }
+  private notify(deck: DeckId, message: string): void {
+    this.patchDeck(deck, { notice: message })
+    const t = this.noticeTimer[deck]
+    if (t !== null) clearTimeout(t)
+    this.noticeTimer[deck] = setTimeout(() => {
+      this.noticeTimer[deck] = null
+      this.patchDeck(deck, { notice: null })
+    }, NOTICE_MS)
+  }
+}
+
+let started: Promise<Session> | null = null
+/** The one session for this window. */
+export function getSession(): Promise<Session> {
+  started ??= Session.start()
+  return started
+}
+
+/** Developer self-test (DJ_SELFTEST=<file>): load, play briefly, report, quit. */
+async function selfTest(session: Session, path: string): Promise<void> {
+  const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
+  const t0 = performance.now()
+  await session.loadPath(0, path)
+  const loadMs = Math.round(performance.now() - t0)
+  await wait(200)
+  session.togglePlay(0)
+  await wait(1500)
+  const playing = session.engine.state[0]
+  await session.loadPath(0, path) // must be refused: the deck is playing
+  const refusedNotice = session.view.decks[0].notice
+  session.togglePlay(0)
+  await wait(200)
+  window.api.selfTestDone({
+    output: session.engine.output,
+    loadMs,
+    track: session.view.decks[0].track?.name ?? null,
+    durationSec: playing.durationSec,
+    positionAfter1500ms: playing.positionSec,
+    wasPlaying: playing.playing,
+    refusedNotice,
+    pausedAfter: !session.engine.state[0].playing
+  })
+}
+
+void window.api.selfTestFile().then((path) => {
+  if (path !== null) void getSession().then((s) => selfTest(s, path))
+})

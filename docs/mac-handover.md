@@ -34,8 +34,8 @@ because the native output module (`native/`) is Windows-only.
    stereo. It needs to pick the FLX4 (`AudioContext` `sinkId`, device found by label via
    `navigator.mediaDevices.enumerateDevices()`), set `destination.channelCount = 4` with
    `channelInterpretation = 'discrete'`, and create the worklet node with `outputChannelCount: [4]`.
-   `mixBlock` already writes master to channels 1-2 and headphones to 3-4. `spike/spike.js` has a
-   working version of this device setup from the Windows hardware check.
+   `mixBlock` already writes master to channels 1-2 and headphones to 3-4. (Done: see `startWeb` in
+   `src/audio/engine.ts`.)
 3. **Measure the delay** (`baseLatency + outputLatency`). Target 20 ms or less, and Tim's hands decide.
    If the browser path is too slow on macOS, the plan is a macOS backend for the native module
    (CoreAudio, e.g. through the `cpal` crate) behind the same interface as `native/src/wasapi_out.rs`.
@@ -55,7 +55,7 @@ because the native output module (`native/`) is Windows-only.
   The jog edge nudge was too weak (one tick per message, so the bend never passed ~0.4%); it now
   follows edge speed, and Tim says it feels about right. 100-minute two-deck run: 0 dropouts.
   No click on load while the other deck plays (the Windows fault does not show here).
-  Next: delete `spike/` (the Mac has passed), then Phase 2.
+  `spike/` deleted 2026-12-15 (it is in git history before that date if ever needed). Next: Phase 2.
 
 ## Known faults
 
@@ -71,7 +71,6 @@ because the native output module (`native/`) is Windows-only.
 - No coloured stripes on the edges of cards or panels. The approved look is `docs/design/mockup.html`
   and `src/renderer/src/styles/tokens.css`.
 - No attribution lines in commits. Ask before pushing.
-- `spike/` is throwaway from the hardware check; delete it once the Mac passes.
 
 ## Developer aids
 

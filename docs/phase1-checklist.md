@@ -29,3 +29,25 @@ Lines 6 and 8 settle two values taken from the Mixxx mapping that have not been 
 - 62 automated tests pass; type check and production build pass.
 - Self-test in the built app, native output on the default Windows device: track loaded in 211 ms, played 1.48 s of audio in 1.5 s, load onto the playing deck refused with the notice.
 - Same self-test on the browser-audio fallback (the path the Mac will use first): passed.
+
+## Mac results (MacBook Air M2, DDJ-FLX4, 2026-12-15)
+
+Browser audio path at 128 frames. Line 2 on the Mac reads "DDJ-FLX4" with about 11 ms (there is no "Direct audio" here).
+
+| # | Result | Note |
+|---|--------|------|
+| 1 | Pass | |
+| 2 | Pass | DDJ-FLX4, 4 channels, 10.9 ms |
+| 3 | Pass | |
+| 4 | Pass | Master and headphones both heard (2026-12-14) |
+| 5 | Pass | |
+| 6 | Pass | |
+| 7 | Pass after fix | Nudge was slow to respond: the edge sends one tick per message, so the bend was always about 0.4%. Now follows edge speed over 80 ms; Tim: "about right" |
+| 8 | Pass | Measured 717 ticks a turn over 5 turns, so 720 is right. Tim: "better" |
+| 9 | Pass | "Winds like vinyl used to" |
+| 10 | Pass | |
+| 11 | Pass | Broken file and 31-minute file each gave the right notice while the other deck played; no click |
+| 12 | Pass | |
+| 13 | Pass | |
+| 14 | Pass | |
+| 15 | Pass | Both decks playing 7:52-9:33 PM (about 100 minutes), 0 dropouts |

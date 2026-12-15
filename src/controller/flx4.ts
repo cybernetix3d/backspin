@@ -30,8 +30,9 @@ export type ControlEvent =
 export type Led = { type: 'play' | 'cue'; deck: DeckId }
 
 /**
- * Jog ticks in one full turn. 720 is what Mixxx uses for this controller;
- * not yet measured on Tim's unit (Phase 1 checklist).
+ * Jog top ticks in one full turn. 720 is what Mixxx uses; measured 717 over
+ * 5 turns on Tim's unit, 2026-12-15. The edge gives about 800 a turn, but it
+ * only drives nudge (by speed) and paused stepping, where that does not matter.
  */
 export const JOG_TICKS_PER_REV = 720
 

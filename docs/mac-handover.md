@@ -46,11 +46,16 @@ because the native output module (`native/`) is Windows-only.
 
 - Jobs 1-3 done: the app runs, sound goes to the FLX4 on 4 channels (master and headphones both heard),
   delay is about 11 ms with no dropouts in a 3-minute run. Tim: 11 ms feels tighter than 20 ms.
-- Job 4 started. Jog measured by hand (single turns, about 5-8% error): top is CC 22 as assumed,
-  about 750-800 ticks a turn; edge is CC 21, about 950-1030 ticks a turn. The code uses 720 for both.
-  Next: Tim does 5 full turns on the top and 5 on the edge for exact figures, then set separate
-  top and edge values in `src/controller/flx4.ts`. Then the rest of `docs/phase1-checklist.md`
-  (lines 1, 3, 5-14, and the 30-minute run on line 15).
+- Job 4 started. Jog measured over 5 full turns (2026-12-15, deck A): top is CC 22 as assumed,
+  3586 ticks = 717 a turn, so `JOG_TICKS_PER_REV = 720` is right. Edge is CC 21, 3991 ticks =
+  about 800 a turn (earlier single turns read 950-1030, so treat the edge figure as rough). The
+  edge only drives nudge (its own scale) and paused stepping, where 10% does not matter; code left
+  as is.
+- Phase 1 checklist passed on the Mac (2026-12-15); results at the end of `docs/phase1-checklist.md`.
+  The jog edge nudge was too weak (one tick per message, so the bend never passed ~0.4%); it now
+  follows edge speed, and Tim says it feels about right. 100-minute two-deck run: 0 dropouts.
+  No click on load while the other deck plays (the Windows fault does not show here).
+  Next: delete `spike/` (the Mac has passed), then Phase 2.
 
 ## Known faults
 

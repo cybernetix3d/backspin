@@ -59,17 +59,39 @@ describe('Bindings', () => {
     expect(sent[2]).toEqual({ type: 'scratchEnd', deck: 0 })
   })
 
-  test('side turns nudge a playing deck and let go after 50 ms', () => {
+  // The FLX4 edge sends one tick per message, a few ms apart, so the nudge must
+  // follow how fast the edge turns, not the size of each message.
+  const bends = (): number[] => sent.flatMap((c) => (c.type === 'nudge' ? [c.bend] : []))
+  const turnEdge = (ticksPerSec: number, ms: number, dir = 1): void => {
+    const gap = 1000 / ticksPerSec
+    for (let t = 0; t < ms; t += gap) {
+      b.handle({ type: 'jogTurn', deck: 0, surface: 'side', ticks: dir })
+      vi.advanceTimersByTime(gap)
+    }
+  }
+
+  test('a gentle edge push bends a playing deck by a few percent', () => {
     b.onState(st({ playing: true }))
-    b.handle({ type: 'jogTurn', deck: 0, surface: 'side', ticks: 5 })
-    expect(sent).toEqual([{ type: 'nudge', deck: 0, bend: 0.02 }])
-    vi.advanceTimersByTime(30)
-    b.handle({ type: 'jogTurn', deck: 0, surface: 'side', ticks: -100 })
-    expect(sent[1]).toEqual({ type: 'nudge', deck: 0, bend: -0.2 })
-    vi.advanceTimersByTime(30)
-    expect(sent).toHaveLength(2) // the timer restarted
-    vi.advanceTimersByTime(25)
-    expect(sent[2]).toEqual({ type: 'nudge', deck: 0, bend: 0 })
+    turnEdge(150, 200)
+    const last = bends().at(-1)!
+    expect(last).toBeGreaterThan(0.05)
+    expect(last).toBeLessThan(0.1)
+  })
+
+  test('a harder push bends more, up to 20%, and backwards slows down', () => {
+    b.onState(st({ playing: true }))
+    turnEdge(600, 200, -1)
+    expect(bends().at(-1)).toBe(-0.2)
+  })
+
+  test('the bend lets go 100 ms after the edge stops', () => {
+    b.onState(st({ playing: true }))
+    turnEdge(150, 200)
+    const count = sent.length
+    vi.advanceTimersByTime(90)
+    expect(sent).toHaveLength(count)
+    vi.advanceTimersByTime(20)
+    expect(sent.at(-1)).toEqual({ type: 'nudge', deck: 0, bend: 0 })
   })
 
   test('side turns fine-position a paused deck, adding up between state updates', () => {

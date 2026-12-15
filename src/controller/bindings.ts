@@ -4,9 +4,15 @@ import { encodeLed, JOG_TICKS_PER_REV, type ControlEvent } from './flx4'
 
 /** One turn of the jog is 1.8 s of audio, like a 33 1/3 rpm record. */
 const SECONDS_PER_REV = 1.8
-const NUDGE_PER_TICK = 0.004
+/**
+ * The edge sends one tick per message, a few ms apart, so the nudge follows how
+ * fast the edge turns over the last NUDGE_WINDOW_MS. Tim's gentle nudges ran at
+ * 100-200 ticks a second, hard ones about 400 (measured 2026-12-15).
+ */
+const NUDGE_PER_TICK_PER_SEC = 0.0005
+const NUDGE_WINDOW_MS = 80
 const NUDGE_MAX = 0.2
-const NUDGE_RELEASE_MS = 50
+const NUDGE_RELEASE_MS = 100
 /** Fine-positioning steps closer together than this add up instead of restarting. */
 const SEEK_CHAIN_MS = 250
 
@@ -20,6 +26,8 @@ export class Bindings {
   private readonly touching = [false, false]
   private readonly cueHeld = [false, false]
   private readonly nudgeTimer: (ReturnType<typeof setTimeout> | null)[] = [null, null]
+  /** Recent edge ticks per deck, as [time ms, ticks], for the turning speed. */
+  private readonly nudgeTicks: [number, number][][] = [[], []]
   private readonly seekTarget = [0, 0]
   private readonly seekAt = [-Infinity, -Infinity]
   /** Lights as last sent; null = unknown, so the next state sends it. */
@@ -71,12 +79,18 @@ export class Bindings {
     const s = this.state?.[deck]
     if (s === undefined || !s.loaded) return
     if (s.playing) {
-      const bend = Math.min(NUDGE_MAX, Math.max(-NUDGE_MAX, ticks * NUDGE_PER_TICK))
+      const now = Date.now()
+      const recent = this.nudgeTicks[deck].filter(([at]) => now - at < NUDGE_WINDOW_MS)
+      recent.push([now, ticks])
+      this.nudgeTicks[deck] = recent
+      const perSec = (recent.reduce((sum, [, n]) => sum + n, 0) * 1000) / NUDGE_WINDOW_MS
+      const bend = Math.min(NUDGE_MAX, Math.max(-NUDGE_MAX, perSec * NUDGE_PER_TICK_PER_SEC))
       this.send({ type: 'nudge', deck, bend })
       const t = this.nudgeTimer[deck]
       if (t !== null) clearTimeout(t)
       this.nudgeTimer[deck] = setTimeout(() => {
         this.nudgeTimer[deck] = null
+        this.nudgeTicks[deck] = []
         this.send({ type: 'nudge', deck, bend: 0 })
       }, NUDGE_RELEASE_MS)
       return

@@ -71,8 +71,8 @@ because the native output module (`native/`) is Windows-only.
 ## How Tim works
 
 - He dictates; read typos tolerantly. Discuss before anything non-trivial, be brief, plain language.
-- No coloured stripes on the edges of cards or panels. The approved look is `docs/design/mockup.html`
-  and `src/renderer/src/styles/tokens.css`.
+- No coloured stripes on the edges of cards or panels. The approved look is `src/renderer/src/styles/tokens.css`
+  (FLX4 colours, no neon).
 - No attribution lines in commits. Ask before pushing.
 
 ## Developer aids

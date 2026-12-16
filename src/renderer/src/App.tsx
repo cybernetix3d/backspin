@@ -1,6 +1,7 @@
 import { useEffect, useState, useSyncExternalStore } from 'react'
-import { Deck } from './Deck'
-import { Mixer } from './Mixer'
+import { DeckStrip } from './DeckStrip'
+import { TABS } from './layout'
+import { Panels } from './Panels'
 import { getSession, NOTICES, type Session } from './session'
 import { ZoomWave } from './Waveform'
 
@@ -14,6 +15,37 @@ function outputLabel(session: Session): { text: string; warn: boolean } {
   return { text: 'Computer speakers', warn: false }
 }
 
+function Tabs({ session }: { session: Session }): React.JSX.Element {
+  const { tab } = useSyncExternalStore(session.layout.subscribe, session.layout.getView)
+
+  useEffect(() => {
+    const onKey = (ev: KeyboardEvent): void => {
+      const wanted = TABS[Number(ev.key) - 1]
+      if (!(ev.metaKey || ev.ctrlKey) || wanted === undefined) return
+      ev.preventDefault()
+      session.layout.show(wanted.id)
+    }
+    addEventListener('keydown', onKey)
+    return () => removeEventListener('keydown', onKey)
+  }, [session])
+
+  return (
+    <nav className="tabs" aria-label="Panels">
+      {TABS.map((t) => (
+        <button type="button" key={t.id} aria-current={t.id === tab} onClick={() => session.layout.show(t.id)}>
+          {t.label}
+        </button>
+      ))}
+    </nav>
+  )
+}
+
+function LibraryActivity({ session }: { session: Session }): React.JSX.Element | null {
+  const { scanning, waiting } = useSyncExternalStore(session.library.subscribe, session.library.getView)
+  if (waiting > 0) return <span className="chip">{`Analysing, ${waiting.toLocaleString()} to go`}</span>
+  return scanning ? <span className="chip">Checking your folders</span> : null
+}
+
 function Screen({ session }: { session: Session }): React.JSX.Element {
   const view = useSyncExternalStore(session.subscribe, session.getView)
   const out = outputLabel(session)
@@ -22,6 +54,9 @@ function Screen({ session }: { session: Session }): React.JSX.Element {
   return (
     <div className="app">
       <header className="bar">
+        <Tabs session={session} />
+        <span className="spacer" />
+        <LibraryActivity session={session} />
         {view.controllerConnected ? (
           <span className="chip">
             <span className="dot" />
@@ -47,15 +82,12 @@ function Screen({ session }: { session: Session }): React.JSX.Element {
         <ZoomWave session={session} deck={1} track={view.decks[1].track} />
       </div>
 
-      <div className="middle">
-        <Deck session={session} deck={0} view={view.decks[0]} />
-        <Mixer session={session} />
-        <Deck session={session} deck={1} view={view.decks[1]} />
+      <div className="strips">
+        <DeckStrip session={session} deck={0} view={view.decks[0]} />
+        <DeckStrip session={session} deck={1} view={view.decks[1]} />
       </div>
 
-      <div className="library-soon">
-        <p>Drop a track onto a deck, or press Load. The library comes in a later phase.</p>
-      </div>
+      <Panels session={session} />
     </div>
   )
 }

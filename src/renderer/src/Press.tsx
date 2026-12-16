@@ -1,3 +1,5 @@
+import { useEffect, useRef } from 'react'
+
 /** A drawn button that can be clicked. `onUp` is for buttons that do something while held. */
 export function Press(props: {
   label: string
@@ -13,6 +15,13 @@ export function Press(props: {
   children: React.ReactNode
 }): React.JSX.Element {
   const { label, className, x, y, on, style, part, onDown, onUp, onClear, children } = props
+  // If the button leaves the screen while held, it counts as let go.
+  const release = useRef<(() => void) | null>(null)
+  useEffect(() => () => release.current?.(), [])
+  const letGo = (): void => {
+    release.current = null
+    onUp?.()
+  }
   return (
     <g
       role="button"
@@ -25,12 +34,13 @@ export function Press(props: {
       onPointerDown={(ev) => {
         if (ev.button !== 0) return
         ev.currentTarget.setPointerCapture(ev.pointerId)
+        release.current = onUp ?? null
         onDown()
       }}
       onPointerUp={(ev) => {
-        if (ev.button === 0) onUp?.()
+        if (ev.button === 0) letGo()
       }}
-      onPointerCancel={() => onUp?.()}
+      onPointerCancel={letGo}
       onContextMenu={(ev) => {
         ev.preventDefault()
         onClear?.()

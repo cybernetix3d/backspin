@@ -1,4 +1,5 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
+import type { Analysis, LibraryChange, LibraryContents } from '../shared/library'
 
 const api = {
   pickAudioFiles: (): Promise<string[]> => ipcRenderer.invoke('pickAudioFiles'),
@@ -8,6 +9,19 @@ const api = {
   webLatency: (): Promise<string | null> => ipcRenderer.invoke('webLatency'),
   selfTestSeconds: (): Promise<string> => ipcRenderer.invoke('selfTestSeconds'),
   selfTestDone: (report: unknown): void => ipcRenderer.send('selfTestDone', report),
+  ignoreController: (): Promise<boolean> => ipcRenderer.invoke('ignoreController'),
+  library: {
+    contents: (): Promise<LibraryContents> => ipcRenderer.invoke('library:contents'),
+    pickFolder: (): Promise<void> => ipcRenderer.invoke('library:pickFolder'),
+    add: (paths: string[]): Promise<void> => ipcRenderer.invoke('library:add', paths),
+    remove: (path: string): Promise<void> => ipcRenderer.invoke('library:remove', path),
+    scan: (): Promise<void> => ipcRenderer.invoke('library:scan'),
+    saveAnalysis: (path: string, version: string, analysis: Analysis): Promise<boolean> =>
+      ipcRenderer.invoke('library:saveAnalysis', path, version, analysis),
+    onChange: (cb: (change: LibraryChange) => void): void => {
+      ipcRenderer.on('library:changed', (_event, change: LibraryChange) => cb(change))
+    }
+  },
   /** Full path of a file dropped onto the window. */
   pathForFile: (file: File): string => webUtils.getPathForFile(file)
 }

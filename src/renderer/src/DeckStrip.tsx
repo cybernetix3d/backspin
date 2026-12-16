@@ -1,6 +1,7 @@
-import { useRef, useState } from 'react'
+// What is on one deck: its track, tempo and time. Always on screen, whichever panel is open.
+import { useRef, useState, useSyncExternalStore } from 'react'
 import type { DeckId } from '../../shared/types'
-import { DeckSurface } from './DeckSurface'
+import { useDeckDrop } from './drop'
 import { Notice } from './Notice'
 import type { DeckView, Session } from './session'
 import { formatTime, livePosition, useFrame } from './useFrame'
@@ -12,10 +13,12 @@ interface Props {
   view: DeckView
 }
 
-export function Deck({ session, deck, view }: Props): React.JSX.Element {
+export function DeckStrip({ session, deck, view }: Props): React.JSX.Element {
   const letter = deck === 0 ? 'a' : 'b'
   const track = view.track
-  const [dropping, setDropping] = useState(false)
+  const { dropping, dropProps } = useDeckDrop(session, deck)
+  useSyncExternalStore(session.library.subscribe, session.library.getView)
+  const info = track === null ? undefined : session.library.track(track.path)
   const [playing, setPlaying] = useState(false)
 
   const bpmRef = useRef<HTMLSpanElement>(null)
@@ -42,29 +45,20 @@ export function Deck({ session, deck, view }: Props): React.JSX.Element {
     if (was.left !== left && leftRef.current !== null) leftRef.current.textContent = was.left = left
   })
 
-  const onDrop = (ev: React.DragEvent): void => {
-    ev.preventDefault()
-    setDropping(false)
-    const file = ev.dataTransfer.files[0]
-    if (file !== undefined) void session.loadPath(deck, window.api.pathForFile(file))
-  }
-
   const status = view.loading ? 'Loading' : track === null ? 'Empty' : playing ? 'Playing' : 'Paused'
 
   return (
     <section
-      className={`deck ${letter}${dropping ? ' dropping' : ''}`}
+      className={`strip-card ${letter}${dropping ? ' dropping' : ''}`}
       aria-label={`Deck ${letter.toUpperCase()}`}
-      onDragOver={(ev) => {
-        ev.preventDefault()
-        setDropping(true)
-      }}
-      onDragLeave={() => setDropping(false)}
-      onDrop={onDrop}
+      {...dropProps}
     >
       <div className="deck-head">
         <div className="track">
-          <h2>{track?.name ?? 'Nothing loaded'}</h2>
+          <h2>
+            {info?.title ?? track?.name ?? 'Nothing loaded'}
+            {info !== undefined && info.artist !== '' ? <span>{info.artist}</span> : null}
+          </h2>
           <div className="states">
             <button type="button" className="chip load" onClick={() => void session.pickAndLoad(deck)}>
               Load
@@ -85,15 +79,13 @@ export function Deck({ session, deck, view }: Props): React.JSX.Element {
         </div>
       </div>
 
-      <div className="overview">
+      <div className="strip-time">
         <span ref={elapsedRef}>0:00.0</span>
         <Overview session={session} deck={deck} track={track} />
         <span className="left" ref={leftRef}>
           -0:00.0
         </span>
       </div>
-
-      <DeckSurface session={session} deck={deck} />
     </section>
   )
 }

@@ -12,6 +12,8 @@ import { MidiLink } from '../../controller/midi'
 import { MixerState } from '../../controller/mixer'
 import { PADS, Performance, type HotCues } from '../../controller/performance'
 import type { DeckId, OutputInfo } from '../../shared/types'
+import { Layout } from './layout'
+import { LibraryStore } from './library'
 
 const CONTROLLER_NAME = 'FLX4'
 const ZOOM_SAMPLES_PER_BUCKET = 256
@@ -36,6 +38,7 @@ export const NOTICES = {
   unreadable: 'Could not read this file',
   tooLong: 'Tracks longer than 30 minutes are not supported yet',
   playing: 'Deck is playing, stop it to load',
+  nothingChosen: 'Choose a track in the library first',
   controllerLost: 'Controller disconnected',
   noSound: 'No sound output found'
 } as const
@@ -116,6 +119,10 @@ export class Session {
   /** Sync, hot cues, loops and effects. */
   readonly perf: Performance
 
+  /** Which panels are showing. */
+  readonly layout = new Layout()
+  readonly library = new LibraryStore(() => this.view.decks.some((d) => d.loading))
+
   private readonly listeners = new Set<() => void>()
   private readonly loadToken = [0, 0]
   private readonly previous: (DeckTrack | null)[] = [null, null]
@@ -145,12 +152,14 @@ export class Session {
   }
 
   static async start(): Promise<Session> {
+    const controllerName = (await window.api.ignoreController()) ? 'none' : CONTROLLER_NAME
     const engine = await Engine.create({
       nativeAddon: await window.api.nativeAddonPath(),
-      controllerName: CONTROLLER_NAME,
+      controllerName,
       webLatency: parseLatency(await window.api.webLatency())
     })
     const session = new Session(engine)
+    await session.library.start()
     engine.onOutput((info) => session.patch({ output: info, outputKnown: true }))
     engine.onDropouts((count) => session.patch({ dropouts: count }))
     engine.onLoadRefused((deck) => {
@@ -160,12 +169,12 @@ export class Session {
       session.perf.trackLoaded(deck, track?.grid ?? null, track === null ? [] : savedHotCues(track.path))
       session.notify(deck, NOTICES.playing)
     })
-    await session.connectController()
+    await session.connectController(controllerName)
     session.listenToKeyboard()
     return session
   }
 
-  private async connectController(): Promise<void> {
+  private async connectController(name: string): Promise<void> {
     let saving: ReturnType<typeof setTimeout> | null = null
     this.mixer.onChange = (positions): void => {
       this.engine.send({ type: 'mixer', positions })
@@ -181,12 +190,17 @@ export class Session {
       this.mixer,
       this.perf
     )
-    bindings.onLoadRequest = (deck): void => void this.pickAndLoad(deck)
+    bindings.onLoadRequest = (deck): void => this.loadChosen(deck)
+    bindings.onBrowse = (steps): void => {
+      // The first turn only brings the library up, so nothing moves unseen.
+      if (this.layout.showLibrary()) this.library.move(steps)
+    }
+    bindings.onBrowsePress = (): void => this.layout.toggleLibrary()
     this.engine.subscribe((s) => bindings.onState(s))
 
     let link: MidiLink | null = null
     try {
-      link = await MidiLink.open(CONTROLLER_NAME)
+      link = await MidiLink.open(name)
     } catch {
       return // MIDI unavailable: the on-screen buttons still work
     }
@@ -217,6 +231,24 @@ export class Session {
     if (this.refuseIfPlaying(deck)) return
     const paths = await window.api.pickAudioFiles()
     if (paths.length > 0) await this.loadPath(deck, paths[0])
+  }
+
+  /** The FLX4's LOAD buttons: the track chosen in the library. */
+  private loadChosen(deck: DeckId): void {
+    if (this.library.isEmpty) return void this.pickAndLoad(deck)
+    // Show what is about to be loaded before loading it.
+    if (!this.layout.showLibrary()) return
+    const { chosen } = this.library.view
+    if (chosen === null) this.notify(deck, NOTICES.nothingChosen)
+    else void this.loadPath(deck, chosen)
+  }
+
+  /** Loads to whichever deck is free: an empty one first, then a stopped one. */
+  loadToFreeDeck(path: string): void {
+    const free = ([0, 1] as DeckId[]).filter((d) => !this.engine.state[d].playing && !this.view.decks[d].loading)
+    const deck = free.find((d) => this.view.decks[d].track === null) ?? free[0]
+    if (deck !== undefined) void this.loadPath(deck, path)
+    else for (const d of [0, 1] as DeckId[]) this.notify(d, NOTICES.playing)
   }
 
   async loadPath(deck: DeckId, path: string): Promise<void> {
@@ -305,6 +337,8 @@ export class Session {
     const held = new Set<string>()
     addEventListener('keydown', (ev) => {
       if (ev.repeat || ev.metaKey || ev.ctrlKey || ev.altKey) return
+      // Typing a search must not play a deck.
+      if (ev.target instanceof HTMLInputElement) return
       const key = KEYS[ev.code]
       if (key === undefined) return
       ev.preventDefault()

@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react'
 import type { DeckId } from '../../shared/types'
+import { useDeckDrop } from './drop'
 import type { DeckTrack, Session } from './session'
 import { cssVar, fitCanvas, livePosition, useFrame } from './useFrame'
 
@@ -17,6 +18,7 @@ export function ZoomWave({ session, deck, track }: Props): React.JSX.Element {
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const colors = useRef({ main: '', cue: '', pads: [] as string[] })
   const letter = deck === 0 ? 'a' : 'b'
+  const { dropping, dropProps } = useDeckDrop(session, deck)
 
   useEffect(() => {
     colors.current = { main: cssVar(`--${letter}`), cue: cssVar('--text'), pads: [1, 2, 3, 4, 5, 6, 7, 8].map((i) => cssVar(`--c${i}`)) }
@@ -117,7 +119,7 @@ export function ZoomWave({ session, deck, track }: Props): React.JSX.Element {
   })
 
   return (
-    <div className={`wave ${letter}`}>
+    <div className={`wave ${letter}${dropping ? ' dropping' : ''}`} {...dropProps}>
       <canvas ref={canvasRef} aria-hidden="true" />
       {track === null ? <p className="wave-empty">Deck {letter.toUpperCase()} is empty</p> : null}
       {track !== null ? <div className="playhead" /> : null}

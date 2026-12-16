@@ -1,22 +1,33 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
-import type { LibraryTrack, SortKey } from '../../shared/library'
+import { keyAtRate, keyName, keysMatch, wheelName } from '../../shared/key'
+import { PREVIEW_POINTS, type LibraryTrack, type SortKey } from '../../shared/library'
 import type { DeckId } from '../../shared/types'
+import { drawBands } from './bandsDraw'
+import { Cover } from './Cover'
 import { TRACK_MIME } from './drop'
 import { addedText, lengthText } from './libraryText'
 import type { Session } from './session'
-import { cssVar, fitCanvas } from './useFrame'
+import { fitCanvas, useFrame } from './useFrame'
 
 /** Every row is this tall, so only the rows in view need to be drawn. */
-const ROW_H = 34
+const ROW_H = 36
 const SPARE_ROWS = 6
+const LETTER = ['A', 'B']
 
-const COLUMNS: { key: SortKey | null; label: string; num?: boolean }[] = [
+/** `extra` columns make way when the list is narrow. */
+const COLUMNS: { key: SortKey | null; label: string; kind?: 'num' | 'extra' | 'num extra' }[] = [
+  { key: null, label: '' },
+  { key: null, label: 'Preview' },
   { key: 'title', label: 'Title' },
   { key: 'artist', label: 'Artist' },
-  { key: null, label: 'Preview' },
-  { key: 'bpm', label: 'BPM', num: true },
-  { key: 'durationSec', label: 'Length', num: true },
-  { key: 'addedAt', label: 'Added', num: true }
+  { key: 'bpm', label: 'BPM', kind: 'num' },
+  { key: 'key', label: 'Key' },
+  { key: 'durationSec', label: 'Length', kind: 'num' },
+  { key: 'genre', label: 'Genre' },
+  { key: 'album', label: 'Album', kind: 'extra' },
+  { key: 'year', label: 'Year', kind: 'num extra' },
+  { key: 'format', label: 'Type', kind: 'extra' },
+  { key: 'addedAt', label: 'Added', kind: 'num' }
 ]
 
 export function LibraryPanel({ session }: { session: Session }): React.JSX.Element {
@@ -45,7 +56,11 @@ export function LibraryPanel({ session }: { session: Session }): React.JSX.Eleme
       onDrop={onDrop}
     >
       <nav className="folders" aria-label="Music folders">
-        <button type="button" aria-current={view.folder === null} onClick={() => library.openFolder(null)}>
+        <button
+          type="button"
+          aria-current={view.folder === null}
+          onClick={() => library.openFolder(null)}
+        >
           <b>All tracks</b> <span>{view.total.toLocaleString()}</span>
         </button>
         {view.folders.map((f) => (
@@ -58,7 +73,11 @@ export function LibraryPanel({ session }: { session: Session }): React.JSX.Eleme
               onClick={() => library.openFolder(f.path)}
             >
               <b>{f.name}</b>
-              {f.found ? <span>{f.count.toLocaleString()}</span> : <span className="lost">Not found</span>}
+              {f.found ? (
+                <span>{f.count.toLocaleString()}</span>
+              ) : (
+                <span className="lost">Not found</span>
+              )}
             </button>
             {f.root ? (
               <button
@@ -77,7 +96,12 @@ export function LibraryPanel({ session }: { session: Session }): React.JSX.Eleme
           Add a music folder
         </button>
         {view.folders.length > 0 ? (
-          <button type="button" className="add" disabled={view.scanning} onClick={() => void window.api.library.scan()}>
+          <button
+            type="button"
+            className="add"
+            disabled={view.scanning}
+            onClick={() => void window.api.library.scan()}
+          >
             Check for new music
           </button>
         ) : null}
@@ -95,6 +119,19 @@ function TrackList({ session }: { session: Session }): React.JSX.Element {
   const scroller = useRef<HTMLDivElement>(null)
   const [win, setWin] = useState({ top: 0, height: 600 })
   const { rows, chosen } = view
+  // Keys on the decks right now, to mark the tracks that mix well with them.
+  const [deckKeys, setDeckKeys] = useState('')
+  useFrame(() => {
+    const { state } = session.engine
+    const loaded = ([0, 1] as DeckId[]).filter((d) => session.view.decks[d].track !== null)
+    const playing = loaded.filter((d) => state[d].playing)
+    const keys = (playing.length > 0 ? playing : loaded).flatMap((d) => {
+      const key = session.view.decks[d].track?.key ?? null
+      return key === null ? [] : [keyAtRate(key, state[d].rate)]
+    })
+    setDeckKeys(keys.join())
+  })
+  const wanted = deckKeys === '' ? [] : deckKeys.split(',').map(Number)
 
   useEffect(() => {
     const el = scroller.current
@@ -113,7 +150,8 @@ function TrackList({ session }: { session: Session }): React.JSX.Element {
     const at = library.view.rows.findIndex((t) => t.path === library.view.chosen)
     if (el === null || at < 0) return
     if (at * ROW_H < el.scrollTop) el.scrollTop = at * ROW_H
-    else if ((at + 1) * ROW_H > el.scrollTop + el.clientHeight) el.scrollTop = (at + 1) * ROW_H - el.clientHeight
+    else if ((at + 1) * ROW_H > el.scrollTop + el.clientHeight)
+      el.scrollTop = (at + 1) * ROW_H - el.clientHeight
   }, [moves, library])
 
   // A different folder or search starts from the top.
@@ -151,7 +189,7 @@ function TrackList({ session }: { session: Session }): React.JSX.Element {
         <input
           ref={searchRef}
           type="search"
-          placeholder="Search title, artist or BPM"
+          placeholder="Search title, artist, genre, key or BPM"
           aria-label="Search tracks"
           value={view.query}
           onChange={(ev) => library.search(ev.target.value)}
@@ -161,24 +199,30 @@ function TrackList({ session }: { session: Session }): React.JSX.Element {
             ev.currentTarget.blur()
           }}
         />
-        <span className="count">{rows.length === 1 ? '1 track' : `${rows.length.toLocaleString()} tracks`}</span>
+        <span className="count">
+          {rows.length === 1 ? '1 track' : `${rows.length.toLocaleString()} tracks`}
+        </span>
       </div>
 
       <div className="table" role="table" aria-label="Tracks" aria-rowcount={rows.length}>
         <div className="row head" role="row">
-          {COLUMNS.map(({ key, label, num }) => (
+          {COLUMNS.map(({ key, label, kind }) => (
             <span
               key={label}
               role="columnheader"
-              className={num ? 'num' : ''}
-              aria-sort={key !== view.sort.key ? undefined : view.sort.down ? 'descending' : 'ascending'}
+              className={kind}
+              aria-sort={
+                key !== view.sort.key ? undefined : view.sort.down ? 'descending' : 'ascending'
+              }
             >
               {key === null ? (
                 label
               ) : (
                 <button type="button" onClick={() => library.sortBy(key)}>
                   {label}
-                  {key === view.sort.key ? <i aria-hidden="true">{view.sort.down ? ' ↓' : ' ↑'}</i> : null}
+                  {key === view.sort.key ? (
+                    <i aria-hidden="true">{view.sort.down ? ' ↓' : ' ↑'}</i>
+                  ) : null}
                 </button>
               )}
             </span>
@@ -187,7 +231,9 @@ function TrackList({ session }: { session: Session }): React.JSX.Element {
         <div
           className="rows"
           ref={scroller}
-          onScroll={(ev) => setWin({ top: ev.currentTarget.scrollTop, height: ev.currentTarget.clientHeight })}
+          onScroll={(ev) =>
+            setWin({ top: ev.currentTarget.scrollTop, height: ev.currentTarget.clientHeight })
+          }
         >
           {rows.length === 0 ? (
             <div className="empty">
@@ -213,6 +259,7 @@ function TrackList({ session }: { session: Session }): React.JSX.Element {
                   session={session}
                   index={first + i}
                   chosen={t.path === chosen}
+                  mixes={t.key !== null && wanted.some((k) => keysMatch(k, t.key as number))}
                   onDecks={([0, 1] as DeckId[]).filter((d) => decks[d].track?.path === t.path)}
                 />
               ))}
@@ -229,9 +276,11 @@ function TrackRow(props: {
   session: Session
   index: number
   chosen: boolean
+  /** Its key goes with what is on the decks. */
+  mixes: boolean
   onDecks: DeckId[]
 }): React.JSX.Element {
-  const { track, session, index, chosen, onDecks } = props
+  const { track, session, index, chosen, mixes, onDecks } = props
   return (
     <div
       className={`row${chosen ? ' chosen' : ''}`}
@@ -246,10 +295,16 @@ function TrackRow(props: {
       onClick={() => session.library.choose(track.path)}
       onDoubleClick={() => session.loadToFreeDeck(track.path)}
     >
+      <span role="cell" className="art">
+        <Cover session={session} track={track} />
+      </span>
+      <span role="cell">
+        <Preview points={track.preview} />
+      </span>
       <span role="cell" className="title" title={track.path}>
         {onDecks.map((d) => (
-          <b key={d} className={`on-deck ${d === 0 ? 'a' : 'b'}`} title={`On deck ${d === 0 ? 'A' : 'B'}`}>
-            {d === 0 ? 'A' : 'B'}
+          <b key={d} className="on-deck" title={`On deck ${LETTER[d]}`}>
+            {LETTER[d]}
           </b>
         ))}
         <span>{track.title}</span>
@@ -258,11 +313,11 @@ function TrackRow(props: {
             <button
               type="button"
               key={d}
-              className={d === 0 ? 'a' : 'b'}
-              aria-label={`Load ${track.title} to deck ${d === 0 ? 'A' : 'B'}`}
+              title={`Load to deck ${LETTER[d]}`}
+              aria-label={`Load ${track.title} to deck ${LETTER[d]}`}
               onClick={() => void session.loadPath(d, track.path)}
             >
-              {d === 0 ? 'Load A' : 'Load B'}
+              {LETTER[d]}
             </button>
           ))}
         </span>
@@ -270,12 +325,32 @@ function TrackRow(props: {
       <span role="cell" className="dim">
         {track.artist}
       </span>
-      <span role="cell">
-        <Preview points={track.preview} />
-      </span>
       <Bpm track={track} />
+      <span
+        role="cell"
+        className={`key${mixes ? ' mixes' : ''}`}
+        title={mixes ? 'Mixes well with what is on the decks' : undefined}
+      >
+        {track.key === null ? null : (
+          <>
+            <b>{wheelName(track.key)}</b> {keyName(track.key)}
+          </>
+        )}
+      </span>
       <span role="cell" className="num dim">
         {lengthText(track.durationSec)}
+      </span>
+      <span role="cell" className="dim">
+        {track.genre}
+      </span>
+      <span role="cell" className="dim extra">
+        {track.album}
+      </span>
+      <span role="cell" className="num dim extra">
+        {track.year}
+      </span>
+      <span role="cell" className="dim extra">
+        {track.format}
       </span>
       <span role="cell" className="num dim">
         {addedText(track.addedAt)}
@@ -292,7 +367,10 @@ function Bpm({ track }: { track: LibraryTrack }): React.JSX.Element {
     ready: track.bpm === null ? 'No beat' : track.bpm.toFixed(2)
   }[track.status]
   return (
-    <span role="cell" className={`num${track.bpm !== null ? ' bpm' : track.status === 'new' || track.status === 'ready' ? ' dim' : ' problem'}`}>
+    <span
+      role="cell"
+      className={`num${track.bpm !== null ? ' bpm' : track.status === 'new' || track.status === 'ready' ? ' dim' : ' problem'}`}
+    >
       {text}
     </span>
   )
@@ -307,15 +385,20 @@ function Preview({ points }: { points: Uint8Array | null }): React.JSX.Element {
       fitCanvas(canvas)
       const g = canvas.getContext('2d')
       if (g === null) return
-      const { width, height } = canvas
-      g.clearRect(0, 0, width, height)
+      g.clearRect(0, 0, canvas.width, canvas.height)
       if (points === null) return
-      g.fillStyle = cssVar('--text-faint')
-      const step = width / points.length
-      points.forEach((p, i) => {
-        const h = Math.max(1, (p / 255) * height)
-        g.fillRect(i * step, (height - h) / 2, Math.max(1, step * 0.7), h)
-      })
+      const band = (n: number): Float32Array =>
+        Float32Array.from(
+          points.subarray(n * PREVIEW_POINTS, (n + 1) * PREVIEW_POINTS),
+          (v) => v / 255
+        )
+      drawBands(
+        g,
+        { low: band(0), mid: band(1), high: band(2) },
+        0,
+        PREVIEW_POINTS - 1,
+        (i) => (i / PREVIEW_POINTS) * canvas.width
+      )
     }
     draw()
     const observer = new ResizeObserver(draw)

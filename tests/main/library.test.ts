@@ -1,5 +1,6 @@
 import { mkdir, mkdtemp, rename, rm, utimes, writeFile } from 'fs/promises'
 import { tmpdir } from 'os'
+import { DatabaseSync } from 'node:sqlite'
 import { join } from 'path'
 import { afterEach, beforeEach, describe, expect, test } from 'vitest'
 import { Library, type Tags } from '../../src/main/library'
@@ -23,7 +24,11 @@ function make(tags: (path: string) => Tags = () => ({})): Library {
   open.push(library)
   return library
 }
-const names = (l: Library): string[] => l.contents().tracks.map((t) => t.title).sort()
+const names = (l: Library): string[] =>
+  l
+    .contents()
+    .tracks.map((t) => t.title)
+    .sort()
 
 beforeEach(async () => {
   dir = await mkdtemp(join(tmpdir(), 'backspin-'))
@@ -41,7 +46,13 @@ afterEach(async () => {
   await rm(dir, { recursive: true })
 })
 
-const ready = { status: 'ready', bpm: 128, durationSec: 200, preview: new Uint8Array([1, 2]) } as const
+const ready = {
+  status: 'ready',
+  bpm: 128,
+  key: 21,
+  durationSec: 200,
+  preview: new Uint8Array([1, 2])
+} as const
 
 describe('library', () => {
   test('finds music in subfolders and ignores everything else', async () => {
@@ -53,7 +64,9 @@ describe('library', () => {
   })
 
   test('uses tags when there are any, and the file name when there are not', async () => {
-    const l = make((p) => (p.endsWith('one.mp3') ? { title: ' Copper Sun ', artist: 'Dalia Reyes' } : {}))
+    const l = make((p) =>
+      p.endsWith('one.mp3') ? { title: ' Copper Sun ', artist: 'Dalia Reyes' } : {}
+    )
     await l.add([music])
     expect(names(l)).toEqual(['Copper Sun', 'two'])
   })
@@ -89,7 +102,10 @@ describe('library', () => {
     await writeFile(path, 'a longer file')
     await utimes(path, new Date(), new Date(Date.now() + 5000))
     await l.scan()
-    expect(l.contents().tracks.find((t) => t.path === path)).toMatchObject({ status: 'new', bpm: null })
+    expect(l.contents().tracks.find((t) => t.path === path)).toMatchObject({
+      status: 'new',
+      bpm: null
+    })
     expect(l.saveAnalysis(path, old?.version ?? '', ready)).toBe(false)
   })
 
@@ -120,6 +136,40 @@ describe('library', () => {
     expect(names(l)).toEqual(['two'])
     l.remove(join(music, 'House'))
     expect(l.contents()).toEqual({ folders: [], tracks: [] })
+  })
+
+  test('a key in the tags wins over the one worked out, and covers are kept apart', async () => {
+    const art = new Uint8Array([9, 9])
+    const l = make((p) =>
+      p.endsWith('one.mp3') ? { key: 3, art, genre: 'House', year: 2021, format: 'MP3 320' } : {}
+    )
+    await l.add([music])
+    const [one, two] = ['one.mp3', join('House', 'two.FLAC')].map((f) => join(music, f))
+    for (const t of l.contents().tracks) l.saveAnalysis(t.path, t.version, ready)
+    const found = new Map(l.contents().tracks.map((t) => [t.path, t]))
+    expect(found.get(one)).toMatchObject({
+      key: 3,
+      hasArt: true,
+      genre: 'House',
+      year: 2021,
+      format: 'MP3 320'
+    })
+    expect(found.get(two)).toMatchObject({ key: 21, hasArt: false, format: 'FLAC' })
+    expect([...(l.art(one) ?? [])]).toEqual([9, 9])
+    expect(l.art(two)).toBeNull()
+  })
+
+  test('a library from before these details existed keeps its folders and reads them again', async () => {
+    const old = new DatabaseSync(join(dir, 'library.db'))
+    old.exec(
+      'CREATE TABLE folders (path TEXT PRIMARY KEY); CREATE TABLE tracks (path TEXT PRIMARY KEY, title TEXT)'
+    )
+    old.prepare('INSERT INTO folders VALUES (?)').run(music)
+    old.prepare("INSERT INTO tracks VALUES (?, 'old')").run(join(music, 'one.mp3'))
+    old.close()
+    const l = make()
+    await l.scan()
+    expect(names(l)).toEqual(['one', 'two'])
   })
 
   test('only folders can be added', async () => {

@@ -1,5 +1,7 @@
 // What the library knows about a track, and how the list is searched and sorted.
 
+import { keyName, wheelName, wheelOrder } from './key'
+
 export type TrackStatus =
   /** Not analysed yet, or the file has changed since. */
   'new' | 'ready' | 'unreadable' | 'too-long'
@@ -9,6 +11,13 @@ export interface LibraryTrack {
   title: string
   artist: string
   album: string
+  genre: string
+  year: number | null
+  /** Kind of file and quality, such as "MP3 320". */
+  format: string
+  /** From the file's tags if it has one there, otherwise worked out. See shared/key.ts. */
+  key: number | null
+  hasArt: boolean
   /** Null until known. */
   durationSec: number | null
   /** Null when not analysed, or when there is no steady beat. */
@@ -18,7 +27,7 @@ export interface LibraryTrack {
   /** Changes whenever the file does, so old analysis is never kept for a new file. */
   version: string
   status: TrackStatus
-  /** A tiny waveform: loudness from 0 to 255, evenly spread over the track. */
+  /** A tiny waveform: PREVIEW_POINTS of bass, then of mids, then of highs, each 0 to 255. */
   preview: Uint8Array | null
 }
 
@@ -45,12 +54,23 @@ export interface Analysis {
   status: Exclude<TrackStatus, 'new'>
   durationSec: number | null
   bpm: number | null
+  key: number | null
   preview: Uint8Array | null
 }
 
 export const PREVIEW_POINTS = 160
 
-export type SortKey = 'title' | 'artist' | 'bpm' | 'durationSec' | 'addedAt'
+export type SortKey =
+  | 'title'
+  | 'artist'
+  | 'bpm'
+  | 'key'
+  | 'genre'
+  | 'album'
+  | 'year'
+  | 'format'
+  | 'durationSec'
+  | 'addedAt'
 export interface Sort {
   key: SortKey
   down: boolean
@@ -74,7 +94,10 @@ function plain(text: string): string {
 /** Everything a search can match, ready to compare against. */
 export function searchText(t: LibraryTrack): string {
   const bpm = t.bpm === null ? '' : String(Math.round(t.bpm))
-  return plain(`${t.title}\n${t.artist}\n${t.album}\n${fileName(t.path)}\n${bpm}`)
+  const key = t.key === null ? '' : `${wheelName(t.key)} ${keyName(t.key)}`
+  return plain(
+    `${t.title}\n${t.artist}\n${t.album}\n${t.genre}\n${t.year ?? ''}\n${key}\n${fileName(t.path)}\n${bpm}`
+  )
 }
 
 /** Every word has to appear somewhere, in any order. */
@@ -91,10 +114,15 @@ export function sortTracks(tracks: LibraryTrack[], { key, down }: Sort): Library
   const empty = (t: LibraryTrack): boolean => t[key] === null || t[key] === ''
   return [...tracks].sort((a, b) => {
     if (empty(a) !== empty(b)) return empty(a) ? 1 : -1
+    if (key === 'key' && a.key !== null && b.key !== null && a.key !== b.key) {
+      return (wheelOrder(a.key) - wheelOrder(b.key)) * way
+    }
     const x = a[key]
     const y = b[key]
     const order =
-      typeof x === 'string' && typeof y === 'string' ? collator.compare(x, y) : Number(x ?? 0) - Number(y ?? 0)
+      typeof x === 'string' && typeof y === 'string'
+        ? collator.compare(x, y)
+        : Number(x ?? 0) - Number(y ?? 0)
     return order * way || collator.compare(a.title, b.title) || (a.path < b.path ? -1 : 1)
   })
 }
@@ -112,9 +140,18 @@ export interface FolderRow {
  * The folder list: every added folder, with the subfolders opened along the way
  * to the chosen one. Counts include everything further down.
  */
-export function folderRows(folders: LibraryFolder[], tracks: LibraryTrack[], chosen: string | null): FolderRow[] {
+export function folderRows(
+  folders: LibraryFolder[],
+  tracks: LibraryTrack[],
+  chosen: string | null
+): FolderRow[] {
   const rows: FolderRow[] = []
-  const open = (path: string, inside: LibraryTrack[], depth: number, folder: LibraryFolder): void => {
+  const open = (
+    path: string,
+    inside: LibraryTrack[],
+    depth: number,
+    folder: LibraryFolder
+  ): void => {
     rows.push({
       path,
       name: fileName(path),
@@ -138,7 +175,9 @@ export function folderRows(folders: LibraryFolder[], tracks: LibraryTrack[], cho
       open(child, children.get(child) ?? [], depth + 1, folder)
     }
   }
-  for (const f of [...folders].sort((a, b) => collator.compare(fileName(a.path), fileName(b.path)))) {
+  for (const f of [...folders].sort((a, b) =>
+    collator.compare(fileName(a.path), fileName(b.path))
+  )) {
     open(
       f.path,
       tracks.filter((t) => isInside(t.path, f.path)),
@@ -149,15 +188,15 @@ export function folderRows(folders: LibraryFolder[], tracks: LibraryTrack[], cho
   return rows
 }
 
-/** Squeezes a waveform's loudest points into a few bytes for the list. */
-export function makePreview(min: Float32Array, max: Float32Array): Uint8Array {
-  const out = new Uint8Array(PREVIEW_POINTS)
-  for (let i = 0; i < PREVIEW_POINTS; i++) {
-    const from = Math.floor((i * max.length) / PREVIEW_POINTS)
-    const to = Math.max(from + 1, Math.floor(((i + 1) * max.length) / PREVIEW_POINTS))
-    let top = 0
-    for (let j = from; j < to && j < max.length; j++) top = Math.max(top, max[j], -min[j])
-    out[i] = Math.round(Math.min(1, top) * 255)
-  }
+/** Squeezes a waveform into a few bytes for the list. All three must have PREVIEW_POINTS points or fewer. */
+export function makePreview(bands: {
+  low: Float32Array
+  mid: Float32Array
+  high: Float32Array
+}): Uint8Array {
+  const out = new Uint8Array(PREVIEW_POINTS * 3)
+  ;[bands.low, bands.mid, bands.high].forEach((band, b) =>
+    band.forEach((v, i) => (out[b * PREVIEW_POINTS + i] = Math.round(Math.min(1, v) * 255)))
+  )
   return out
 }

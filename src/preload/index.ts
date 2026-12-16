@@ -12,6 +12,7 @@ const api = {
   ignoreController: (): Promise<boolean> => ipcRenderer.invoke('ignoreController'),
   library: {
     contents: (): Promise<LibraryContents> => ipcRenderer.invoke('library:contents'),
+    art: (path: string): Promise<Uint8Array | null> => ipcRenderer.invoke('library:art', path),
     pickFolder: (): Promise<void> => ipcRenderer.invoke('library:pickFolder'),
     add: (paths: string[]): Promise<void> => ipcRenderer.invoke('library:add', paths),
     remove: (path: string): Promise<void> => ipcRenderer.invoke('library:remove', path),

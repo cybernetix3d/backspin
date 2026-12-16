@@ -34,3 +34,23 @@ Playlists, editing tags, artwork, rekordbox import, AIFF files, tracks over 30 m
 | 2 | Browse press switches between library and controller | | |
 | 3 | Both LOAD buttons load the chosen track to the right deck | | |
 | 4 | Adding a big folder while mixing: no dropouts, no stutter | | |
+
+## Look, waveforms and track details (2026-12-16)
+
+- Colours follow the DDJ-FLX4: charcoal, white markings, one orange for anything lit, green for play. They are
+  all in `tokens.css` and replace the neon of `docs/design/mockup.html`.
+- Waveforms show bass (blue), mids (orange) and highs (white), after rekordbox's 3Band view. The exact shades are
+  our own. See `src/audio/bands.ts`.
+- Artwork, album, genre, year, file type and key are kept in `library.db`. Raise `VERSION` in
+  `src/main/library.ts` when what is kept changes: folders stay, tracks are read again.
+- The key comes from the file's tags if it has one, otherwise from `src/audio/key.ts`. On 150 Apple loops with known
+  keys: 73 exact, 34 a neighbouring key. Treat it as a hint. The deck shows the key at the current tempo,
+  as there is no key lock. Green keys in the list mix well with what is on the decks.
+
+## Beat Sync
+
+- Beats found on 741 of Tim's 750 tracks; the other 9 have no steady beat and say so when sync is pressed.
+- While sync is on, `keepAligned` in `performance.ts` puts the beats back after a hot cue, scratch, seek, restart
+  or short loop. Jog nudges are kept.
+- `tests/controller/sync-audio.test.ts` runs the real engine and times the clicks that come out.
+- Lines up beats, not bars. AIFF files are not read yet.

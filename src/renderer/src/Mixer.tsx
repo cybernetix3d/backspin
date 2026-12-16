@@ -36,10 +36,42 @@ const CHANNEL_POTS: (Omit<Pot, 'name' | 'x'> & { knob: ChannelKnob })[] = [
   { knob: 'filter', label: 'CFX', y: 258, from: 'centre', value: text.filterText }
 ]
 const SHARED_POTS: (Omit<Pot, 'name'> & { knob: SharedKnob })[] = [
-  { knob: 'micLevel', label: 'MIC LEVEL', x: 41, y: 118, from: 'left', size: 1, value: text.levelText },
-  { knob: 'fxDepth', label: 'LEVEL/DEPTH', x: 379, y: 320, from: 'left', size: 1, value: text.levelText },
-  { knob: 'headphoneMix', label: 'PHONES MIX', x: 41, y: 258, from: 'centre', size: 1, value: text.headphoneMixText },
-  { knob: 'headphoneLevel', label: 'PHONES LEVEL', x: 41, y: 332, from: 'left', size: 1, value: text.levelText },
+  {
+    knob: 'micLevel',
+    label: 'MIC LEVEL',
+    x: 41,
+    y: 118,
+    from: 'left',
+    size: 1,
+    value: text.levelText
+  },
+  {
+    knob: 'fxDepth',
+    label: 'LEVEL/DEPTH',
+    x: 379,
+    y: 320,
+    from: 'left',
+    size: 1,
+    value: text.levelText
+  },
+  {
+    knob: 'headphoneMix',
+    label: 'PHONES MIX',
+    x: 41,
+    y: 258,
+    from: 'centre',
+    size: 1,
+    value: text.headphoneMixText
+  },
+  {
+    knob: 'headphoneLevel',
+    label: 'PHONES LEVEL',
+    x: 41,
+    y: 332,
+    from: 'left',
+    size: 1,
+    value: text.levelText
+  },
   { knob: 'masterLevel', label: 'MASTER LEVEL', x: 379, y: 38, from: 'left', value: text.levelText }
 ]
 
@@ -69,7 +101,19 @@ function PotView({ name, label, x, y, size = 1.18, aside }: Pot): React.JSX.Elem
   )
 }
 
-function CueButton({ name, label, x, y, onDown }: { name: string; label: string; x: number; y: number; onDown: () => void }): React.JSX.Element {
+function CueButton({
+  name,
+  label,
+  x,
+  y,
+  onDown
+}: {
+  name: string
+  label: string
+  x: number
+  y: number
+  onDown: () => void
+}): React.JSX.Element {
   return (
     <Press label={label} className="cue-button" part={name} x={x} y={y} onDown={onDown}>
       <rect x={-22} y={-9} width={44} height={18} rx={4} />
@@ -136,7 +180,11 @@ export function Mixer({ session }: { session: Session }): React.JSX.Element {
       const y = FADER_BOTTOM - (FADER_BOTTOM - FADER_TOP) * fader
       slide(`fader${deck}`, fader, `translate(0 ${y})`, text.faderText(fader))
       button(`cue${deck}`, p.cue[deck])
-      meter.current[deck] = meterStep(meter.current[deck], session.engine.state[deck].level, elapsed)
+      meter.current[deck] = meterStep(
+        meter.current[deck],
+        session.engine.state[deck].level,
+        elapsed
+      )
       const lit = Math.ceil(meter.current[deck] * LIGHTS - 0.05)
       for (let i = 0; i < LIGHTS; i++) {
         put(`light${deck}${i}`, String(i < lit), (el) => el.classList.toggle('on', i < lit))
@@ -147,7 +195,8 @@ export function Mixer({ session }: { session: Session }): React.JSX.Element {
     button('smartCfx', perf.smartCfx)
     button('smartFader', perf.smartFader)
     button('fxOn', perf.fx.on)
-    const label = (name: string, value: string): void => put(name, value, (el) => (el.textContent = value))
+    const label = (name: string, value: string): void =>
+      put(name, value, (el) => (el.textContent = value))
     const [a, b] = perf.fx.decks
     label('fxDecks', a && b ? 'A & B' : a ? 'A' : b ? 'B' : 'None')
     label('fxKind', FX_NAMES[FX_KINDS[perf.fx.kind]])
@@ -165,13 +214,33 @@ export function Mixer({ session }: { session: Session }): React.JSX.Element {
         {SHARED_POTS.map((p) => (
           <PotView key={p.knob} {...p} name={p.knob} />
         ))}
-        <CueButton name="cueMaster" label="Master in the headphones" x={379} y={92} onDown={() => press({ type: 'phonesMaster', down: true })} />
-        <Press label="Smart CFX" className="smart" part="smartCfx" x={41} y={190} onDown={() => perf.toggleSmartCfx()}>
+        <CueButton
+          name="cueMaster"
+          label="Master in the headphones"
+          x={379}
+          y={92}
+          onDown={() => press({ type: 'phonesMaster', down: true })}
+        />
+        <Press
+          label="Smart CFX"
+          className="smart"
+          part="smartCfx"
+          x={41}
+          y={190}
+          onDown={() => perf.toggleSmartCfx()}
+        >
           <circle r={15} />
           <text y={-1}>SMART</text>
           <text y={7}>CFX</text>
         </Press>
-        <Press label="Smart Fader" className="smart" part="smartFader" x={41} y={398} onDown={() => perf.toggleSmartFader()}>
+        <Press
+          label="Smart Fader"
+          className="smart"
+          part="smartFader"
+          x={41}
+          y={398}
+          onDown={() => perf.toggleSmartFader()}
+        >
           <circle r={15} />
           <text y={-1}>SMART</text>
           <text y={7}>FADER</text>
@@ -180,30 +249,61 @@ export function Mixer({ session }: { session: Session }): React.JSX.Element {
         <text className="heading" x={379} y={134}>
           BEAT FX
         </text>
-        <Press label="Beat FX deck" className="fx-button" x={379} y={158} onDown={() => perf.fxCycleDecks()}>
+        <Press
+          label="Beat FX deck"
+          className="fx-button"
+          x={379}
+          y={158}
+          onDown={() => perf.fxCycleDecks()}
+        >
           <rect x={-30} y={-10} width={60} height={20} rx={4} />
           <text className="value" data-part="fxDecks" y={4} />
         </Press>
         <text className="label" x={379} y={188}>
           FX SELECT
         </text>
-        <Press label="Next effect" className="fx-button" x={379} y={204} onDown={() => perf.fxSelect(1)}>
+        <Press
+          label="Next effect"
+          className="fx-button"
+          x={379}
+          y={204}
+          onDown={() => perf.fxSelect(1)}
+        >
           <rect x={-30} y={-10} width={60} height={20} rx={4} />
           <text className="value" data-part="fxKind" y={4} />
         </Press>
         <text className="label" x={379} y={234}>
           BEAT
         </text>
-        <Press label="Fewer beats" className="fx-button" x={354} y={250} onDown={() => perf.fxBeats(-1)}>
+        <Press
+          label="Fewer beats"
+          className="fx-button"
+          x={354}
+          y={250}
+          onDown={() => perf.fxBeats(-1)}
+        >
           <rect x={-9} y={-10} width={18} height={20} rx={4} />
           <path d="M 3 -4 L -4 0 L 3 4 Z" />
         </Press>
         <text className="value" data-part="fxBeats" x={379} y={254} />
-        <Press label="More beats" className="fx-button" x={404} y={250} onDown={() => perf.fxBeats(1)}>
+        <Press
+          label="More beats"
+          className="fx-button"
+          x={404}
+          y={250}
+          onDown={() => perf.fxBeats(1)}
+        >
           <rect x={-9} y={-10} width={18} height={20} rx={4} />
           <path d="M -3 -4 L 4 0 L -3 4 Z" />
         </Press>
-        <Press label="Beat FX on or off" className="smart" part="fxOn" x={379} y={382} onDown={() => perf.fxToggle()}>
+        <Press
+          label="Beat FX on or off"
+          className="smart"
+          part="fxOn"
+          x={379}
+          y={382}
+          onDown={() => perf.fxToggle()}
+        >
           <circle r={18} />
           <text y={3}>ON/OFF</text>
         </Press>
@@ -218,7 +318,7 @@ export function Mixer({ session }: { session: Session }): React.JSX.Element {
               ))}
               {Array.from({ length: LIGHTS }, (_, i) => (
                 <rect
-                  className={`light${i === LIGHTS - 1 ? ' top' : ''}`}
+                  className={`light${i === LIGHTS - 1 ? ' top' : i === LIGHTS - 2 ? ' high' : ''}`}
                   data-part={`light${deck}${i}`}
                   key={i}
                   x={210 - inward * 9 - 4}
@@ -228,7 +328,13 @@ export function Mixer({ session }: { session: Session }): React.JSX.Element {
                   rx={3}
                 />
               ))}
-              <CueButton name={`cue${deck}`} label={`Deck ${deck === 0 ? 'A' : 'B'} in the headphones`} x={x} y={303} onDown={() => press({ type: 'phones', deck, down: true })} />
+              <CueButton
+                name={`cue${deck}`}
+                label={`Deck ${deck === 0 ? 'A' : 'B'} in the headphones`}
+                x={x}
+                y={303}
+                onDown={() => press({ type: 'phones', deck, down: true })}
+              />
               <text className="deck-letter" x={x - inward * 35} y={309}>
                 {deck === 0 ? 'A' : 'B'}
               </text>
@@ -237,7 +343,14 @@ export function Mixer({ session }: { session: Session }): React.JSX.Element {
                   const y = FADER_TOP + ((FADER_BOTTOM - FADER_TOP) * i) / 8
                   return <line className="tick" key={i} x1={x - 20} x2={x + 20} y1={y} y2={y} />
                 })}
-                <rect className="slot" x={x - 3} y={FADER_TOP - 6} width={6} height={FADER_BOTTOM - FADER_TOP + 12} rx={3} />
+                <rect
+                  className="slot"
+                  x={x - 3}
+                  y={FADER_TOP - 6}
+                  width={6}
+                  height={FADER_BOTTOM - FADER_TOP + 12}
+                  rx={3}
+                />
                 <g className="cap">
                   <rect x={x - 18} y={-7} width={36} height={14} rx={3} />
                   <line x1={x - 15} x2={x + 15} y1={0} y2={0} />
@@ -252,7 +365,14 @@ export function Mixer({ session }: { session: Session }): React.JSX.Element {
           <line className="tick" x1={CROSS_LEFT} x2={CROSS_LEFT} y1={414} y2={440} />
           <line className="tick" x1={210} x2={210} y1={414} y2={440} />
           <line className="tick" x1={CROSS_RIGHT} x2={CROSS_RIGHT} y1={414} y2={440} />
-          <rect className="slot" x={CROSS_LEFT - 6} y={424} width={CROSS_RIGHT - CROSS_LEFT + 12} height={6} rx={3} />
+          <rect
+            className="slot"
+            x={CROSS_LEFT - 6}
+            y={424}
+            width={CROSS_RIGHT - CROSS_LEFT + 12}
+            height={6}
+            rx={3}
+          />
           <g className="cap">
             <rect x={-7} y={412} width={14} height={30} rx={3} />
             <line x1={0} x2={0} y1={415} y2={439} />

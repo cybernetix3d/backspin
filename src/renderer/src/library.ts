@@ -7,6 +7,7 @@ import {
   folderRows,
   isInside,
   makePreview,
+  PREVIEW_POINTS,
   matcher,
   searchText,
   sortTracks,
@@ -23,7 +24,18 @@ const SORT_KEY = 'library-sort'
 const ANALYSIS_RATE = 44100
 /** A short rest between tracks, so analysis never hogs the computer. */
 const ANALYSIS_REST_MS = 150
-const SORT_KEYS: SortKey[] = ['title', 'artist', 'bpm', 'durationSec', 'addedAt']
+const SORT_KEYS: SortKey[] = [
+  'title',
+  'artist',
+  'bpm',
+  'key',
+  'genre',
+  'album',
+  'year',
+  'format',
+  'durationSec',
+  'addedAt'
+]
 
 export interface LibraryView {
   folders: FolderRow[]
@@ -43,7 +55,8 @@ export interface LibraryView {
 function savedSort(): Sort {
   try {
     const s = JSON.parse(localStorage.getItem(SORT_KEY) ?? '{}') as Partial<Sort>
-    if (SORT_KEYS.includes(s.key as SortKey)) return { key: s.key as SortKey, down: s.down === true }
+    if (SORT_KEYS.includes(s.key as SortKey))
+      return { key: s.key as SortKey, down: s.down === true }
   } catch {
     // Unreadable: use the usual order
   }
@@ -66,6 +79,7 @@ export class LibraryStore {
   moves = 0
 
   private readonly tracks = new Map<string, LibraryTrack>()
+  private readonly covers = new Map<string, Promise<string | null>>()
   private readonly texts = new Map<string, string>()
   private roots: LibraryFolder[] = []
   private sorted: LibraryTrack[] | null = null
@@ -88,6 +102,19 @@ export class LibraryStore {
 
   get isEmpty(): boolean {
     return this.tracks.size === 0
+  }
+  /** The address of a track's cover for the page to show, or null if it has none. */
+  art(path: string): Promise<string | null> {
+    const known = this.covers.get(path)
+    if (known !== undefined) return known
+    const cover = window.api.library
+      .art(path)
+      .then((data) =>
+        data === null ? null : URL.createObjectURL(new Blob([data.slice()], { type: 'image/jpeg' }))
+      )
+      .catch(() => null)
+    this.covers.set(path, cover)
+    return cover
   }
   track(path: string): LibraryTrack | undefined {
     return this.tracks.get(path)
@@ -116,7 +143,12 @@ export class LibraryStore {
     const { rows, chosen } = this.view
     if (rows.length === 0) return
     const at = rows.findIndex((t) => t.path === chosen)
-    const to = at < 0 ? (steps > 0 ? 0 : rows.length - 1) : Math.min(rows.length - 1, Math.max(0, at + steps))
+    const to =
+      at < 0
+        ? steps > 0
+          ? 0
+          : rows.length - 1
+        : Math.min(rows.length - 1, Math.max(0, at + steps))
     this.moves++
     this.patch({ chosen: rows[to].path })
   }
@@ -156,11 +188,13 @@ export class LibraryStore {
   private apply(change: LibraryChange): void {
     if (change.folders !== undefined) this.roots = change.folders
     for (const t of change.tracks ?? []) {
+      if (this.tracks.get(t.path)?.version !== t.version) this.dropCover(t.path)
       this.tracks.set(t.path, t)
       this.texts.set(t.path, searchText(t))
     }
     for (const path of change.removed ?? []) {
       this.tracks.delete(path)
+      this.dropCover(path)
       this.texts.delete(path)
     }
     if (change.tracks !== undefined || change.removed !== undefined) this.sorted = null
@@ -177,10 +211,16 @@ export class LibraryStore {
     }
   }
 
+  private dropCover(path: string): void {
+    void this.covers.get(path)?.then((url) => url !== null && URL.revokeObjectURL(url))
+    this.covers.delete(path)
+  }
+
   // ---- background analysis, one track at a time ----
 
   private next(): LibraryTrack | undefined {
-    const wanted = (t: LibraryTrack): boolean => t.status === 'new' && !this.skipped.has(t.path + t.version)
+    const wanted = (t: LibraryTrack): boolean =>
+      t.status === 'new' && !this.skipped.has(t.path + t.version)
     // What is on screen first, then the rest.
     return this.view.rows.find(wanted) ?? [...this.tracks.values()].find(wanted)
   }
@@ -192,7 +232,10 @@ export class LibraryStore {
       while (this.busy()) await rest()
       const result = await this.analyseOne(track)
       const saved =
-        result !== null && (await window.api.library.saveAnalysis(track.path, track.version, result).catch(() => false))
+        result !== null &&
+        (await window.api.library
+          .saveAnalysis(track.path, track.version, result)
+          .catch(() => false))
       // The saved track comes back through apply(); until then, do not pick it again.
       if (saved && result !== null) this.tracks.set(track.path, { ...track, ...result })
       else this.skipped.add(track.path + track.version)
@@ -205,27 +248,28 @@ export class LibraryStore {
   }
 
   /** Null when the file could not be opened at all. */
-  private async analyseOne({ path, durationSec }: LibraryTrack): Promise<Analysis | null> {
+  private async analyseOne({ path, durationSec, key }: LibraryTrack): Promise<Analysis | null> {
     // Unpacking hours of audio only to refuse it would freeze the screen for a moment.
     if (durationSec !== null && durationSec > MAX_TRACK_SECONDS) {
-      return { status: 'too-long', durationSec, bpm: null, preview: null }
+      return { status: 'too-long', durationSec, bpm: null, key: null, preview: null }
     }
     const bytes = await window.api.readFile(path).catch(() => null)
     if (bytes === null) return null
-    const failed = { durationSec: null, bpm: null, preview: null }
+    const failed = { durationSec: null, bpm: null, key: null, preview: null }
     const decoded = await decodeTrack(new OfflineAudioContext(2, 1, ANALYSIS_RATE), bytes)
     if (!decoded.ok) return { ...failed, status: decoded.reason }
-    const peaks = await this.peaks(decoded.channels).catch(() => null)
+    const peaks = await this.peaks(decoded.channels, key === null).catch(() => null)
     if (peaks === null) return { ...failed, status: 'unreadable' }
     return {
       status: 'ready',
       durationSec: decoded.durationSec,
       bpm: peaks.grid?.bpm ?? null,
-      preview: makePreview(peaks.overview.min, peaks.overview.max)
+      key: key ?? peaks.key,
+      preview: makePreview(peaks.overview)
     }
   }
 
-  private peaks(channels: Float32Array[]): Promise<PeaksReply> {
+  private peaks(channels: Float32Array[], wantKey: boolean): Promise<PeaksReply> {
     const worker = (this.worker ??= new PeaksWorker())
     return new Promise((resolve, reject) => {
       worker.onmessage = (ev: MessageEvent<PeaksReply>): void => resolve(ev.data)
@@ -238,8 +282,9 @@ export class LibraryStore {
         id: 0,
         channels,
         sampleRate: ANALYSIS_RATE,
-        zoomSamplesPerBucket: 4096,
-        overviewBuckets: 1600
+        zoomSamplesPerBucket: 1024,
+        overviewPoints: PREVIEW_POINTS,
+        wantKey
       }
       worker.postMessage(
         req,

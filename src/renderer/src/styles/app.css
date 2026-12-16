@@ -58,7 +58,7 @@ body {
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  background: var(--b);
+  background: var(--green);
 }
 .chip.warn,
 .notice {
@@ -150,15 +150,9 @@ body {
   border-radius: 9px;
   display: grid;
   place-items: center;
+  background: var(--text);
+  color: var(--ink);
   font: 800 19px/1 var(--display);
-}
-.wave.a .wave-tag {
-  background: var(--a);
-  color: var(--a-ink);
-}
-.wave.b .wave-tag {
-  background: var(--b);
-  color: var(--b-ink);
 }
 .wave-empty {
   position: absolute;
@@ -176,7 +170,7 @@ body {
   width: 2px;
   margin-left: -1px;
   background: var(--text);
-  box-shadow: 0 0 12px rgba(239, 234, 224, 0.55);
+  box-shadow: 0 0 12px rgba(255, 255, 255, 0.5);
   pointer-events: none;
 }
 
@@ -196,7 +190,6 @@ body {
 .strip-card,
 .deck,
 .mixer {
-  --side: var(--text);
   background: var(--panel);
   border-radius: var(--r-l);
   padding: 12px 14px;
@@ -210,20 +203,6 @@ body {
   gap: 8px;
   padding: 10px 14px;
 }
-.strip-card.a,
-.deck.a,
-.mixer .a {
-  --side: var(--a);
-  --side-ink: var(--a-ink);
-  --side-tint: var(--a-tint);
-}
-.strip-card.b,
-.deck.b,
-.mixer .b {
-  --side: var(--b);
-  --side-ink: var(--b-ink);
-  --side-tint: var(--b-tint);
-}
 .strip-card.dropping,
 .deck.dropping,
 .wave.dropping {
@@ -234,7 +213,17 @@ body {
   justify-content: space-between;
   gap: 12px;
 }
+.strip-card .about {
+  align-self: center;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-faint);
+  font-size: 12px;
+}
 .track {
+  flex: 1;
   min-width: 0;
 }
 .track h2 {
@@ -268,8 +257,8 @@ body {
   background: var(--floor);
 }
 .strip-card .chip.on {
-  background: var(--side-tint);
-  color: var(--side);
+  background: var(--accent-tint);
+  color: var(--accent);
 }
 .strip-card .chip.load {
   border: 0;
@@ -291,7 +280,7 @@ body {
   text-align: right;
 }
 .number {
-  color: var(--side);
+  color: var(--text);
   font: 800 34px/0.9 var(--display);
   font-variant-numeric: tabular-nums;
 }
@@ -380,12 +369,12 @@ body {
 .press.on circle,
 .press.on rect,
 .shift.on rect {
-  fill: var(--side);
+  fill: var(--accent);
 }
 .press.on .inside,
 .press.on path,
 .shift.on text {
-  fill: var(--side-ink);
+  fill: var(--accent-ink);
 }
 .round.sync .inside {
   font-size: 8px;
@@ -393,30 +382,59 @@ body {
 .mode .inside {
   font-size: 8.5px;
 }
-.big circle {
-  stroke: var(--floor);
-  stroke-width: 4;
+/* Cue and play: black with a metal ring. Only the symbol lights up. */
+.big circle,
+.big.on circle {
+  fill: var(--floor);
+  stroke: var(--line);
+  stroke-width: 3;
+}
+.big:hover circle {
+  fill: var(--ink);
 }
 .big .inside {
   font: 800 15px/1 var(--display);
 }
-.big.cue.on circle {
-  fill: var(--warn);
+.big.cue .inside {
+  fill: var(--accent-dim);
 }
 .big.cue.on .inside {
-  fill: var(--ink);
+  fill: var(--accent);
+}
+.big.play path {
+  fill: var(--text-dim);
+}
+.big.play.on circle {
+  stroke: var(--green);
+}
+.big.play.on path {
+  fill: var(--green);
 }
 .pad .inside {
   font: 700 15px/1 var(--display);
 }
-.pad rect {
+/* Pads and lit buttons are outlined in orange, and fill when they are on. */
+.pad rect,
+.mode rect,
+.cue-button rect,
+.round.lit circle,
+.sync circle {
   fill: var(--floor);
+  stroke: var(--accent-dim);
+  stroke-width: 1.5;
 }
-.pad.on rect {
-  fill: var(--pad, var(--side));
+.mode .inside,
+.sync .inside,
+.mixer .cue-button text {
+  fill: var(--accent);
 }
-.pad.on .inside {
-  fill: var(--ink);
+.pad.on rect,
+.mode.on rect,
+.cue-button.on rect,
+.round.lit.on circle,
+.sync.on circle {
+  fill: var(--accent);
+  stroke: var(--accent);
 }
 .jog .rim {
   fill: var(--floor);
@@ -439,17 +457,17 @@ body {
 }
 .jog .teeth {
   fill: none;
-  stroke: var(--line);
+  stroke: var(--text-faint);
   stroke-width: 4;
   stroke-dasharray: 1 1;
 }
 .jog .mark {
-  stroke: var(--side);
+  stroke: var(--text);
   stroke-width: 4;
   stroke-linecap: round;
 }
 .surface .jog-letter {
-  fill: var(--side);
+  fill: var(--text);
   font: 800 32px/1 var(--display);
 }
 
@@ -463,7 +481,7 @@ body {
   font-variant-numeric: tabular-nums;
 }
 .mixer .deck-letter {
-  fill: var(--side);
+  fill: var(--text);
   font: 800 18px/1 var(--display);
 }
 .mixer .divider {
@@ -477,10 +495,10 @@ body {
   stroke: var(--floor);
 }
 .pot .turn {
-  stroke: var(--side);
+  stroke: var(--text-dim);
 }
 .pot .knob {
-  fill: var(--raised);
+  fill: var(--ink);
 }
 .pot .grip {
   fill: none;
@@ -500,14 +518,20 @@ body {
   fill: var(--warn);
 }
 .mixer .press.on text {
-  fill: var(--ink);
+  fill: var(--accent-ink);
 }
 .mixer .smart text {
   font-size: 7px;
   fill: var(--text);
 }
+.mixer .smart circle {
+  fill: var(--floor);
+  stroke: var(--accent-dim);
+  stroke-width: 1.5;
+}
 .mixer .smart.on circle {
-  fill: var(--warn);
+  fill: var(--accent);
+  stroke: var(--accent);
 }
 .mixer .heading {
   fill: var(--text);
@@ -517,10 +541,13 @@ body {
   fill: var(--floor);
 }
 .mixer .light.on {
-  fill: var(--side);
+  fill: var(--green);
+}
+.mixer .light.high.on {
+  fill: var(--accent);
 }
 .mixer .light.top.on {
-  fill: var(--warn);
+  fill: var(--red);
 }
 .slider .tick {
   stroke: var(--line);
@@ -641,6 +668,7 @@ body {
   outline-offset: -2px;
 }
 .list {
+  container-type: inline-size;
   display: grid;
   grid-template-rows: auto minmax(0, 1fr);
   min-width: 0;
@@ -690,9 +718,12 @@ body {
 }
 .row {
   display: grid;
-  grid-template-columns: minmax(0, 3fr) minmax(0, 1.8fr) minmax(0, 2fr) 104px 64px 108px;
+  grid-template-columns: 38px minmax(0, 1.5fr) minmax(0, 2.6fr) minmax(
+      0,
+      1.6fr
+    ) 104px 78px 62px minmax(0, 1.1fr) minmax(0, 1.2fr) 54px 96px 102px;
   align-items: center;
-  height: 34px;
+  height: 36px;
   border-radius: var(--r-s);
 }
 .row > span {
@@ -700,6 +731,18 @@ body {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+/* In a narrow window the less important columns make way. */
+@container (max-width: 1050px) {
+  .row {
+    grid-template-columns: 38px minmax(0, 1.4fr) minmax(0, 2.6fr) minmax(
+        0,
+        1.6fr
+      ) 104px 78px 62px minmax(0, 1fr) 102px;
+  }
+  .row > .extra {
+    display: none;
+  }
 }
 .row.head {
   height: 28px;
@@ -732,6 +775,23 @@ body {
 .row .problem {
   color: var(--warn);
 }
+.row .key {
+  color: var(--text-dim);
+}
+.row .key b {
+  color: var(--text);
+  font: 700 17px/1 var(--display);
+}
+.row .key.mixes b {
+  color: var(--green);
+}
+.row .art {
+  padding: 0 0 0 6px;
+}
+.row .art .cover {
+  width: 28px;
+  height: 28px;
+}
 .row .bpm {
   font: 700 17px/1 var(--display);
   letter-spacing: 0.02em;
@@ -746,7 +806,29 @@ body {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.cover {
+  flex: none;
+  display: block;
+  width: 48px;
+  height: 48px;
+  border-radius: var(--r-s);
+  overflow: hidden;
+  background: var(--floor);
+}
+.cover img,
+.cover svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.cover circle {
+  fill: none;
+  stroke: var(--line);
+}
 .on-deck {
+  background: var(--text);
+  color: var(--ink);
   flex: none;
   display: grid;
   place-items: center;
@@ -754,14 +836,6 @@ body {
   height: 18px;
   border-radius: 5px;
   font: 800 13px/1 var(--display);
-}
-.on-deck.a {
-  background: var(--a);
-  color: var(--a-ink);
-}
-.on-deck.b {
-  background: var(--b);
-  color: var(--b-ink);
 }
 .load-to {
   flex: none;
@@ -774,30 +848,21 @@ body {
   display: flex;
 }
 .library .load-to button {
-  padding: 3px 9px;
-  border-radius: 999px;
-  font: 600 12px/1.4 var(--body);
+  width: 24px;
+  padding: 3px 0;
+  border-radius: var(--r-s);
+  background: var(--accent-tint);
+  color: var(--accent);
+  font: 800 13px/1.3 var(--display);
 }
-.library .load-to .a {
-  background: var(--a-tint);
-  color: var(--a);
-}
-.library .load-to .b {
-  background: var(--b-tint);
-  color: var(--b);
-}
-.library .load-to .a:hover {
-  background: var(--a);
-  color: var(--a-ink);
-}
-.library .load-to .b:hover {
-  background: var(--b);
-  color: var(--b-ink);
+.library .load-to button:hover {
+  background: var(--accent);
+  color: var(--accent-ink);
 }
 .mini {
   display: block;
   width: 100%;
-  height: 18px;
+  height: 24px;
 }
 .rows .empty {
   margin: 48px 20px;

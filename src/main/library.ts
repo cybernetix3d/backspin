@@ -21,6 +21,12 @@ export interface Tags {
   artist?: string
   album?: string
   durationSec?: number
+  genre?: string
+  year?: number
+  format?: string
+  key?: number
+  /** A small JPEG of the cover. */
+  art?: Uint8Array
 }
 export type TagReader = (path: string) => Promise<Tags>
 
@@ -31,6 +37,11 @@ interface FoundFile {
 }
 
 const TAG_BATCH = 16
+/** Raise this when what is kept about a track changes: everything is then read again. */
+const VERSION = 2
+/** Everything but the cover itself, which is fetched when it is needed. */
+const COLUMNS =
+  'path, title, artist, album, genre, year, format, key, durationSec, bpm, addedAt, version, status, preview, art IS NOT NULL AS hasArt'
 const SCHEMA = `
   CREATE TABLE IF NOT EXISTS folders (path TEXT PRIMARY KEY);
   CREATE TABLE IF NOT EXISTS tracks (
@@ -38,12 +49,17 @@ const SCHEMA = `
     title TEXT NOT NULL,
     artist TEXT NOT NULL,
     album TEXT NOT NULL,
+    genre TEXT NOT NULL,
+    year INTEGER,
+    format TEXT NOT NULL,
+    key INTEGER,
     durationSec REAL,
     bpm REAL,
     addedAt REAL NOT NULL,
     version TEXT NOT NULL,
     status TEXT NOT NULL,
-    preview BLOB
+    preview BLOB,
+    art BLOB
   );
 `
 
@@ -55,6 +71,11 @@ function toTrack(row: Row): LibraryTrack {
     title: String(row.title),
     artist: String(row.artist),
     album: String(row.album),
+    genre: String(row.genre),
+    year: row.year as number | null,
+    format: String(row.format),
+    key: row.key as number | null,
+    hasArt: row.hasArt === 1,
     durationSec: row.durationSec as number | null,
     bpm: row.bpm as number | null,
     addedAt: Number(row.addedAt),
@@ -82,11 +103,25 @@ export class Library {
   ) {
     this.db = new DatabaseSync(file)
     this.db.exec('PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;')
+    const was = this.db.prepare('PRAGMA user_version').get()?.user_version
+    if (was !== VERSION)
+      this.db.exec(`DROP TABLE IF EXISTS tracks; PRAGMA user_version = ${VERSION};`)
     this.db.exec(SCHEMA)
   }
 
   contents(): LibraryContents {
-    return { folders: this.folders(), tracks: this.db.prepare('SELECT * FROM tracks').all().map(toTrack) }
+    return {
+      folders: this.folders(),
+      tracks: this.db.prepare(`SELECT ${COLUMNS} FROM tracks`).all().map(toTrack)
+    }
+  }
+
+  /** The cover of a track as a small JPEG. */
+  art(path: string): Uint8Array | null {
+    return (
+      (this.db.prepare('SELECT art FROM tracks WHERE path = ?').get(path)
+        ?.art as Uint8Array | null) ?? null
+    )
   }
 
   private folders(): LibraryFolder[] {
@@ -119,7 +154,9 @@ export class Library {
     this.db.prepare('DELETE FROM folders WHERE path = ?').run(path)
     this.missing.delete(path)
     const kept = this.folders()
-    const gone = this.paths().filter((p) => isInside(p, path) && !kept.some((f) => isInside(p, f.path)))
+    const gone = this.paths().filter(
+      (p) => isInside(p, path) && !kept.some((f) => isInside(p, f.path))
+    )
     this.forget(gone)
     this.changed({ folders: kept, removed: gone })
   }
@@ -131,10 +168,12 @@ export class Library {
     const run = this.queue.then(async () => {
       for (const folder of only ?? this.folders().map((f) => f.path)) await this.scanFolder(folder)
     })
-    this.queue = run.catch(() => undefined).then(() => {
-      this.waiting--
-      if (this.waiting === 0) this.changed({ scanning: false })
-    })
+    this.queue = run
+      .catch(() => undefined)
+      .then(() => {
+        this.waiting--
+        if (this.waiting === 0) this.changed({ scanning: false })
+      })
     return run
   }
 
@@ -142,12 +181,12 @@ export class Library {
   saveAnalysis(path: string, version: string, a: Analysis): boolean {
     const done = this.db
       .prepare(
-        `UPDATE tracks SET status = ?, bpm = ?, preview = ?, durationSec = COALESCE(?, durationSec)
+        `UPDATE tracks SET status = ?, bpm = ?, key = COALESCE(key, ?), preview = ?, durationSec = COALESCE(?, durationSec)
          WHERE path = ? AND version = ?`
       )
-      .run(a.status, a.bpm, a.preview, a.durationSec, path, version)
+      .run(a.status, a.bpm, a.key, a.preview, a.durationSec, path, version)
     if (Number(done.changes) === 0) return false
-    const row = this.db.prepare('SELECT * FROM tracks WHERE path = ?').get(path)
+    const row = this.db.prepare(`SELECT ${COLUMNS} FROM tracks WHERE path = ?`).get(path)
     if (row !== undefined) this.changed({ tracks: [toTrack(row)] })
     return true
   }
@@ -216,7 +255,9 @@ export class Library {
     const fresh = files.filter((f) => known.get(f.path) !== f.version)
     for (let i = 0; i < fresh.length; i += TAG_BATCH) {
       const batch = fresh.slice(i, i + TAG_BATCH)
-      const tags = await Promise.all(batch.map((f) => this.readTags(f.path).catch((): Tags => ({}))))
+      const tags = await Promise.all(
+        batch.map((f) => this.readTags(f.path).catch((): Tags => ({})))
+      )
       if (!this.hasFolder(root)) return
       const tracks = batch.map((f, j): LibraryTrack => {
         const name = fileName(f.path)
@@ -225,6 +266,11 @@ export class Library {
           title: tags[j].title?.trim() || name.slice(0, name.length - extname(name).length),
           artist: tags[j].artist?.trim() ?? '',
           album: tags[j].album?.trim() ?? '',
+          genre: tags[j].genre?.trim() ?? '',
+          year: tags[j].year ?? null,
+          format: tags[j].format ?? extname(name).slice(1).toUpperCase(),
+          key: tags[j].key ?? null,
+          hasArt: tags[j].art !== undefined,
           durationSec: tags[j].durationSec ?? null,
           bpm: null,
           addedAt: f.addedAt,
@@ -235,11 +281,26 @@ export class Library {
       })
       const put = this.db.prepare(
         `INSERT OR REPLACE INTO tracks
-         (path, title, artist, album, durationSec, bpm, addedAt, version, status, preview)
-         VALUES (?, ?, ?, ?, ?, NULL, ?, ?, 'new', NULL)`
+         (path, title, artist, album, genre, year, format, key, durationSec, bpm, addedAt, version, status, preview, art)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, 'new', NULL, ?)`
       )
       this.together(() => {
-        for (const t of tracks) put.run(t.path, t.title, t.artist, t.album, t.durationSec, t.addedAt, t.version)
+        tracks.forEach((t, j) =>
+          put.run(
+            t.path,
+            t.title,
+            t.artist,
+            t.album,
+            t.genre,
+            t.year,
+            t.format,
+            t.key,
+            t.durationSec,
+            t.addedAt,
+            t.version,
+            tags[j].art ?? null
+          )
+        )
       })
       this.changed({ tracks })
     }
@@ -260,7 +321,11 @@ export class Library {
       else if (e.isFile() && isAudioPath(path)) {
         try {
           const s = await stat(path)
-          files.push({ path, version: `${s.size}-${Math.round(s.mtimeMs)}`, addedAt: s.birthtimeMs || s.mtimeMs })
+          files.push({
+            path,
+            version: `${s.size}-${Math.round(s.mtimeMs)}`,
+            addedAt: s.birthtimeMs || s.mtimeMs
+          })
         } catch {
           unread.push(path)
         }

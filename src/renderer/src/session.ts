@@ -3,7 +3,7 @@
 import { decodeTrack } from '../../audio/decode'
 import { Engine } from '../../audio/engine'
 import type { BeatGrid } from '../../audio/beatgrid'
-import type { Peaks } from '../../audio/peaks'
+import type { Bands } from '../../audio/bands'
 import PeaksWorker from '../../audio/peaks.worker?worker'
 import type { PeaksReply, PeaksRequest } from '../../audio/peaks.worker'
 import { Bindings } from '../../controller/bindings'
@@ -17,7 +17,7 @@ import { LibraryStore } from './library'
 
 const CONTROLLER_NAME = 'FLX4'
 const ZOOM_SAMPLES_PER_BUCKET = 256
-const OVERVIEW_BUCKETS = 2400
+const OVERVIEW_POINTS = 2400
 const NOTICE_MS = 4500
 const MIXER_KEY = 'mixer-positions'
 const MIXER_SAVE_MS = 500
@@ -28,7 +28,9 @@ function savedHotCues(path: string): HotCues {
   try {
     const saved: unknown = JSON.parse(localStorage.getItem(HOT_CUES_KEY + path) ?? '[]')
     if (!Array.isArray(saved)) return none
-    return none.map((_, i) => (typeof saved[i] === 'number' && saved[i] >= 0 ? (saved[i] as number) : null))
+    return none.map((_, i) =>
+      typeof saved[i] === 'number' && saved[i] >= 0 ? (saved[i] as number) : null
+    )
   } catch {
     return none
   }
@@ -39,6 +41,9 @@ export const NOTICES = {
   tooLong: 'Tracks longer than 30 minutes are not supported yet',
   playing: 'Deck is playing, stop it to load',
   nothingChosen: 'Choose a track in the library first',
+  noBeat: 'No steady beat found, so this track cannot sync',
+  otherEmpty: 'Load the other deck first, then sync',
+  otherNoBeat: 'The other track has no steady beat to sync to',
   controllerLost: 'Controller disconnected',
   noSound: 'No sound output found'
 } as const
@@ -55,10 +60,14 @@ const KEYS: Record<string, KeyAction> = {
   Period: [1, 'cue'],
   Slash: [1, 'play'],
   ...Object.fromEntries(
-    ['Digit1', 'Digit2', 'Digit3', 'Digit4', 'KeyQ', 'KeyW', 'KeyE', 'KeyR'].map((k, i): [string, KeyAction] => [k, [0, i]])
+    ['Digit1', 'Digit2', 'Digit3', 'Digit4', 'KeyQ', 'KeyW', 'KeyE', 'KeyR'].map(
+      (k, i): [string, KeyAction] => [k, [0, i]]
+    )
   ),
   ...Object.fromEntries(
-    ['Digit7', 'Digit8', 'Digit9', 'Digit0', 'KeyU', 'KeyI', 'KeyO', 'KeyP'].map((k, i): [string, KeyAction] => [k, [1, i]])
+    ['Digit7', 'Digit8', 'Digit9', 'Digit0', 'KeyU', 'KeyI', 'KeyO', 'KeyP'].map(
+      (k, i): [string, KeyAction] => [k, [1, i]]
+    )
   )
 }
 
@@ -66,12 +75,14 @@ export interface DeckTrack {
   path: string
   /** Null when no steady beat was found. */
   grid: BeatGrid | null
+  /** At normal speed. Null when there is no clear key. */
+  key: number | null
   name: string
   kind: string
   durationSec: number
   sampleRate: number
-  zoom: Peaks
-  overview: Peaks
+  zoom: Bands
+  overview: Bands
 }
 
 export interface DeckView {
@@ -128,7 +139,10 @@ export class Session {
   private readonly previous: (DeckTrack | null)[] = [null, null]
   private readonly noticeTimer: (ReturnType<typeof setTimeout> | null)[] = [null, null]
   private readonly peaksWorker = new PeaksWorker()
-  private readonly peaksWaiting = new Map<number, { resolve: (r: PeaksReply) => void; reject: (e: Error) => void }>()
+  private readonly peaksWaiting = new Map<
+    number,
+    { resolve: (r: PeaksReply) => void; reject: (e: Error) => void }
+  >()
   private peaksId = 0
 
   private constructor(readonly engine: Engine) {
@@ -137,6 +151,15 @@ export class Session {
       const path = this.view.decks[deck].track?.path
       if (path !== undefined) localStorage.setItem(HOT_CUES_KEY + path, JSON.stringify(cues))
     }
+    this.perf.onSyncProblem = (deck, why): void =>
+      this.notify(
+        deck,
+        {
+          'no-beat': NOTICES.noBeat,
+          'other-empty': NOTICES.otherEmpty,
+          'other-no-beat': NOTICES.otherNoBeat
+        }[why]
+      )
     this.peaksWorker.onmessage = (ev: MessageEvent<PeaksReply>): void => {
       const done = this.peaksWaiting.get(ev.data.id)
       this.peaksWaiting.delete(ev.data.id)
@@ -166,7 +189,11 @@ export class Session {
       // The deck started playing while the file was being read.
       const track = session.previous[deck]
       session.patchDeck(deck, { track })
-      session.perf.trackLoaded(deck, track?.grid ?? null, track === null ? [] : savedHotCues(track.path))
+      session.perf.trackLoaded(
+        deck,
+        track?.grid ?? null,
+        track === null ? [] : savedHotCues(track.path)
+      )
       session.notify(deck, NOTICES.playing)
     })
     await session.connectController(controllerName)
@@ -210,7 +237,10 @@ export class Session {
       if (ev !== null) bindings.handle(ev)
       // Buttons the app does not know yet go to the log, so they can be added.
       else if ((msg[0] & 0xf0) === 0x90 && msg[2] > 0) {
-        console.info('[audio] unknown button ' + Array.from(msg, (b) => b.toString(16).padStart(2, '0')).join(' '))
+        console.info(
+          '[audio] unknown button ' +
+            Array.from(msg, (b) => b.toString(16).padStart(2, '0')).join(' ')
+        )
       }
     })
     const onConnection = (connected: boolean): void => {
@@ -245,7 +275,9 @@ export class Session {
 
   /** Loads to whichever deck is free: an empty one first, then a stopped one. */
   loadToFreeDeck(path: string): void {
-    const free = ([0, 1] as DeckId[]).filter((d) => !this.engine.state[d].playing && !this.view.decks[d].loading)
+    const free = ([0, 1] as DeckId[]).filter(
+      (d) => !this.engine.state[d].playing && !this.view.decks[d].loading
+    )
     const deck = free.find((d) => this.view.decks[d].track === null) ?? free[0]
     if (deck !== undefined) void this.loadPath(deck, path)
     else for (const d of [0, 1] as DeckId[]) this.notify(d, NOTICES.playing)
@@ -269,11 +301,14 @@ export class Session {
     }
     const rate = this.engine.output?.sampleRate ?? 48000
     const decoded = await decodeTrack(new OfflineAudioContext(2, 1, rate), bytes)
-    if (!decoded.ok) return fail(decoded.reason === 'too-long' ? NOTICES.tooLong : NOTICES.unreadable)
+    if (!decoded.ok)
+      return fail(decoded.reason === 'too-long' ? NOTICES.tooLong : NOTICES.unreadable)
 
+    const known = this.library.track(path)
+    const haveKey = known !== undefined && (known.key !== null || known.status === 'ready')
     let peaks: PeaksReply
     try {
-      peaks = await this.computePeaks(decoded.channels, decoded.sampleRate)
+      peaks = await this.computePeaks(decoded.channels, decoded.sampleRate, !haveKey)
     } catch {
       return fail(NOTICES.unreadable)
     }
@@ -283,13 +318,19 @@ export class Session {
       return
     }
     this.previous[deck] = this.view.decks[deck].track
-    this.engine.send({ type: 'load', deck, channels: peaks.channels, sampleRate: decoded.sampleRate })
+    this.engine.send({
+      type: 'load',
+      deck,
+      channels: peaks.channels,
+      sampleRate: decoded.sampleRate
+    })
     this.perf.trackLoaded(deck, peaks.grid, savedHotCues(path))
     this.patchDeck(deck, {
       loading: false,
       track: {
         path,
         grid: peaks.grid,
+        key: known?.key ?? peaks.key,
         ...splitName(path),
         durationSec: decoded.durationSec,
         sampleRate: decoded.sampleRate,
@@ -305,7 +346,11 @@ export class Session {
     return true
   }
 
-  private computePeaks(channels: Float32Array[], sampleRate: number): Promise<PeaksReply> {
+  private computePeaks(
+    channels: Float32Array[],
+    sampleRate: number,
+    wantKey: boolean
+  ): Promise<PeaksReply> {
     return new Promise((resolve, reject) => {
       const id = ++this.peaksId
       this.peaksWaiting.set(id, { resolve, reject })
@@ -314,9 +359,13 @@ export class Session {
         channels,
         sampleRate,
         zoomSamplesPerBucket: ZOOM_SAMPLES_PER_BUCKET,
-        overviewBuckets: OVERVIEW_BUCKETS
+        overviewPoints: OVERVIEW_POINTS,
+        wantKey
       }
-      this.peaksWorker.postMessage(req, channels.map((c) => c.buffer as ArrayBuffer))
+      this.peaksWorker.postMessage(
+        req,
+        channels.map((c) => c.buffer as ArrayBuffer)
+      )
     })
   }
 
@@ -355,7 +404,8 @@ export class Session {
 
   private key([deck, action]: KeyAction, down: boolean, shift: boolean): void {
     if (action === 'cue') this.cue(deck, down)
-    else if (typeof action === 'number') this.perf.pad(deck, this.perf.decks[deck].padMode, action, down, shift)
+    else if (typeof action === 'number')
+      this.perf.pad(deck, this.perf.decks[deck].padMode, action, down, shift)
     else if (!down) return
     else if (action === 'play') this.togglePlay(deck)
     else if (action === 'sync') this.perf.toggleSync(deck)
@@ -430,9 +480,14 @@ async function selfTest(session: Session, paths: string): Promise<void> {
     // How far apart the two decks' beats are, in milliseconds.
     const [a, b] = session.view.decks.map((d) => d.track?.grid)
     if (a && b) {
-      const beats = [a, b].map((g, i) => ((engine.state[i].positionSec - g.firstBeatSec) * g.bpm) / 60)
+      const beats = [a, b].map(
+        (g, i) => ((engine.state[i].positionSec - g.firstBeatSec) * g.bpm) / 60
+      )
       const apart = beats[0] - beats[1]
-      synced = { bpm: [perf.bpm(0), perf.bpm(1)], beatsApartMs: ((apart - Math.round(apart)) * 60000) / (perf.bpm(0) ?? 120) }
+      synced = {
+        bpm: [perf.bpm(0), perf.bpm(1)],
+        beatsApartMs: ((apart - Math.round(apart)) * 60000) / (perf.bpm(0) ?? 120)
+      }
     }
     perf.pad(1, 'beatloop', 4, true)
     await wait(extra * 1000)

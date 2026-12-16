@@ -8,12 +8,15 @@ import type { PeaksReply, PeaksRequest } from '../../audio/peaks.worker'
 import { Bindings } from '../../controller/bindings'
 import { Flx4Decoder } from '../../controller/flx4'
 import { MidiLink } from '../../controller/midi'
+import { MixerState } from '../../controller/mixer'
 import type { DeckId, OutputInfo } from '../../shared/types'
 
 const CONTROLLER_NAME = 'FLX4'
 const ZOOM_SAMPLES_PER_BUCKET = 256
 const OVERVIEW_BUCKETS = 2400
 const NOTICE_MS = 4500
+const MIXER_KEY = 'mixer-positions'
+const MIXER_SAVE_MS = 500
 
 export const NOTICES = {
   unreadable: 'Could not read this file',
@@ -71,6 +74,9 @@ export class Session {
     dropouts: 0
   }
 
+  /** Where the hardware mixer's controls are. Read this from animation frames. */
+  readonly mixer = new MixerState(localStorage.getItem(MIXER_KEY))
+
   private readonly listeners = new Set<() => void>()
   private readonly loadToken = [0, 0]
   private readonly previous: (DeckTrack | null)[] = [null, null]
@@ -113,9 +119,18 @@ export class Session {
   }
 
   private async connectController(): Promise<void> {
+    let saving: ReturnType<typeof setTimeout> | null = null
+    this.mixer.onChange = (positions): void => {
+      this.engine.send({ type: 'mixer', positions })
+      saving ??= setTimeout(() => {
+        saving = null
+        localStorage.setItem(MIXER_KEY, this.mixer.save())
+      }, MIXER_SAVE_MS)
+    }
     const bindings = new Bindings(
       (cmd) => this.engine.send(cmd),
-      (bytes) => link?.send(bytes)
+      (bytes) => link?.send(bytes),
+      this.mixer
     )
     bindings.onLoadRequest = (deck): void => void this.pickAndLoad(deck)
     this.engine.subscribe((s) => bindings.onState(s))

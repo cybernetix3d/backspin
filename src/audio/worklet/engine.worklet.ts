@@ -19,7 +19,7 @@ class EngineProcessor extends AudioWorkletProcessor {
     this.port.onmessage = (ev: MessageEvent<EngineRequest>): void => {
       const m = ev.data
       if (m.type !== 'cmd') return
-      if (!this.core.apply(m.cmd)) this.send({ type: 'loadRefused', deck: m.cmd.deck })
+      if (!this.core.apply(m.cmd) && m.cmd.type === 'load') this.send({ type: 'loadRefused', deck: m.cmd.deck })
     }
   }
 

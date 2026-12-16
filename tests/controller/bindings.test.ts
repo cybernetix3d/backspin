@@ -1,10 +1,11 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { Bindings } from '../../src/controller/bindings'
+import { MixerState } from '../../src/controller/mixer'
 import { JOG_TICKS_PER_REV } from '../../src/controller/flx4'
 import type { DeckState, EngineCommand, EngineState } from '../../src/shared/types'
 
 function deck(over: Partial<DeckState> = {}): DeckState {
-  return { loaded: true, playing: false, positionSec: 10, durationSec: 300, cueSec: 0, rate: 1, scratching: false, ...over }
+  return { loaded: true, playing: false, positionSec: 10, durationSec: 300, cueSec: 0, rate: 1, scratching: false, level: 0, ...over }
 }
 function st(a: Partial<DeckState> = {}, b: Partial<DeckState> = {}): EngineState {
   return [deck(a), deck(b)]
@@ -18,7 +19,7 @@ beforeEach(() => {
   vi.useFakeTimers()
   sent = []
   leds = []
-  b = new Bindings((c) => sent.push(c), (bytes) => leds.push(bytes))
+  b = new Bindings((c) => sent.push(c), (bytes) => leds.push(bytes), new MixerState(null))
   b.onState(st())
   leds.length = 0
 })
@@ -129,7 +130,7 @@ describe('Bindings', () => {
     leds.length = 0
     b.onConnection(false)
     b.onConnection(true)
-    expect(leds).toHaveLength(4)
+    expect(leds).toHaveLength(8) // play, cue, headphones and level, per deck
     expect(leds).toContainEqual([0x90, 0x0b, 0x7f])
     expect(leds).toContainEqual([0x91, 0x0b, 0x00])
     expect(leds).toContainEqual([0x90, 0x0c, 0x7f])

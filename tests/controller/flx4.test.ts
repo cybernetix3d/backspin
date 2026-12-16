@@ -87,3 +87,37 @@ describe('encodeLed', () => {
 test('jog resolution is set', () => {
   expect(JOG_TICKS_PER_REV).toBeGreaterThan(0)
 })
+
+describe('mixer controls', () => {
+  const send = (...msgs: number[][]): unknown => {
+    const d = new Flx4Decoder()
+    return msgs.map((m) => d.decode(new Uint8Array(m))).at(-1)
+  }
+
+  test('channel knobs and faders join their coarse and fine messages', () => {
+    const codes = { trim: 0x04, high: 0x07, mid: 0x0b, low: 0x0f, fader: 0x13 }
+    for (const deck of [0, 1]) {
+      for (const [knob, cc] of Object.entries(codes)) {
+        expect(send([0xb0 | deck, cc, 0x7f], [0xb0 | deck, cc + 0x20, 0x7f])).toEqual({ type: 'knob', deck, knob, value: 1 })
+        expect(send([0xb0 | deck, cc, 0], [0xb0 | deck, cc + 0x20, 0])).toEqual({ type: 'knob', deck, knob, value: 0 })
+      }
+    }
+  })
+
+  test('filters, crossfader and headphone mix come on the shared channel', () => {
+    expect(send([0xb6, 0x17, 0], [0xb6, 0x37, 0])).toEqual({ type: 'knob', deck: 0, knob: 'filter', value: 0 })
+    expect(send([0xb6, 0x18, 0], [0xb6, 0x38, 0])).toEqual({ type: 'knob', deck: 1, knob: 'filter', value: 0 })
+    expect(send([0xb6, 0x1f, 0x7f], [0xb6, 0x3f, 0x7f])).toEqual({ type: 'sharedKnob', knob: 'crossfader', value: 1 })
+    expect(send([0xb6, 0x0c, 0x7f], [0xb6, 0x2c, 0x7f])).toEqual({ type: 'sharedKnob', knob: 'headphoneMix', value: 1 })
+  })
+
+  test('a fine message with no coarse one before it is ignored, as are the level knobs', () => {
+    expect(send([0xb0, 0x24, 5])).toBeNull()
+    expect(send([0xb6, 0x08, 5], [0xb6, 0x28, 5])).toBeNull()
+  })
+
+  test('headphone buttons and their lights', () => {
+    expect(send([0x91, 0x54, 0x7f])).toEqual({ type: 'phones', deck: 1, down: true })
+    expect(encodeLed({ type: 'phones', deck: 1 }, true)).toEqual([0x91, 0x54, 0x7f])
+  })
+})

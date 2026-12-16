@@ -1,3 +1,5 @@
+import type { MixerPositions } from './mixer'
+
 export const AUDIO_EXTENSIONS: readonly string[] = ['mp3', 'flac', 'wav', 'm4a', 'aac']
 
 export type DeckId = 0 | 1
@@ -18,6 +20,8 @@ export type EngineCommand =
   | { type: 'scratchMove'; deck: DeckId; seconds: number }
   | { type: 'scratchEnd'; deck: DeckId }
   | { type: 'seek'; deck: DeckId; seconds: number }
+  /** Every knob, fader and headphone button at once. */
+  | { type: 'mixer'; positions: MixerPositions }
 
 export interface DeckState {
   loaded: boolean
@@ -27,6 +31,8 @@ export interface DeckState {
   cueSec: number
   rate: number
   scratching: boolean
+  /** Loudest sample since the last report, after trim, EQ and filter. 1 = full level. */
+  level: number
 }
 
 export type EngineState = [DeckState, DeckState]

@@ -1,44 +1,8 @@
 import { describe, expect, test } from 'vitest'
-import { DeckTransport } from '../../src/audio/core/transport'
-import { mixBlock } from '../../src/audio/core/mix'
 import { EngineCore } from '../../src/audio/core/engine-core'
 
 const SR = 48000
 const BLOCK = 128
-
-function playingDecks(): [DeckTransport, DeckTransport] {
-  const a = new DeckTransport(SR)
-  const b = new DeckTransport(SR)
-  a.load([new Float32Array(SR).fill(0.25)], SR)
-  b.load([new Float32Array(SR).fill(0.5)], SR)
-  a.apply({ type: 'play', deck: 0 })
-  b.apply({ type: 'play', deck: 1 })
-  return [a, b]
-}
-
-function planar(channels: number): Float32Array[] {
-  return Array.from({ length: channels }, () => new Float32Array(BLOCK))
-}
-
-describe('mixBlock', () => {
-  test('sums both decks to master and headphones on 4 channels', () => {
-    const decks = playingDecks()
-    const out = planar(4)
-    for (let i = 0; i < 5; i++) mixBlock(decks, out) // past the 5 ms start ramp
-    for (const ch of out) {
-      expect(ch[0]).toBeCloseTo(0.75, 6)
-      expect(ch[BLOCK - 1]).toBeCloseTo(0.75, 6)
-    }
-  })
-
-  test('works on 2 channels', () => {
-    const decks = playingDecks()
-    const out = planar(2)
-    for (let i = 0; i < 5; i++) mixBlock(decks, out)
-    expect(out[0][10]).toBeCloseTo(0.75, 6)
-    expect(out[1][10]).toBeCloseTo(0.75, 6)
-  })
-})
 
 describe('EngineCore', () => {
   test('routes commands to the right deck and reports state', () => {
@@ -64,7 +28,7 @@ describe('EngineCore', () => {
     core.apply({ type: 'load', deck: 0, channels: [new Float32Array(SR).fill(0.25)], sampleRate: SR })
     core.apply({ type: 'play', deck: 0 })
     const buf = new Float32Array(BLOCK * 4)
-    for (let i = 0; i < 5; i++) core.renderInterleaved(buf)
+    for (let i = 0; i < 60; i++) core.renderInterleaved(buf)
     for (let i = 0; i < BLOCK * 4; i++) expect(buf[i]).toBeCloseTo(0.25, 6)
   })
 

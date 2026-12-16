@@ -55,7 +55,9 @@ because the native output module (`native/`) is Windows-only.
   The jog edge nudge was too weak (one tick per message, so the bend never passed ~0.4%); it now
   follows edge speed, and Tim says it feels about right. 100-minute two-deck run: 0 dropouts.
   No click on load while the other deck plays (the Windows fault does not show here).
-  `spike/` deleted 2026-12-15 (it is in git history before that date if ever needed). Next: Phase 2.
+  `spike/` deleted 2026-12-15 (it is in git history before that date if ever needed). 
+- Phase 2 (mixer and headphone cue) built 2026-12-16, see `docs/2026-12-16-phase-2-mixer-design.md`.
+  Next: Tim runs `docs/phase2-checklist.md` on the Mac, then on the Windows PC.
 
 ## Known faults
 
@@ -63,7 +65,6 @@ because the native output module (`native/`) is Windows-only.
   see the last section of `docs/phase0-results.md`.
 - **Loading a track while the other deck plays caused a click** in long test runs on Windows
   (2 to 4 underruns at the moment of the load). Not fixed. Check whether it happens on the Mac.
-- Until the mixer exists (Phase 2), both decks play at full volume to both master and headphones.
 
 ## How Tim works
 

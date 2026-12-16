@@ -1,6 +1,8 @@
 import { faderToRate } from '../audio/core/tempo'
+import { meterStep } from '../shared/meter'
 import type { DeckId, EngineCommand, EngineState } from '../shared/types'
-import { encodeLed, JOG_TICKS_PER_REV, type ControlEvent } from './flx4'
+import { encodeLed, encodeMeter, JOG_TICKS_PER_REV, type ControlEvent } from './flx4'
+import type { MixerState } from './mixer'
 
 /** One turn of the jog is 1.8 s of audio, like a 33 1/3 rpm record. */
 const SECONDS_PER_REV = 1.8
@@ -33,11 +35,16 @@ export class Bindings {
   /** Lights as last sent; null = unknown, so the next state sends it. */
   private readonly ledPlay: (boolean | null)[] = [null, null]
   private readonly ledCue: (boolean | null)[] = [null, null]
+  private readonly ledPhones: (boolean | null)[] = [null, null]
+  private readonly meter = [0, 0]
+  private readonly meterSent: (number | null)[] = [null, null]
+  private meterAt = 0
   private connected = true
 
   constructor(
     private readonly send: (cmd: EngineCommand) => void,
-    private readonly led: (bytes: number[]) => void
+    private readonly led: (bytes: number[]) => void,
+    private readonly mixer: MixerState
   ) {}
 
   handle(ev: ControlEvent): void {
@@ -61,6 +68,11 @@ export class Bindings {
         return
       case 'jogTurn':
         this.jog(ev.deck, ev.surface, ev.ticks)
+        return
+      case 'knob':
+      case 'sharedKnob':
+      case 'phones':
+        this.mixer.handle(ev)
         return
       case 'load':
         this.onLoadRequest(ev.deck)
@@ -109,6 +121,9 @@ export class Bindings {
   onState(s: EngineState): void {
     this.state = s
     if (!this.connected) return
+    const now = Date.now()
+    const elapsed = Math.min(0.2, (now - this.meterAt) / 1000)
+    this.meterAt = now
     for (const deck of DECKS) {
       const playing = s[deck].playing
       if (this.ledPlay[deck] !== playing) {
@@ -119,6 +134,17 @@ export class Bindings {
       if (this.ledCue[deck] !== loaded) {
         this.ledCue[deck] = loaded
         this.led(encodeLed({ type: 'cue', deck }, loaded))
+      }
+      const phones = this.mixer.positions.cue[deck]
+      if (this.ledPhones[deck] !== phones) {
+        this.ledPhones[deck] = phones
+        this.led(encodeLed({ type: 'phones', deck }, phones))
+      }
+      this.meter[deck] = meterStep(this.meter[deck], s[deck].level, elapsed)
+      const bytes = encodeMeter(deck, this.meter[deck])
+      if (this.meterSent[deck] !== bytes[2]) {
+        this.meterSent[deck] = bytes[2]
+        this.led(bytes)
       }
     }
   }
@@ -146,10 +172,13 @@ export class Bindings {
       }
       return
     }
+    this.mixer.connected()
     // The controller forgot its lights while unplugged: send them all again.
     for (const deck of DECKS) {
       this.ledPlay[deck] = null
       this.ledCue[deck] = null
+      this.ledPhones[deck] = null
+      this.meterSent[deck] = null
     }
     if (this.state !== null) this.onState(this.state)
   }

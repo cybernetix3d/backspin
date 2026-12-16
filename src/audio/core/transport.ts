@@ -246,7 +246,7 @@ export class DeckTransport {
     }
   }
 
-  state(): DeckState {
+  state(): Omit<DeckState, 'level'> {
     const loaded = this.left !== null
     const sr = loaded ? this.srcRate : 1
     return {

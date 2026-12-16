@@ -1,5 +1,5 @@
 import type { EngineCommand, EngineState } from '../../shared/types'
-import { mixBlock } from './mix'
+import { Mixer } from './mix'
 import { DeckTransport } from './transport'
 
 export const BLOCK_FRAMES = 128
@@ -12,10 +12,12 @@ export const OUT_CHANNELS = 4
  */
 export class EngineCore {
   readonly decks: [DeckTransport, DeckTransport]
+  private readonly mixer: Mixer
   private readonly planar: Float32Array[]
 
   constructor(outputSampleRate: number) {
     this.decks = [new DeckTransport(outputSampleRate), new DeckTransport(outputSampleRate)]
+    this.mixer = new Mixer(outputSampleRate)
     this.planar = []
     for (let c = 0; c < OUT_CHANNELS; c++) this.planar.push(new Float32Array(BLOCK_FRAMES))
   }
@@ -24,11 +26,17 @@ export class EngineCore {
   setOutputRate(rate: number): void {
     this.decks[0].setOutputRate(rate)
     this.decks[1].setOutputRate(rate)
+    this.mixer.setRate(rate)
   }
 
   /** Returns false only when a load was refused. Malformed commands are ignored. */
   apply(cmd: EngineCommand): boolean {
-    const deck = cmd === null || typeof cmd !== 'object' ? undefined : this.decks[cmd.deck]
+    if (cmd === null || typeof cmd !== 'object') return true
+    if (cmd.type === 'mixer') {
+      this.mixer.set(cmd.positions)
+      return true
+    }
+    const deck = this.decks[cmd.deck]
     if (deck === undefined) return true
     if (cmd.type === 'load') return deck.load(cmd.channels, cmd.sampleRate)
     deck.apply(cmd)
@@ -37,13 +45,13 @@ export class EngineCore {
 
   /** Planar output: 2 or 4 channels of equal length. */
   render(out: Float32Array[]): void {
-    mixBlock(this.decks, out)
+    this.mixer.render(this.decks, out)
   }
 
   /** Fills `buf` with BLOCK_FRAMES frames of 4 interleaved channels. */
   renderInterleaved(buf: Float32Array): void {
     const p = this.planar
-    mixBlock(this.decks, p)
+    this.mixer.render(this.decks, p)
     const a = p[0]
     const b = p[1]
     const c = p[2]
@@ -57,6 +65,9 @@ export class EngineCore {
   }
 
   state(): EngineState {
-    return [this.decks[0].state(), this.decks[1].state()]
+    return [
+      { ...this.decks[0].state(), level: this.mixer.takeLevel(0) },
+      { ...this.decks[1].state(), level: this.mixer.takeLevel(1) }
+    ]
   }
 }

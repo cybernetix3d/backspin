@@ -111,9 +111,8 @@ describe('mixer controls', () => {
     expect(send([0xb6, 0x0c, 0x7f], [0xb6, 0x2c, 0x7f])).toEqual({ type: 'sharedKnob', knob: 'headphoneMix', value: 1 })
   })
 
-  test('a fine message with no coarse one before it is ignored, as are the level knobs', () => {
+  test('a fine message with no coarse one before it is ignored', () => {
     expect(send([0xb0, 0x24, 5])).toBeNull()
-    expect(send([0xb6, 0x08, 5], [0xb6, 0x28, 5])).toBeNull()
   })
 
   test('headphone buttons and their lights', () => {

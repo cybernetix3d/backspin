@@ -15,3 +15,4 @@ Run with the DDJ-FLX4 plugged in: `npm start`. Mac first, then the Windows PC.
 | 9 | Level lights on the FLX4 and on screen follow the music | | |
 | 10 | Close and reopen the app: the mixer starts where it was | | |
 | 11 | 30-minute mix: no dropouts | | |
+| 12 | MASTER CUE button lights up and puts the master in the headphones, even with the mix knob on cue | | |

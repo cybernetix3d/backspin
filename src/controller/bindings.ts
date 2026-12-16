@@ -1,7 +1,7 @@
 import { faderToRate } from '../audio/core/tempo'
 import { meterStep } from '../shared/meter'
 import type { DeckId, EngineCommand, EngineState } from '../shared/types'
-import { encodeLed, encodeMeter, JOG_TICKS_PER_REV, type ControlEvent } from './flx4'
+import { encodeLed, encodeMasterCue, encodeMeter, JOG_TICKS_PER_REV, type ControlEvent } from './flx4'
 import type { MixerState } from './mixer'
 
 /** One turn of the jog is 1.8 s of audio, like a 33 1/3 rpm record. */
@@ -36,6 +36,7 @@ export class Bindings {
   private readonly ledPlay: (boolean | null)[] = [null, null]
   private readonly ledCue: (boolean | null)[] = [null, null]
   private readonly ledPhones: (boolean | null)[] = [null, null]
+  private ledMaster: boolean | null = null
   private readonly meter = [0, 0]
   private readonly meterSent: (number | null)[] = [null, null]
   private meterAt = 0
@@ -72,6 +73,7 @@ export class Bindings {
       case 'knob':
       case 'sharedKnob':
       case 'phones':
+      case 'phonesMaster':
         this.mixer.handle(ev)
         return
       case 'load':
@@ -124,6 +126,11 @@ export class Bindings {
     const now = Date.now()
     const elapsed = Math.min(0.2, (now - this.meterAt) / 1000)
     this.meterAt = now
+    const master = this.mixer.positions.cueMaster
+    if (this.ledMaster !== master) {
+      this.ledMaster = master
+      this.led(encodeMasterCue(master))
+    }
     for (const deck of DECKS) {
       const playing = s[deck].playing
       if (this.ledPlay[deck] !== playing) {
@@ -174,6 +181,7 @@ export class Bindings {
     }
     this.mixer.connected()
     // The controller forgot its lights while unplugged: send them all again.
+    this.ledMaster = null
     for (const deck of DECKS) {
       this.ledPlay[deck] = null
       this.ledCue[deck] = null

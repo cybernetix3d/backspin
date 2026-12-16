@@ -8,17 +8,26 @@ export interface ChannelPositions {
   fader: number
 }
 export type ChannelKnob = keyof ChannelPositions
-export type SharedKnob = 'crossfader' | 'headphoneMix'
+/** The three level knobs act inside the FLX4; the app only shows them. */
+export type SharedKnob = 'crossfader' | 'headphoneMix' | 'masterLevel' | 'headphoneLevel' | 'micLevel'
 
-export interface MixerPositions {
+export interface MixerPositions extends Record<SharedKnob, number> {
   channels: [ChannelPositions, ChannelPositions]
   /** Which decks are sent to the headphones. */
   cue: [boolean, boolean]
-  crossfader: number
-  headphoneMix: number
+  /** Master always in the headphones, whatever the mix knob says. */
+  cueMaster: boolean
 }
 
 export const CHANNEL_KNOBS: readonly ChannelKnob[] = ['trim', 'high', 'mid', 'low', 'filter', 'fader']
+
+export const SHARED_KNOBS: readonly SharedKnob[] = [
+  'crossfader',
+  'headphoneMix',
+  'masterLevel',
+  'headphoneLevel',
+  'micLevel'
+]
 
 const channel = (fader: number): ChannelPositions => ({
   trim: 0.5,
@@ -34,7 +43,11 @@ export function neutralMixer(fader: 0 | 1): MixerPositions {
   return {
     channels: [channel(fader), channel(fader)],
     cue: [false, false],
+    cueMaster: false,
     crossfader: 0.5,
-    headphoneMix: fader === 1 ? 1 : 0.5
+    headphoneMix: fader === 1 ? 1 : 0.5,
+    masterLevel: 0.5,
+    headphoneLevel: 0.5,
+    micLevel: 0.5
   }
 }

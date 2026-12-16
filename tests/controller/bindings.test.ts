@@ -130,7 +130,7 @@ describe('Bindings', () => {
     leds.length = 0
     b.onConnection(false)
     b.onConnection(true)
-    expect(leds).toHaveLength(8) // play, cue, headphones and level, per deck
+    expect(leds).toHaveLength(9) // play, cue, headphones and level per deck, plus master cue
     expect(leds).toContainEqual([0x90, 0x0b, 0x7f])
     expect(leds).toContainEqual([0x91, 0x0b, 0x00])
     expect(leds).toContainEqual([0x90, 0x0c, 0x7f])

@@ -105,6 +105,14 @@ describe('Mixer', () => {
     expect(phones(1)).toBeCloseTo(0.1, 2)
   })
 
+  test('master cue keeps the master in the headphones with the mix knob on cue', () => {
+    const top = peaks(tone(800, 0.5), silent(), (p) => {
+      p.headphoneMix = 0
+      p.cueMaster = true
+    })
+    expect(top[2]).toBeCloseTo(0.5, 2)
+  })
+
   test('two full tracks stay under full level; one alone is untouched', () => {
     expect(peaks(tone(800, 0.9), tone(800, 0.9), () => {})[0]).toBeLessThanOrEqual(0.981)
     expect(peaks(tone(800, 0.9), silent(), () => {})[0]).toBeCloseTo(0.9, 2)

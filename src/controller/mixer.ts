@@ -1,7 +1,7 @@
-import { CHANNEL_KNOBS, neutralMixer, type MixerPositions } from '../shared/mixer'
+import { CHANNEL_KNOBS, SHARED_KNOBS, neutralMixer, type MixerPositions } from '../shared/mixer'
 import type { ControlEvent } from './flx4'
 
-export type MixerEvent = Extract<ControlEvent, { type: 'knob' | 'sharedKnob' | 'phones' }>
+export type MixerEvent = Extract<ControlEvent, { type: 'knob' | 'sharedKnob' | 'phones' | 'phonesMaster' }>
 
 const is01 = (v: unknown): v is number => typeof v === 'number' && v >= 0 && v <= 1
 
@@ -17,8 +17,10 @@ function restore(saved: string | null): MixerPositions {
         if (is01(v)) p.channels[deck][knob] = v
       }
     }
-    if (is01(s?.crossfader)) p.crossfader = s.crossfader
-    if (is01(s?.headphoneMix)) p.headphoneMix = s.headphoneMix
+    for (const knob of SHARED_KNOBS) {
+      const v = s?.[knob]
+      if (is01(v)) p[knob] = v
+    }
   } catch {
     // Unreadable: start fresh.
   }
@@ -64,10 +66,12 @@ export class MixerState {
     } else if (ev.type === 'sharedKnob') {
       this.hardware[ev.knob] = ev.value
       this.moved.add(ev.knob)
-    } else if (ev.down) {
-      this.hardware.cue[ev.deck] = !this.hardware.cue[ev.deck]
-    } else {
+    } else if (!ev.down) {
       return
+    } else if (ev.type === 'phonesMaster') {
+      this.hardware.cueMaster = !this.hardware.cueMaster
+    } else {
+      this.hardware.cue[ev.deck] = !this.hardware.cue[ev.deck]
     }
     this.onChange(this.positions)
   }

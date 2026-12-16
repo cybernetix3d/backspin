@@ -25,7 +25,8 @@
 //   Headphone mix      B6 0C
 //   Headphone cue      90 54       91 54       From Mixxx. Light: same bytes
 //   Level lights       B0 02       B1 02       From Mixxx. Output only, 0 to 7F
-// Master level (B6 08), headphone level (B6 0D) and mic level (B6 05) are left to the hardware.
+//   Master cue         96 63                   From the DDJ-400, not yet seen. Light: same bytes
+//   Level knobs        B6 08 master, 0D headphones, 05 mic. Shown only: the hardware acts on them
 import type { ChannelKnob, SharedKnob } from '../shared/mixer'
 import type { DeckId } from '../shared/types'
 
@@ -40,6 +41,7 @@ export type ControlEvent =
   | { type: 'knob'; deck: DeckId; knob: ChannelKnob; value: number }
   | { type: 'sharedKnob'; knob: SharedKnob; value: number }
   | { type: 'phones'; deck: DeckId; down: boolean }
+  | { type: 'phonesMaster'; down: boolean }
   | { type: 'browseTurn'; ticks: number }
   | { type: 'browsePress'; down: boolean }
 
@@ -63,6 +65,7 @@ const NOTE_CUE = 0x0c
 const NOTE_SHIFT = 0x3f
 const NOTE_JOG_TOUCH = 0x36
 const NOTE_PHONES = 0x54
+const NOTE_PHONES_MASTER = 0x63
 
 const CHANNEL_CC: Record<number, ChannelKnob> = {
   0x04: 'trim',
@@ -73,7 +76,10 @@ const CHANNEL_CC: Record<number, ChannelKnob> = {
 }
 type SharedCc = { knob: SharedKnob } | { knob: 'filter'; deck: DeckId }
 const SHARED_CC: Record<number, SharedCc> = {
+  0x05: { knob: 'micLevel' },
+  0x08: { knob: 'masterLevel' },
   0x0c: { knob: 'headphoneMix' },
+  0x0d: { knob: 'headphoneLevel' },
   0x17: { knob: 'filter', deck: 0 },
   0x18: { knob: 'filter', deck: 1 },
   0x1f: { knob: 'crossfader' }
@@ -128,6 +134,7 @@ export class Flx4Decoder {
         if (a === 0x46) return down ? { type: 'load', deck: 0 } : null
         if (a === 0x47) return down ? { type: 'load', deck: 1 } : null
         if (a === 0x41) return { type: 'browsePress', down }
+        if (a === NOTE_PHONES_MASTER) return { type: 'phonesMaster', down }
       }
       return null
     }
@@ -163,6 +170,11 @@ export class Flx4Decoder {
 export function encodeLed(led: Led, on: boolean): number[] {
   const note = { play: NOTE_PLAY, cue: NOTE_CUE, phones: NOTE_PHONES }[led.type]
   return [0x90 | led.deck, note, on ? 0x7f : 0x00]
+}
+
+/** The light on the master's headphone button. */
+export function encodeMasterCue(on: boolean): number[] {
+  return [0x96, NOTE_PHONES_MASTER, on ? 0x7f : 0x00]
 }
 
 /** The row of level lights beside a channel fader; `level` is 0 to 1. */

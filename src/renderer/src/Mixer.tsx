@@ -1,110 +1,209 @@
+// The FLX4's mixer section, drawn with its controls where they are on the
+// hardware. It shows what the hardware is doing; nothing here can be clicked.
 import { useRef } from 'react'
-import { faderGain } from '../../audio/core/curves'
-import type { ChannelKnob } from '../../shared/mixer'
+import { fromCentre } from '../../audio/core/curves'
 import { meterStep } from '../../shared/meter'
+import type { ChannelKnob, SharedKnob } from '../../shared/mixer'
 import type { DeckId } from '../../shared/types'
+import * as text from './mixerValues'
 import type { Session } from './session'
 import { useFrame } from './useFrame'
 
-const KNOBS: [ChannelKnob, string][] = [
-  ['trim', 'Trim'],
-  ['high', 'High'],
-  ['mid', 'Mid'],
-  ['low', 'Low'],
-  ['filter', 'Filter']
-]
-const DECKS: DeckId[] = [0, 1]
-const percent = (v: number): string => `${(v * 100).toFixed(1)}%`
+interface Pot {
+  name: string
+  label: string
+  x: number
+  y: number
+  /** Where the coloured arc starts: the centre click, or fully left. */
+  from: 'centre' | 'left'
+  size?: number
+  /** Where the value goes: under the pot, or this far to its side. */
+  aside?: number
+  value: (pos: number) => string
+}
 
-/** Shows what the hardware mixer is doing. Nothing here can be clicked. */
+const DECKS: DeckId[] = [0, 1]
+const CHANNEL_X = [152, 268]
+const CHANNEL_POTS: (Omit<Pot, 'name' | 'x'> & { knob: ChannelKnob })[] = [
+  { knob: 'trim', label: 'TRIM', y: 34, from: 'centre', size: 1, value: text.trimText },
+  { knob: 'high', label: 'HI', y: 90, from: 'centre', value: text.eqText },
+  { knob: 'mid', label: 'MID', y: 146, from: 'centre', value: text.eqText },
+  { knob: 'low', label: 'LOW', y: 202, from: 'centre', value: text.eqText },
+  { knob: 'filter', label: 'CFX', y: 258, from: 'centre', value: text.filterText }
+]
+const SHARED_POTS: (Omit<Pot, 'name'> & { knob: SharedKnob })[] = [
+  { knob: 'micLevel', label: 'MIC LEVEL', x: 41, y: 118, from: 'left', size: 1, value: text.levelText },
+  { knob: 'headphoneMix', label: 'PHONES MIX', x: 41, y: 258, from: 'centre', size: 1, value: text.headphoneMixText },
+  { knob: 'headphoneLevel', label: 'PHONES LEVEL', x: 41, y: 332, from: 'left', size: 1, value: text.levelText },
+  { knob: 'masterLevel', label: 'MASTER LEVEL', x: 379, y: 38, from: 'left', value: text.levelText }
+]
+
+const FADER_TOP = 326
+const FADER_BOTTOM = 398
+const CROSS_LEFT = 148
+const CROSS_RIGHT = 272
+const LIGHTS = 5
+/** 300 degrees, from 7 o'clock round to 5 o'clock. */
+const ARC = 'M -8.5 14.72 A 17 17 0 1 1 8.5 14.72'
+
+function PotView({ name, label, x, y, size = 1.18, aside }: Pot): React.JSX.Element {
+  return (
+    <g className="pot" data-part={name} transform={`translate(${x} ${y})`}>
+      <text className="label" y={-25}>
+        {label}
+      </text>
+      <g transform={`scale(${size})`}>
+        <path className="ring" d={ARC} />
+        <path className="turn" d={ARC} pathLength={100} />
+        <circle className="knob" r={12.5} />
+        <circle className="grip" r={11.2} pathLength={48} />
+        <line className="pointer" y1={-12} y2={-4} />
+      </g>
+      <text className="value" x={aside ?? 0} y={aside === undefined ? 28 : 4} />
+    </g>
+  )
+}
+
+function CueButton({ name, x, y }: { name: string; x: number; y: number }): React.JSX.Element {
+  return (
+    <g className="cue-button" data-part={name} transform={`translate(${x} ${y})`}>
+      <rect x={-22} y={-9} width={44} height={18} rx={4} />
+      <text y={3.8}>CUE</text>
+    </g>
+  )
+}
+
 export function Mixer({ session }: { session: Session }): React.JSX.Element {
-  const root = useRef<HTMLElement>(null)
+  const root = useRef<SVGSVGElement>(null)
   const meter = useRef([0, 0])
   const last = useRef({ at: 0, shown: new Map<string, string>() })
 
   // Knobs and levels change every frame, so they are written straight to the page.
   useFrame((now) => {
-    if (root.current === null) return
     const page = root.current
+    if (page === null) return
     const { shown } = last.current
     const elapsed = Math.min(0.2, (now - last.current.at) / 1000)
     last.current.at = now
-    const put = (name: string, value: string, write: (el: HTMLElement) => void): void => {
+    const put = (name: string, value: string, write: (el: Element) => void): void => {
       if (shown.get(name) === value) return
-      const el = page.querySelector<HTMLElement>(`[data-part="${name}"]`)
+      const el = page.querySelector(`[data-part="${name}"]`)
       if (el === null) return
       shown.set(name, value)
       write(el)
     }
-    const control = (name: string, value: number, off: boolean): void => {
+    const write = (el: Element, value: string, sure: boolean): void => {
+      const label = el.querySelector('.value')
+      if (label !== null) label.textContent = value
+      el.classList.toggle('unsure', !sure)
+      el.classList.toggle('killed', value === 'Kill' || value === '-∞')
+    }
+    const pot = (name: string, pos: number, from: Pot['from'], value: string): void => {
       const sure = session.mixer.isSure(name)
-      put(name, `${percent(value)} ${off} ${sure}`, (el) => {
-        el.style.setProperty('--v', percent(value))
-        el.classList.toggle('killed', off)
-        el.classList.toggle('unsure', !sure)
+      put(name, `${pos} ${sure}`, (el) => {
+        const centred = from === 'centre' && fromCentre(pos) === 0
+        const at = (centred ? 0.5 : pos) * 100
+        const start = from === 'centre' ? Math.min(50, at) : 0
+        const length = from === 'centre' ? Math.abs(at - 50) : at
+        el.querySelector('.pointer')?.setAttribute('transform', `rotate(${at * 3 - 150})`)
+        el.querySelector('.turn')?.setAttribute('stroke-dasharray', `0 ${start} ${length} 200`)
+        write(el, value, sure)
       })
     }
+    const slide = (name: string, pos: number, move: string, value: string): void => {
+      const sure = session.mixer.isSure(name)
+      put(name, `${pos} ${sure}`, (el) => {
+        el.querySelector('.cap')?.setAttribute('transform', move)
+        write(el, value, sure)
+      })
+    }
+    const button = (name: string, on: boolean): void =>
+      put(name, String(on), (el) => el.classList.toggle('on', on))
 
     const p = session.mixer.positions
     for (const deck of DECKS) {
-      for (const [knob] of KNOBS) {
-        const v = p.channels[deck][knob]
-        control(knob + deck, v, knob !== 'filter' && v < 0.01)
+      for (const { knob, from, value } of CHANNEL_POTS) {
+        pot(knob + deck, p.channels[deck][knob], from, value(p.channels[deck][knob]))
       }
       const fader = p.channels[deck].fader
-      control(`fader${deck}`, fader, faderGain(fader) === 0)
-      const level = meterStep(meter.current[deck], session.engine.state[deck].level, elapsed)
-      meter.current[deck] = level
-      put(`level${deck}`, percent(level), (el) => el.style.setProperty('--level', percent(level)))
-      put(`cue${deck}`, String(p.cue[deck]), (el) => {
-        el.textContent = p.cue[deck] ? 'Cue on' : 'Cue off'
-        el.classList.toggle('on', p.cue[deck])
-      })
+      const y = FADER_BOTTOM - (FADER_BOTTOM - FADER_TOP) * fader
+      slide(`fader${deck}`, fader, `translate(0 ${y})`, text.faderText(fader))
+      button(`cue${deck}`, p.cue[deck])
+      meter.current[deck] = meterStep(meter.current[deck], session.engine.state[deck].level, elapsed)
+      const lit = Math.ceil(meter.current[deck] * LIGHTS - 0.05)
+      for (let i = 0; i < LIGHTS; i++) {
+        put(`light${deck}${i}`, String(i < lit), (el) => el.classList.toggle('on', i < lit))
+      }
     }
-    control('crossfader', p.crossfader, false)
-    const cue = Math.round((1 - p.headphoneMix) * 100)
-    const words = cue === 0 ? 'Headphones: master' : `Headphones: ${cue}% cue`
-    put('phones', words, (el) => (el.textContent = words))
+    for (const { knob, from, value } of SHARED_POTS) pot(knob, p[knob], from, value(p[knob]))
+    button('cueMaster', p.cueMaster)
+    const x = CROSS_LEFT + (CROSS_RIGHT - CROSS_LEFT) * p.crossfader
+    slide('crossfader', p.crossfader, `translate(${x} 0)`, text.crossfaderText(p.crossfader))
   })
 
   return (
-    <section className="mixer" aria-label="Mixer, showing the controller" ref={root}>
-      <div className="channels">
-        {DECKS.map((deck) => (
-          <div className={`channel ${deck === 0 ? 'a' : 'b'}`} key={deck}>
-            <div className="ch-head">
-              <strong>{deck === 0 ? 'A' : 'B'}</strong>
-              <span className="chip" data-part={`cue${deck}`}>
-                Cue off
-              </span>
-            </div>
-            <div className="knobs">
-              {KNOBS.map(([knob, label]) => (
-                <div className="knob" key={knob}>
-                  {label}
-                  <div className="track-bar" data-part={knob + deck}>
-                    <i />
-                  </div>
-                </div>
-              ))}
-            </div>
-            <div className="fader" data-part={`fader${deck}`}>
-              <div className="level" data-part={`level${deck}`} />
-              <div className="cap" />
-            </div>
-          </div>
+    <section className="mixer" aria-label="Mixer, showing the controller">
+      <svg viewBox="0 0 420 446" ref={root}>
+        <line className="divider" x1={82} x2={82} y1={12} y2={404} />
+        <line className="divider" x1={338} x2={338} y1={12} y2={404} />
+
+        {SHARED_POTS.map((p) => (
+          <PotView key={p.knob} {...p} name={p.knob} />
         ))}
-      </div>
-      <div className="cross">
-        <div className="rail" data-part="crossfader">
-          <i />
-        </div>
-        <div className="ends">
-          <span className="ea">A</span>
-          <span className="mid" data-part="phones" />
-          <span className="eb">B</span>
-        </div>
-      </div>
+        <CueButton name="cueMaster" x={379} y={92} />
+
+        {DECKS.map((deck) => {
+          const x = CHANNEL_X[deck]
+          const inward = deck === 0 ? 1 : -1
+          return (
+            <g className={deck === 0 ? 'a' : 'b'} key={deck}>
+              {CHANNEL_POTS.map((p) => (
+                <PotView key={p.knob} {...p} name={p.knob + deck} x={x} aside={-inward * 44} />
+              ))}
+              {Array.from({ length: LIGHTS }, (_, i) => (
+                <rect
+                  className={`light${i === LIGHTS - 1 ? ' top' : ''}`}
+                  data-part={`light${deck}${i}`}
+                  key={i}
+                  x={210 - inward * 9 - 4}
+                  y={200 - i * 30}
+                  width={8}
+                  height={24}
+                  rx={3}
+                />
+              ))}
+              <CueButton name={`cue${deck}`} x={x} y={303} />
+              <text className="deck-letter" x={x - inward * 35} y={309}>
+                {deck === 0 ? 'A' : 'B'}
+              </text>
+              <g className="slider" data-part={`fader${deck}`}>
+                {Array.from({ length: 9 }, (_, i) => {
+                  const y = FADER_TOP + ((FADER_BOTTOM - FADER_TOP) * i) / 8
+                  return <line className="tick" key={i} x1={x - 20} x2={x + 20} y1={y} y2={y} />
+                })}
+                <rect className="slot" x={x - 3} y={FADER_TOP - 6} width={6} height={FADER_BOTTOM - FADER_TOP + 12} rx={3} />
+                <g className="cap">
+                  <rect x={x - 18} y={-7} width={36} height={14} rx={3} />
+                  <line x1={x - 15} x2={x + 15} y1={0} y2={0} />
+                </g>
+                <text className="value" x={x + inward * 34} y={366} />
+              </g>
+            </g>
+          )
+        })}
+
+        <g className="slider" data-part="crossfader">
+          <line className="tick" x1={CROSS_LEFT} x2={CROSS_LEFT} y1={414} y2={440} />
+          <line className="tick" x1={210} x2={210} y1={414} y2={440} />
+          <line className="tick" x1={CROSS_RIGHT} x2={CROSS_RIGHT} y1={414} y2={440} />
+          <rect className="slot" x={CROSS_LEFT - 6} y={424} width={CROSS_RIGHT - CROSS_LEFT + 12} height={6} rx={3} />
+          <g className="cap">
+            <rect x={-7} y={412} width={14} height={30} rx={3} />
+            <line x1={0} x2={0} y1={415} y2={439} />
+          </g>
+          <text className="value" x={379} y={431} />
+        </g>
+      </svg>
     </section>
   )
 }

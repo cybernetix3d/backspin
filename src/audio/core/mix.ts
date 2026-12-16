@@ -113,7 +113,7 @@ export class Mixer {
       target[4] = p.cue[deck] ? 1 - p.headphoneMix : 0
       this.channels[deck].filterTarget = fromCentre(knobs.filter)
     }
-    this.masterToPhones = p.headphoneMix
+    this.masterToPhones = p.cueMaster ? 1 : p.headphoneMix
   }
 
   /** Loudest level on a deck since the last call, after trim, EQ and filter. */

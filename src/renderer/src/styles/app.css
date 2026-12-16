@@ -21,7 +21,7 @@ body {
 .app {
   height: 100vh;
   display: grid;
-  grid-template-rows: 34px minmax(190px, 30vh) auto minmax(0, 1fr);
+  grid-template-rows: 34px minmax(160px, 24vh) auto minmax(0, 1fr);
 }
 .app-message {
   height: 100vh;
@@ -133,7 +133,7 @@ body {
 /* ---------- decks ---------- */
 .middle {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 300px minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr) 420px minmax(0, 1fr);
   gap: 10px;
   padding: 10px;
 }
@@ -143,6 +143,7 @@ body {
   padding: 14px 16px;
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-rows: auto 1fr auto;
   column-gap: 16px;
   row-gap: 12px;
   min-width: 0;
@@ -211,9 +212,13 @@ body {
 .buttons {
   grid-column: 1 / -1;
 }
+.overview {
+  display: grid;
+  grid-template-rows: minmax(48px, 1fr) auto;
+}
 .strip {
   position: relative;
-  height: 48px;
+  min-height: 0;
   border-radius: var(--r-s);
   overflow: hidden;
   background: var(--floor);
@@ -295,165 +300,110 @@ body {
   color: var(--b-ink);
 }
 
-/* ---------- mixer (shows the hardware, not clickable) ---------- */
+/* ---------- mixer (laid out like the hardware, not clickable) ---------- */
 .mixer {
+  --side: var(--text);
   background: var(--panel);
   border-radius: var(--r-l);
-  padding: 12px 14px;
-  display: grid;
-  grid-template-rows: 1fr auto;
-  gap: 10px;
+  padding: 10px 12px;
 }
-.channels {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 14px;
+.mixer svg {
+  display: block;
+  width: 100%;
 }
-.channel {
-  display: grid;
-  grid-template-columns: 1fr 34px;
-  grid-template-rows: auto 1fr;
-  gap: 10px;
+.mixer .a {
+  --side: var(--a);
 }
-.ch-head {
-  grid-column: 1 / -1;
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
+.mixer .b {
+  --side: var(--b);
+  }
+.mixer text {
+  text-anchor: middle;
+  fill: var(--text-faint);
+  font: 600 9px/1 var(--body);
 }
-.ch-head strong {
+.mixer .label {
+  letter-spacing: 0.04em;
+}
+.mixer .value {
+  fill: var(--text);
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+}
+.mixer .deck-letter {
+  fill: var(--side);
   font: 800 18px/1 var(--display);
 }
-.mixer .chip {
-  background: var(--floor);
+.mixer .divider {
+  stroke: var(--line);
 }
-.channel.a .ch-head strong,
-.cross .ea {
-  color: var(--a);
+.pot path {
+  fill: none;
+  stroke-width: 3;
 }
-.channel.b .ch-head strong,
-.cross .eb {
-  color: var(--b);
+.pot .ring {
+  stroke: var(--floor);
 }
-.channel.a .chip.on {
-  background: var(--a-tint);
-  color: var(--a);
+.pot .turn {
+  stroke: var(--side);
 }
-.channel.b .chip.on {
-  background: var(--b-tint);
-  color: var(--b);
+.pot .knob {
+  fill: var(--raised);
 }
-.knobs {
-  display: grid;
-  gap: 7px;
-  align-content: start;
+.pot .grip {
+  fill: none;
+  stroke: var(--line);
+  stroke-width: 2.6;
+  stroke-dasharray: 2 1;
 }
-.knob {
-  display: grid;
-  grid-template-columns: 34px 1fr;
-  align-items: center;
-  gap: 8px;
-  color: var(--text-dim);
-  font-size: 11px;
+.pot .pointer {
+  stroke: var(--text);
+  stroke-width: 2.4;
+  stroke-linecap: round;
 }
-.track-bar {
-  --v: 50%;
-  position: relative;
-  height: 6px;
-  border-radius: 3px;
-  background: var(--floor);
+.pot.killed .turn {
+  stroke: var(--warn);
 }
-.track-bar::before {
-  /* centre click */
-  content: '';
-  position: absolute;
-  left: 50%;
-  top: -2px;
-  bottom: -2px;
-  width: 1px;
-  background: var(--line);
+.pot.killed .value {
+  fill: var(--warn);
 }
-.track-bar i {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  border-radius: 3px;
-  left: min(50%, var(--v));
-  right: calc(100% - max(50%, var(--v)));
+.cue-button rect {
+  fill: var(--floor);
 }
-.channel.a .track-bar i {
-  background: var(--a);
+.cue-button.on rect {
+  fill: var(--side);
 }
-.channel.b .track-bar i {
-  background: var(--b);
+.cue-button.on text {
+  fill: var(--ink);
 }
-.channel .track-bar.killed i {
-  background: var(--warn);
+.mixer .light {
+  fill: var(--floor);
 }
-.fader {
-  --v: 0%;
-  position: relative;
-  border-radius: var(--r-s);
-  background: var(--floor);
-  min-height: 104px;
+.mixer .light.on {
+  fill: var(--side);
 }
-.fader .level {
-  --level: 0%;
-  position: absolute;
-  inset: 4px;
-  border-radius: 4px;
-  clip-path: inset(calc(100% - var(--level)) 0 0 0);
+.mixer .light.top.on {
+  fill: var(--warn);
 }
-.channel.a .level {
-  background: linear-gradient(to top, var(--a-deep), var(--a));
+.slider .tick {
+  stroke: var(--line);
 }
-.channel.b .level {
-  background: linear-gradient(to top, var(--b-deep), var(--b));
+.slider .slot {
+  fill: var(--ink);
 }
-.fader .cap {
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: clamp(0px, calc(var(--v) - 5px), calc(100% - 10px));
-  height: 10px;
-  border-radius: 3px;
-  background: var(--text);
+.slider .cap rect {
+  fill: var(--text);
 }
-.cross {
-  display: grid;
-  gap: 6px;
-}
-.cross .rail {
-  --v: 50%;
-  position: relative;
-  height: 16px;
-  border-radius: 8px;
-  background: var(--floor);
-}
-.cross .rail i {
-  position: absolute;
-  top: 2px;
-  bottom: 2px;
-  width: 34px;
-  left: clamp(2px, calc(var(--v) - 17px), calc(100% - 36px));
-  border-radius: 6px;
-  background: var(--text);
+.slider .cap line {
+  stroke: var(--panel);
+  stroke-width: 2;
 }
 /* Not moved since the app started, so the position is last time's. */
-.track-bar.unsure i,
-.fader.unsure .cap,
-.rail.unsure i {
-  opacity: 0.4;
-}
-.cross .ends {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  font: 800 14px/1 var(--display);
-}
-.cross .mid {
-  font: 400 11px/1.2 var(--body);
-  color: var(--text-faint);
+.mixer .unsure .turn,
+.mixer .unsure .pointer,
+.mixer .unsure .value,
+.mixer .unsure .cap {
+  opacity: 0.45;
 }
 
 /* ---------- library placeholder ---------- */

@@ -81,3 +81,7 @@ Windows PC is checked afterwards.
 ## Left to the builder
 
 Filter and limiter maths, smoothing times, meter speed, file layout.
+
+## Changed after Tim first saw it (2026-12-16)
+
+The on-screen mixer is drawn like the FLX4's own mixer section: pots with their values, in the hardware's layout. It also shows the mic, headphone and master level knobs (the app assumes the hardware acts on those itself), and the master cue button now works. Still display only.

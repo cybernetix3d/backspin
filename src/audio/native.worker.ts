@@ -15,7 +15,12 @@ interface StreamInfo {
 }
 interface Native {
   listOutputs(): string[]
-  openOutput(o: { nameContains: string; sampleRate: number; ringFrames: number; periodMs?: number }): StreamInfo
+  openOutput(o: {
+    nameContains: string
+    sampleRate: number
+    ringFrames: number
+    periodMs?: number
+  }): StreamInfo
   write(buf: Float32Array): number
   waitForSpace(frames: number, timeoutMs: number): number
   closeOutput(): void
@@ -42,6 +47,10 @@ const post = (ev: EngineEvent): void => postMessage(ev)
 let native: Native | null = null
 let controllerName = 'FLX4'
 const core = new EngineCore(48000)
+core.onRecorded = (samples, sampleRate, last): void =>
+  postMessage({ type: 'recorded', samples, sampleRate, last } satisfies EngineEvent, [
+    samples.buffer as ArrayBuffer
+  ])
 const buf = new Float32Array(BLOCK_FRAMES * OUT_CHANNELS)
 let output: OutputInfo | null = null
 /** Once the controller has carried the sound, never fall back to the PC speakers mid-session. */
@@ -166,7 +175,12 @@ function postState(): void {
     }
     if (count !== lastDropouts) {
       lastDropouts = count
-      post({ type: 'dropouts', count, lastCommand, msSinceCommand: Math.round(now - lastCommandAt) })
+      post({
+        type: 'dropouts',
+        count,
+        lastCommand,
+        msSinceCommand: Math.round(now - lastCommandAt)
+      })
     }
   }
 }
@@ -239,6 +253,8 @@ onmessage = (ev: MessageEvent<EngineRequest>): void => {
     if (!core.apply(m.cmd) && m.cmd.type === 'load') post({ type: 'loadRefused', deck: m.cmd.deck })
     // With no sound card the loop is stopped, so report changes directly.
     if (output === null) post({ type: 'state', state: core.state() })
+  } else if (m.type === 'record') {
+    core.record(m.on)
   } else if (m.type === 'devicesChanged') {
     recheckDevices()
     for (const ms of RECHECK_MS) setTimeout(recheckDevices, ms)

@@ -1,5 +1,7 @@
 # Picking this up on the Mac
 
+**For where things stand now, read `docs/handover.md` first.** This page is the background.
+
 Written 2026-12-14 on the Windows PC. Read this first, then `docs/2026-12-14-dj-app-design.md` (the
 approved design) and the "Rulings" section at the end of `docs/2026-12-14-dj-app-build-plan-phase-0-and-1.md`.
 

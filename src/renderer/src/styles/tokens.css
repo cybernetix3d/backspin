@@ -37,6 +37,8 @@
   /* Play symbol and level lights */
   --green: #b4cf45;
   --red: #e2503f;
+  /* Behind white text */
+  --red-deep: #b93426;
 
   --warn: #f08a7c;
   --warn-tint: rgba(226, 80, 63, 0.18);

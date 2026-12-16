@@ -1,4 +1,5 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
+import type { StartResult } from '../main/recording'
 import type { Analysis, LibraryChange, LibraryContents } from '../shared/library'
 
 const api = {
@@ -22,6 +23,16 @@ const api = {
     onChange: (cb: (change: LibraryChange) => void): void => {
       ipcRenderer.on('library:changed', (_event, change: LibraryChange) => cb(change))
     }
+  },
+  recording: {
+    start: (): Promise<StartResult> => ipcRenderer.invoke('recording:start'),
+    /** Returns the length on disk so far, in seconds. */
+    append: (samples: Float32Array, sampleRate: number): Promise<number> =>
+      ipcRenderer.invoke('recording:append', samples, sampleRate),
+    /** Returns the file's name. */
+    stop: (): Promise<string | null> => ipcRenderer.invoke('recording:stop'),
+    /** Shows the last recording in Finder or Explorer. */
+    show: (): Promise<void> => ipcRenderer.invoke('recording:show')
   },
   /** Full path of a file dropped onto the window. */
   pathForFile: (file: File): string => webUtils.getPathForFile(file)

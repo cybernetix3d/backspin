@@ -12,6 +12,7 @@ import { MidiLink } from '../../controller/midi'
 import { MixerState } from '../../controller/mixer'
 import { PADS, Performance, type HotCues } from '../../controller/performance'
 import type { DeckId, OutputInfo } from '../../shared/types'
+import { Recorder } from './recorder'
 import { Layout } from './layout'
 import { LibraryStore } from './library'
 
@@ -132,6 +133,7 @@ export class Session {
 
   /** Which panels are showing. */
   readonly layout = new Layout()
+  readonly recorder: Recorder
   readonly library = new LibraryStore(() => this.view.decks.some((d) => d.loading))
 
   private readonly listeners = new Set<() => void>()
@@ -146,6 +148,7 @@ export class Session {
   private peaksId = 0
 
   private constructor(readonly engine: Engine) {
+    this.recorder = new Recorder(engine)
     this.perf = new Performance((cmd) => engine.send(cmd), this.mixer)
     this.perf.onHotCues = (deck, cues): void => {
       const path = this.view.decks[deck].track?.path

@@ -1,4 +1,5 @@
 import type { EngineCommand, EngineState } from '../../shared/types'
+import { MasterTap } from './master-tap'
 import { Mixer } from './mix'
 import { DeckTransport } from './transport'
 
@@ -14,8 +15,13 @@ export class EngineCore {
   readonly decks: [DeckTransport, DeckTransport]
   private readonly mixer: Mixer
   private readonly planar: Float32Array[]
+  private tap: MasterTap | null = null
+  private rate: number
+  /** Receives the master mix while recording. Set by whatever hosts the engine. */
+  onRecorded: (samples: Float32Array, sampleRate: number, last: boolean) => void = () => {}
 
   constructor(outputSampleRate: number) {
+    this.rate = outputSampleRate
     this.decks = [new DeckTransport(outputSampleRate), new DeckTransport(outputSampleRate)]
     this.mixer = new Mixer(outputSampleRate)
     this.planar = []
@@ -24,6 +30,12 @@ export class EngineCore {
 
   /** Called when the sound card changes; playback carries on from the same spot. */
   setOutputRate(rate: number): void {
+    if (this.tap !== null && rate !== this.rate) {
+      // What was played at the old rate goes out marked as such.
+      this.onRecorded(this.tap.rest(), this.rate, false)
+      this.tap = this.newTap()
+    }
+    this.rate = rate
     this.decks[0].setOutputRate(rate)
     this.decks[1].setOutputRate(rate)
     this.mixer.setRate(rate)
@@ -47,15 +59,32 @@ export class EngineCore {
     return true
   }
 
+  /** Answers a stop straight away, even when no sound card is running. */
+  record(on: boolean): void {
+    if (on) {
+      this.tap = this.newTap()
+      return
+    }
+    const rest = this.tap?.rest() ?? new Float32Array(0)
+    this.tap = null
+    this.onRecorded(rest, this.rate, true)
+  }
+
+  private newTap(): MasterTap {
+    return new MasterTap((samples) => this.onRecorded(samples, this.rate, false))
+  }
+
   /** Planar output: 2 or 4 channels of equal length. */
   render(out: Float32Array[]): void {
     this.mixer.render(this.decks, out)
+    this.tap?.push(out[0], out[1] ?? out[0])
   }
 
   /** Fills `buf` with BLOCK_FRAMES frames of 4 interleaved channels. */
   renderInterleaved(buf: Float32Array): void {
     const p = this.planar
     this.mixer.render(this.decks, p)
+    this.tap?.push(p[0], p[1])
     const a = p[0]
     const b = p[1]
     const c = p[2]

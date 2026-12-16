@@ -5,17 +5,19 @@ import {
   ipcMain,
   nativeImage,
   powerSaveBlocker,
-  session
+  session,
+  shell
 } from 'electron'
 import { existsSync } from 'fs'
 import { readFile, writeFile } from 'fs/promises'
-import { extname, join } from 'path'
+import { basename, extname, join } from 'path'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import { parseFile } from 'music-metadata'
 import { parseKey } from '../shared/key'
 import type { Analysis } from '../shared/library'
 import { AUDIO_EXTENSIONS } from '../shared/types'
 import { isAudioPath, Library, type Tags } from './library'
+import { Recording } from './recording'
 
 const ALLOWED_PERMISSIONS = new Set(['midi', 'midiSysex', 'media', 'speaker-selection'])
 
@@ -83,7 +85,39 @@ function startLibrary(): void {
   app.on('will-quit', () => library.close())
 }
 
-function createWindow(): void {
+/** Saves sets in the Music folder. Returns the recording so closing the window can check on it. */
+function startRecording(): Recording {
+  const folder = process.env['DJ_RECORDINGS'] ?? join(app.getPath('music'), 'Backspin Recordings')
+  const recording = new Recording(folder)
+  let awake: number | null = null
+  const letSleep = (): void => {
+    if (awake !== null) powerSaveBlocker.stop(awake)
+    awake = null
+  }
+  ipcMain.handle('recording:start', () => {
+    const result = recording.start()
+    if (result === 'ok') awake ??= powerSaveBlocker.start('prevent-display-sleep')
+    return result
+  })
+  ipcMain.handle('recording:append', (_event, samples: unknown, rate: unknown) => {
+    if (!(samples instanceof Float32Array) || typeof rate !== 'number' || !(rate > 0)) {
+      throw new Error('Not audio')
+    }
+    return recording.append(samples, rate)
+  })
+  ipcMain.handle('recording:stop', () => {
+    recording.stop()
+    letSleep()
+    return recording.path === null ? null : basename(recording.path)
+  })
+  ipcMain.handle('recording:show', () => {
+    if (recording.path !== null) shell.showItemInFolder(recording.path)
+  })
+  app.on('will-quit', () => recording.stop())
+  return recording
+}
+
+function createWindow(recording: Recording): void {
   const mainWindow = new BrowserWindow({
     width: 1440,
     height: 900,
@@ -107,6 +141,21 @@ function createWindow(): void {
   // Sound engine reports go to the terminal the app was started from.
   mainWindow.webContents.on('console-message', (details) => {
     if (details.message.startsWith('[audio]')) console.log(details.message)
+  })
+
+  mainWindow.on('close', (event) => {
+    if (!recording.active) return
+    const choice = dialog.showMessageBoxSync(mainWindow, {
+      type: 'warning',
+      message: 'You are still recording',
+      detail:
+        'Closing Backspin stops the music and ends the recording. What you have so far is saved.',
+      buttons: ['Keep playing', 'Stop and close'],
+      defaultId: 0,
+      cancelId: 0
+    })
+    if (choice === 0) event.preventDefault()
+    else recording.stop()
   })
 
   mainWindow.on('ready-to-show', () => {
@@ -181,11 +230,12 @@ app.whenReady().then(() => {
   ipcMain.handle('ignoreController', (): boolean => Boolean(process.env['DJ_NO_CONTROLLER']))
 
   startLibrary()
+  const recording = startRecording()
   powerSaveBlocker.start('prevent-app-suspension')
-  createWindow()
+  createWindow(recording)
 
   app.on('activate', () => {
-    if (BrowserWindow.getAllWindows().length === 0) createWindow()
+    if (BrowserWindow.getAllWindows().length === 0) createWindow(recording)
   })
 })
 

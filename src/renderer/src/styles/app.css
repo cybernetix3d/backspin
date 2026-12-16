@@ -72,6 +72,53 @@ body {
   font-size: 12px;
 }
 
+.show-recording {
+  border: 0;
+  font-family: var(--body);
+  cursor: pointer;
+}
+.show-recording:hover {
+  background: var(--raised);
+  color: var(--text);
+}
+.record {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-width: 92px;
+  padding: 4px 14px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--raised);
+  color: var(--text);
+  font: 600 13px/1.4 var(--body);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.record:hover {
+  background: var(--line);
+}
+.record .dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--red);
+}
+.record.on {
+  background: var(--red-deep);
+  color: #fff;
+}
+.record.on .dot {
+  background: #fff;
+}
+.record:focus-visible,
+.show-recording:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: 2px;
+}
+
 /* ---------- tabs and panels ---------- */
 .bar .spacer {
   flex: 1;

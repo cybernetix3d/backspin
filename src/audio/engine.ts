@@ -69,6 +69,7 @@ interface PlaybackStats {
   maximumLatency: number
 }
 
+type RecordedListener = (samples: Float32Array, sampleRate: number, last: boolean) => void
 type OutputListener = (info: OutputInfo | null, reason: string) => void
 
 /**
@@ -88,6 +89,7 @@ export class Engine {
   private readonly outputListeners = new Set<OutputListener>()
   private readonly refusedListeners = new Set<(deck: DeckId) => void>()
   private readonly dropoutListeners = new Set<(count: number) => void>()
+  private recorded: RecordedListener = () => {}
   private post: (req: EngineRequest, transfer?: Transferable[]) => void = () => {}
 
   static async create(options: EngineOptions): Promise<Engine> {
@@ -118,7 +120,11 @@ export class Engine {
         settle(true)
       }
       this.post = (req, transfer) => worker.postMessage(req, transfer ?? [])
-      this.post({ type: 'init', addon: options.nativeAddon, controllerName: options.controllerName })
+      this.post({
+        type: 'init',
+        addon: options.nativeAddon,
+        controllerName: options.controllerName
+      })
       setTimeout(() => settle(false), 4000)
     })
   }
@@ -255,6 +261,8 @@ export class Engine {
       this.state = ev.state
       this.stateAt = performance.now()
       for (const cb of this.stateListeners) cb(ev.state)
+    } else if (ev.type === 'recorded') {
+      this.recorded(ev.samples, ev.sampleRate, ev.last)
     } else if (ev.type === 'output') {
       this.output = ev.info
       for (const cb of this.outputListeners) cb(ev.info, ev.reason)
@@ -263,7 +271,9 @@ export class Engine {
       for (const cb of this.dropoutListeners) cb(this.dropouts)
     } else if (ev.type === 'dropouts') {
       this.dropouts = ev.count
-      console.info(`[audio] ${new Date().toLocaleTimeString()} dropouts ${ev.count}, ${ev.msSinceCommand} ms after ${ev.lastCommand}`)
+      console.info(
+        `[audio] ${new Date().toLocaleTimeString()} dropouts ${ev.count}, ${ev.msSinceCommand} ms after ${ev.lastCommand}`
+      )
       for (const cb of this.dropoutListeners) cb(ev.count)
     } else if (ev.type === 'health') {
       console.info(`[audio] ${new Date().toLocaleTimeString()} health ${JSON.stringify(ev)}`)
@@ -274,8 +284,17 @@ export class Engine {
 
   send(cmd: EngineCommand): void {
     // Track audio is handed over, not copied: these buffers are unusable here afterwards.
-    const transfer = cmd.type === 'load' ? cmd.channels.map((c) => c.buffer as ArrayBuffer) : undefined
+    const transfer =
+      cmd.type === 'load' ? cmd.channels.map((c) => c.buffer as ArrayBuffer) : undefined
     this.post({ type: 'cmd', cmd }, transfer)
+  }
+
+  /** Start or stop handing the master mix to the `onRecorded` listener. */
+  record(on: boolean): void {
+    this.post({ type: 'record', on })
+  }
+  onRecorded(cb: RecordedListener): void {
+    this.recorded = cb
   }
 
   /** Tell the engine a controller was plugged in or removed. */

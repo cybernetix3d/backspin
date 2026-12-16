@@ -16,10 +16,17 @@ class EngineProcessor extends AudioWorkletProcessor {
 
   constructor() {
     super()
+    this.core.onRecorded = (samples, rate, last): void =>
+      this.port.postMessage(
+        { type: 'recorded', samples, sampleRate: rate, last } satisfies EngineEvent,
+        [samples.buffer as ArrayBuffer]
+      )
     this.port.onmessage = (ev: MessageEvent<EngineRequest>): void => {
       const m = ev.data
+      if (m.type === 'record') this.core.record(m.on)
       if (m.type !== 'cmd') return
-      if (!this.core.apply(m.cmd) && m.cmd.type === 'load') this.send({ type: 'loadRefused', deck: m.cmd.deck })
+      if (!this.core.apply(m.cmd) && m.cmd.type === 'load')
+        this.send({ type: 'loadRefused', deck: m.cmd.deck })
     }
   }
 

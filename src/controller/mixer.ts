@@ -36,6 +36,7 @@ export class MixerState {
   private readonly hardware: MixerPositions
   private readonly moved = new Set<string>()
   private seen = false
+  private smartFader = false
 
   constructor(saved: string | null) {
     this.hardware = restore(saved)
@@ -43,7 +44,7 @@ export class MixerState {
 
   /** Neutral until a controller has been seen: without one, tracks can still be previewed. */
   get positions(): MixerPositions {
-    return this.seen ? this.hardware : neutralMixer(1)
+    return { ...(this.seen ? this.hardware : neutralMixer(1)), smartFader: this.smartFader }
   }
 
   /** True once this control has moved since the app started, so its position is certain. */
@@ -60,6 +61,11 @@ export class MixerState {
 
   handle(ev: MixerEvent): void {
     this.seen = true
+    this.press(ev)
+  }
+
+  /** Same as `handle`, for the on-screen buttons: they say nothing about whether a controller is there. */
+  press(ev: MixerEvent): void {
     if (ev.type === 'knob') {
       this.hardware.channels[ev.deck][ev.knob] = ev.value
       this.moved.add(ev.knob + ev.deck)
@@ -73,6 +79,11 @@ export class MixerState {
     } else {
       this.hardware.cue[ev.deck] = !this.hardware.cue[ev.deck]
     }
+    this.onChange(this.positions)
+  }
+
+  setSmartFader(on: boolean): void {
+    this.smartFader = on
     this.onChange(this.positions)
   }
 

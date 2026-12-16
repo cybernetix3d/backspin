@@ -1,0 +1,437 @@
+// What the decks' performance controls do: tempo and Beat Sync, hot cues, loops,
+// beat jump, pads, Beat FX and the two Smart buttons. The controller and the
+// on-screen buttons both come through here, so they always behave the same.
+import { faderToRate, type TempoRange } from '../audio/core/tempo'
+import type { BeatGrid } from '../audio/beatgrid'
+import { fromCentre } from '../audio/core/curves'
+import { FX_BEATS, FX_KINDS, type FxKind, type FxSetting } from '../shared/fx'
+import type { DeckId, EngineCommand, EngineState } from '../shared/types'
+import type { MixerState } from './mixer'
+
+export type PadMode = 'hotcue' | 'padfx' | 'beatjump' | 'beatloop'
+export type HotCues = (number | null)[]
+
+export const PADS = 8
+export const JUMP_BEATS: readonly number[] = [-1, 1, -2, 2, -4, 4, -8, 8]
+export const LOOP_BEATS: readonly number[] = [0.25, 0.5, 1, 2, 4, 8, 16, 32]
+export const PAD_FX: readonly { kind: FxKind; beats: number }[] = [
+  { kind: 'echo', beats: 0.25 },
+  { kind: 'echo', beats: 0.5 },
+  { kind: 'echo', beats: 1 },
+  { kind: 'reverb', beats: 1 },
+  { kind: 'trans', beats: 0.25 },
+  { kind: 'trans', beats: 0.5 },
+  { kind: 'flanger', beats: 4 },
+  { kind: 'flanger', beats: 16 }
+]
+export const TEMPO_RANGES: readonly TempoRange[] = [0.06, 0.1, 0.16, 1]
+
+const DECKS: DeckId[] = [0, 1]
+/** Used for loops and jumps when a track's tempo could not be found. */
+const DEFAULT_BPM = 120
+const SHORTEST_LOOP_BEATS = 1 / 16
+const LONGEST_LOOP_BEATS = 64
+/** After sync is turned off, the fader takes over again once it is this close to the current tempo. */
+const PICKUP = 0.002
+
+export interface DeckPerformance {
+  grid: BeatGrid | null
+  hotCues: HotCues
+  padMode: PadMode
+  synced: boolean
+  range: TempoRange
+  /** 0 = top of the fader. Null until it first moves. */
+  fader01: number | null
+  shift: boolean
+  /** Loop in has been pressed and loop out has not. */
+  loopIn: number | null
+  heldPads: ReadonlySet<number>
+}
+interface DeckInternal extends DeckPerformance {
+  rate: number
+  /** The fader is somewhere else than the tempo in use, until it is moved across it. */
+  waiting: boolean
+  heldPads: Set<number>
+  playing: boolean
+  sentFx: string
+}
+
+const newDeck = (): DeckInternal => ({
+  grid: null,
+  hotCues: Array<number | null>(PADS).fill(null),
+  padMode: 'hotcue',
+  synced: false,
+  range: 0.1,
+  fader01: null,
+  shift: false,
+  loopIn: null,
+  rate: 1,
+  waiting: false,
+  heldPads: new Set(),
+  playing: false,
+  sentFx: ''
+})
+
+const other = (deck: DeckId): DeckId => (deck === 0 ? 1 : 0)
+/** Nearest way round: turns any number of beats into -0.5 to 0.5. */
+const nearest = (beats: number): number => beats - Math.round(beats)
+
+export class Performance {
+  /** A deck's hot cues changed and should be saved. */
+  onHotCues: (deck: DeckId, cues: HotCues) => void = () => {}
+
+  readonly fx = { kind: 0, beats: 2, on: false, decks: [true, true] as [boolean, boolean] }
+  smartFader = false
+  smartCfx = false
+
+  private readonly own: [DeckInternal, DeckInternal] = [newDeck(), newDeck()]
+  private state: EngineState | null = null
+  /** Each deck's real tempo in BPM when Smart Fader was switched on. */
+  private smartFrom: [number, number] | null = null
+  private lastCross = -1
+
+  constructor(
+    private readonly send: (cmd: EngineCommand) => void,
+    private readonly mixer: MixerState
+  ) {}
+
+  get decks(): readonly [DeckPerformance, DeckPerformance] {
+    return this.own
+  }
+
+  /** A new track is on the deck. */
+  trackLoaded(deck: DeckId, grid: BeatGrid | null, hotCues: HotCues): void {
+    const d = this.own[deck]
+    d.grid = grid
+    d.hotCues = hotCues.slice()
+    d.loopIn = null
+    this.stopSmartFader()
+    if (grid === null) d.synced = false
+    if (d.synced) this.matchTempo(deck)
+    else if (this.own[other(deck)].synced) this.matchTempo(other(deck))
+    this.updateFx()
+  }
+
+  onState(s: EngineState): void {
+    this.state = s
+    for (const deck of DECKS) {
+      const started = s[deck].playing && !this.own[deck].playing
+      this.own[deck].playing = s[deck].playing
+      if (started && this.own[deck].synced) this.alignBeats(deck)
+    }
+  }
+
+  /** Call whenever a knob, fader or headphone button changes. */
+  mixerChanged(): void {
+    this.updateFx()
+    const x = this.mixer.positions.crossfader
+    if (x !== this.lastCross) {
+      this.lastCross = x
+      this.blendTempo(x)
+    }
+  }
+
+  setShift(deck: DeckId, down: boolean): void {
+    this.own[deck].shift = down
+  }
+
+  // ---- tempo and sync ----
+
+  bpm(deck: DeckId): number | null {
+    const { grid, rate } = this.own[deck]
+    return grid === null ? null : grid.bpm * rate
+  }
+
+  tempo(deck: DeckId, fader01: number): void {
+    const d = this.own[deck]
+    const before = d.fader01
+    d.fader01 = fader01
+    if (d.synced || this.smartFrom !== null) return
+    const rate = faderToRate(fader01, d.range)
+    if (d.waiting) {
+      const was = before === null ? rate : faderToRate(before, d.range)
+      const crossed = (was - d.rate) * (rate - d.rate) <= 0
+      if (!crossed && Math.abs(rate - d.rate) > PICKUP) return
+      d.waiting = false
+    }
+    this.setRate(deck, rate)
+  }
+
+  cycleRange(deck: DeckId): void {
+    const d = this.own[deck]
+    d.range = TEMPO_RANGES[(TEMPO_RANGES.indexOf(d.range) + 1) % TEMPO_RANGES.length]
+    if (d.fader01 !== null && !d.synced && this.smartFrom === null) {
+      d.waiting = false
+      this.setRate(deck, faderToRate(d.fader01, d.range))
+    }
+  }
+
+  toggleSync(deck: DeckId): void {
+    const d = this.own[deck]
+    this.stopSmartFader()
+    if (d.synced) {
+      d.synced = false
+      d.waiting = true
+      return
+    }
+    const master = this.own[other(deck)]
+    if (d.grid === null || master.grid === null) return
+    if (master.synced) {
+      master.synced = false
+      master.waiting = true
+    }
+    d.synced = true
+    this.matchTempo(deck)
+    this.alignBeats(deck)
+  }
+
+  private setRate(deck: DeckId, rate: number): void {
+    this.own[deck].rate = rate
+    this.send({ type: 'setRate', deck, rate })
+    if (this.own[other(deck)].synced) this.matchTempo(other(deck))
+  }
+
+  /** How many of this track's beats go into one of `bpm`'s: 1, or 2 or a half when that is closer. */
+  private beatRatio(deck: DeckId, bpm: number): number {
+    const own = this.own[deck].grid?.bpm ?? bpm
+    const distance = (k: number): number => Math.abs(Math.log(((bpm * k) / own)))
+    return [1, 2, 0.5].reduce((best, k) => (distance(k) < distance(best) - 1e-9 ? k : best))
+  }
+
+  private matchTempo(deck: DeckId): void {
+    const target = this.bpm(other(deck))
+    const { grid } = this.own[deck]
+    if (target === null || grid === null) return
+    this.setRateTo(deck, target)
+  }
+
+  private setRateTo(deck: DeckId, bpm: number): void {
+    const { grid } = this.own[deck]
+    if (grid === null) return
+    const rate = (bpm * this.beatRatio(deck, bpm)) / grid.bpm
+    this.own[deck].rate = rate
+    this.send({ type: 'setRate', deck, rate })
+  }
+
+  /** Nudges this deck so its beats land on the other's. Only while both play: there is nothing to line up otherwise. */
+  private alignBeats(deck: DeckId): void {
+    const s = this.state
+    const mine = this.own[deck].grid
+    const theirs = this.own[other(deck)].grid
+    if (s === null || mine === null || theirs === null) return
+    if (!s[deck].playing || !s[other(deck)].playing) return
+    const target = this.bpm(other(deck)) ?? theirs.bpm
+    const ratio = this.beatRatio(deck, target)
+    const myBeats = ((s[deck].positionSec - mine.firstBeatSec) * mine.bpm) / 60 / ratio
+    const theirBeats = ((s[other(deck)].positionSec - theirs.firstBeatSec) * theirs.bpm) / 60
+    const seconds = (nearest(theirBeats - myBeats) * ratio * 60) / mine.bpm
+    this.send({ type: 'shift', deck, seconds })
+  }
+
+  // ---- hot cues, loops, jumps ----
+
+  private beatSec(deck: DeckId): number {
+    return 60 / (this.own[deck].grid?.bpm ?? DEFAULT_BPM)
+  }
+
+  /** While playing, presses land on the nearest beat. Stopped, exactly where the deck is. */
+  private pressedAt(deck: DeckId): number {
+    const s = this.state?.[deck]
+    if (s === undefined) return 0
+    const { grid } = this.own[deck]
+    if (grid === null || !s.playing) return s.positionSec
+    const beat = 60 / grid.bpm
+    const at = grid.firstBeatSec + Math.round((s.positionSec - grid.firstBeatSec) / beat) * beat
+    return at < 0 ? at + beat : at
+  }
+
+  private hasTrack(deck: DeckId): boolean {
+    return this.state?.[deck].loaded === true
+  }
+
+  pad(deck: DeckId, mode: PadMode, index: number, down: boolean, shift = false): void {
+    const d = this.own[deck]
+    if (index < 0 || index >= PADS) return
+    if (!down) {
+      if (d.heldPads.delete(index)) this.updateFx()
+      return
+    }
+    this.setPadMode(deck, mode)
+    if (!this.hasTrack(deck)) return
+    if (mode === 'padfx') {
+      d.heldPads.clear()
+      d.heldPads.add(index)
+      this.updateFx()
+    } else if (mode === 'beatjump') {
+      this.send({ type: 'shift', deck, seconds: JUMP_BEATS[index] * this.beatSec(deck) })
+    } else if (mode === 'beatloop') {
+      if (this.activeLoopPad(deck) === index) this.send({ type: 'loopOff', deck })
+      else this.startLoop(deck, LOOP_BEATS[index])
+    } else if (shift) {
+      this.clearHotCue(deck, index)
+    } else {
+      const at = d.hotCues[index]
+      if (at !== null) this.send({ type: 'hotCue', deck, seconds: at })
+      else {
+        d.hotCues[index] = this.pressedAt(deck)
+        this.onHotCues(deck, d.hotCues)
+      }
+    }
+  }
+
+  clearHotCue(deck: DeckId, index: number): void {
+    const d = this.own[deck]
+    if (d.hotCues[index] === null) return
+    d.hotCues[index] = null
+    this.onHotCues(deck, d.hotCues)
+  }
+
+  setPadMode(deck: DeckId, mode: PadMode): void {
+    const d = this.own[deck]
+    if (d.padMode === mode) return
+    d.padMode = mode
+    d.heldPads.clear()
+    this.updateFx()
+  }
+
+  private startLoop(deck: DeckId, beats: number): void {
+    const startSec = this.pressedAt(deck)
+    this.send({ type: 'loop', deck, startSec, endSec: startSec + beats * this.beatSec(deck) })
+  }
+
+  /** Which beat loop pad matches the loop that is running, or -1. */
+  activeLoopPad(deck: DeckId): number {
+    const s = this.state?.[deck]
+    if (s === undefined || !s.looping) return -1
+    const beats = (s.loopEndSec - s.loopStartSec) / this.beatSec(deck)
+    return LOOP_BEATS.findIndex((b) => Math.abs(b / beats - 1) < 0.01)
+  }
+
+  loopIn(deck: DeckId): void {
+    if (this.hasTrack(deck)) this.own[deck].loopIn = this.pressedAt(deck)
+  }
+
+  loopOut(deck: DeckId): void {
+    const d = this.own[deck]
+    if (d.loopIn === null) return
+    const endSec = this.pressedAt(deck)
+    if (endSec <= d.loopIn) return
+    this.send({ type: 'loop', deck, startSec: d.loopIn, endSec })
+    d.loopIn = null
+  }
+
+  /** 4 BEAT/EXIT: leave the loop that is running, or start one four beats long. */
+  loopToggle(deck: DeckId): void {
+    if (!this.hasTrack(deck)) return
+    if (this.state?.[deck].looping) this.send({ type: 'loopOff', deck })
+    else this.startLoop(deck, 4)
+  }
+
+  loopScale(deck: DeckId, by: 0.5 | 2): void {
+    const s = this.state?.[deck]
+    if (s === undefined || !s.looping) return
+    const length = (s.loopEndSec - s.loopStartSec) * by
+    const beats = length / this.beatSec(deck)
+    if (beats < SHORTEST_LOOP_BEATS * 0.99 || beats > LONGEST_LOOP_BEATS * 1.01) return
+    this.send({ type: 'loop', deck, startSec: s.loopStartSec, endSec: s.loopStartSec + length })
+  }
+
+  // ---- effects ----
+
+  fxToggle(): void {
+    this.fx.on = !this.fx.on
+    this.updateFx()
+  }
+  fxSelect(step: 1 | -1): void {
+    this.fx.kind = (this.fx.kind + step + FX_KINDS.length) % FX_KINDS.length
+    this.updateFx()
+  }
+  fxBeats(step: 1 | -1): void {
+    this.fx.beats = Math.min(FX_BEATS.length - 1, Math.max(0, this.fx.beats + step))
+    this.updateFx()
+  }
+  fxDeck(deck: DeckId, on: boolean): void {
+    this.fx.decks[deck] = on
+    this.updateFx()
+  }
+  /** The on-screen channel switch: 1, then 2, then both. */
+  fxCycleDecks(): void {
+    const [a, b] = this.fx.decks
+    this.fx.decks = a && b ? [true, false] : a ? [false, true] : [true, true]
+    this.updateFx()
+  }
+
+  toggleSmartCfx(): void {
+    this.smartCfx = !this.smartCfx
+    this.updateFx()
+  }
+
+  /** A held pad wins over Beat FX, which wins over Smart CFX. */
+  private fxFor(deck: DeckId): Pick<FxSetting, 'kind' | 'beats' | 'depth'> {
+    const p = this.mixer.positions
+    const [held] = this.own[deck].heldPads
+    if (held !== undefined) return { ...PAD_FX[held], depth: 0.7 }
+    if (this.fx.on && this.fx.decks[deck]) {
+      return { kind: FX_KINDS[this.fx.kind], beats: FX_BEATS[this.fx.beats], depth: p.fxDepth }
+    }
+    const turn = Math.abs(fromCentre(p.channels[deck].filter))
+    if (this.smartCfx && turn > 0) return { kind: 'echo', beats: 0.5, depth: turn * 0.6 }
+    return { kind: null, beats: 1, depth: 0 }
+  }
+
+  private updateFx(): void {
+    for (const deck of DECKS) {
+      const { grid } = this.own[deck]
+      const wanted = this.fxFor(deck)
+      const key = JSON.stringify([wanted, grid])
+      if (key === this.own[deck].sentFx) continue
+      this.own[deck].sentFx = key
+      this.lastDepth[deck] = wanted.kind === null ? this.lastDepth[deck] : wanted.depth
+      this.send({
+        type: 'fx',
+        deck,
+        // Turned off, the tail keeps the loudness it had.
+        fx: { ...wanted, depth: this.lastDepth[deck], bpm: grid?.bpm ?? 0, firstBeatSec: grid?.firstBeatSec ?? 0 }
+      })
+    }
+  }
+  private readonly lastDepth = [0, 0]
+
+  // ---- Smart Fader ----
+
+  /** The crossfader also glides the tempo from one track's to the other's, and swaps the bass. */
+  toggleSmartFader(): void {
+    if (this.smartFader) {
+      this.stopSmartFader()
+      return
+    }
+    const a = this.bpm(0)
+    const b = this.bpm(1)
+    if (a === null || b === null) return
+    const x = this.mixer.positions.crossfader
+    this.smartFader = true
+    this.smartFrom = [a, b]
+    for (const deck of DECKS) this.own[deck].synced = false
+    this.mixer.setSmartFader(true)
+    this.blendTempo(x)
+    // The deck that is less heard moves to fit the other.
+    this.alignBeats(x < 0.5 ? 1 : 0)
+  }
+
+  private stopSmartFader(): void {
+    if (!this.smartFader) return
+    this.smartFader = false
+    this.smartFrom = null
+    for (const deck of DECKS) this.own[deck].waiting = true
+    this.mixer.setSmartFader(false)
+  }
+
+  private blendTempo(x: number): void {
+    if (this.smartFrom === null) return
+    const [a, b] = this.smartFrom
+    // Compare like with like: 87 and 174 BPM are the same beat.
+    const near = [b, b * 2, b / 2].reduce((best, c) => (Math.abs(Math.log(c / a)) < Math.abs(Math.log(best / a)) ? c : best))
+    const bpm = a + (near - a) * x
+    for (const deck of DECKS) this.setRateTo(deck, bpm)
+  }
+}

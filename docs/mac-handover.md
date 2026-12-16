@@ -56,6 +56,7 @@ because the native output module (`native/`) is Windows-only.
   follows edge speed, and Tim says it feels about right. 100-minute two-deck run: 0 dropouts.
   No click on load while the other deck plays (the Windows fault does not show here).
   `spike/` deleted 2026-12-15 (it is in git history before that date if ever needed). 
+- Sync, pads, loops and effects built 2026-12-16, see `docs/performance-controls.md`.
 - Phase 2 (mixer and headphone cue) built 2026-12-16, see `docs/2026-12-16-phase-2-mixer-design.md`.
   Next: Tim runs `docs/phase2-checklist.md` on the Mac, then on the Windows PC.
 

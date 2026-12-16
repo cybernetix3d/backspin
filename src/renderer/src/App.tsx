@@ -54,7 +54,7 @@ function Screen({ session }: { session: Session }): React.JSX.Element {
       </div>
 
       <div className="library-soon">
-        <p>Your library will live here. Until then, drop a track onto a deck or press Load.</p>
+        <p>Drop a track onto a deck, or press Load. The library comes in a later phase.</p>
       </div>
     </div>
   )

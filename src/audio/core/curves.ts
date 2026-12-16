@@ -33,3 +33,9 @@ export function crossfaderGain(pos: number, deck: 0 | 1): number {
   if (away <= 0) return 1
   return away >= 1 - END ? 0 : Math.cos((away * Math.PI) / 2)
 }
+
+/** Smart Fader: only one deck has bass at a time, changing hands around the middle. */
+export function bassSwapGain(pos: number, deck: 0 | 1): number {
+  const toB = Math.min(1, Math.max(0, (pos - 0.42) / 0.16))
+  return deck === 0 ? 1 - toB : toB
+}

@@ -1,0 +1,130 @@
+import { beforeEach, describe, expect, test } from 'vitest'
+import { MixerState } from '../../src/controller/mixer'
+import { Performance } from '../../src/controller/performance'
+import type { DeckState, EngineCommand, EngineState } from '../../src/shared/types'
+
+const none = Array<number | null>(8).fill(null)
+const deck = (over: Partial<DeckState> = {}): DeckState => ({
+  loaded: true, playing: true, positionSec: 10, durationSec: 300, cueSec: 0, rate: 1,
+  scratching: false, looping: false, loopStartSec: 0, loopEndSec: 0, level: 0, ...over
+})
+const st = (a: Partial<DeckState> = {}, b: Partial<DeckState> = {}): EngineState => [deck(a), deck(b)]
+
+let sent: EngineCommand[]
+let mixer: MixerState
+let p: Performance
+const last = <T extends EngineCommand['type']>(type: T, on?: number): Extract<EngineCommand, { type: T }> =>
+  sent.filter((c) => c.type === type && (on === undefined || ('deck' in c && c.deck === on))).at(-1) as never
+
+beforeEach(() => {
+  sent = []
+  mixer = new MixerState(null)
+  p = new Performance((c) => sent.push(c), mixer)
+  mixer.onChange = () => p.mixerChanged()
+  p.trackLoaded(0, { bpm: 120, firstBeatSec: 0 }, none)
+  p.trackLoaded(1, { bpm: 126, firstBeatSec: 0.1 }, none)
+  p.onState(st())
+  sent = []
+})
+
+describe('Beat Sync', () => {
+  test('matches tempo and lines the beats up', () => {
+    const s = st({ positionSec: 10.13 }, { positionSec: 20.2 })
+    p.onState(s)
+    p.toggleSync(1)
+    expect(last('setRate', 1).rate).toBeCloseTo(120 / 126, 9)
+    const after = 20.2 + last('shift').seconds
+    const mine = ((after - 0.1) * 126) / 60
+    const theirs = (10.13 * 120) / 60
+    expect(Math.abs(mine - theirs - Math.round(mine - theirs))).toBeLessThan(1e-9)
+    expect(Math.abs(last('shift').seconds)).toBeLessThanOrEqual(30 / 126 + 1e-9)
+  })
+
+  test('follows the other deck, and ignores its own fader until let go and picked up', () => {
+    p.toggleSync(1)
+    p.tempo(0, 1) // deck A to +10%
+    expect(last('setRate', 1).rate).toBeCloseTo(132 / 126, 9)
+    p.tempo(1, 0)
+    expect(last('setRate', 1).rate).toBeCloseTo(132 / 126, 9)
+    p.toggleSync(1)
+    p.tempo(1, 0.1) // far from the tempo in use: nothing jumps
+    expect(last('setRate', 1).rate).toBeCloseTo(132 / 126, 9)
+    p.tempo(1, 0.9) // moved across it
+    expect(last('setRate', 1).rate).toBeCloseTo(1.08, 9)
+  })
+
+  test('87 and 174 count as the same beat', () => {
+    p.trackLoaded(0, { bpm: 174, firstBeatSec: 0 }, none)
+    p.trackLoaded(1, { bpm: 87, firstBeatSec: 0 }, none)
+    p.toggleSync(1)
+    expect(last('setRate', 1).rate).toBeCloseTo(1, 9)
+  })
+
+  test('does nothing without a known tempo', () => {
+    p.trackLoaded(1, null, none)
+    sent = []
+    p.toggleSync(1)
+    expect(p.decks[1].synced).toBe(false)
+    expect(sent).toEqual([])
+  })
+})
+
+describe('pads and loops', () => {
+  test('an empty hot cue pad saves the nearest beat, a full one jumps, shift clears', () => {
+    const saves: unknown[] = []
+    p.onHotCues = (d, cues) => saves.push([d, cues[2]])
+    p.onState(st({ positionSec: 10.1 }))
+    p.pad(0, 'hotcue', 2, true)
+    expect(saves).toEqual([[0, 10]])
+    p.pad(0, 'hotcue', 2, true)
+    expect(last('hotCue').seconds).toBe(10)
+    p.pad(0, 'hotcue', 2, true, true)
+    expect(p.decks[0].hotCues[2]).toBeNull()
+  })
+
+  test('a stopped deck saves its exact spot', () => {
+    p.onState(st({ playing: false, positionSec: 10.1 }))
+    p.pad(0, 'hotcue', 0, true)
+    expect(p.decks[0].hotCues[0]).toBe(10.1)
+  })
+
+  test('beat jump, beat loop and loop halving count in beats', () => {
+    p.pad(0, 'beatjump', 4, true)
+    expect(last('shift').seconds).toBeCloseTo(-2, 9)
+    p.pad(0, 'beatloop', 4, true)
+    expect(last('loop')).toEqual({ type: 'loop', deck: 0, startSec: 10, endSec: 12 })
+    p.onState(st({ looping: true, loopStartSec: 10, loopEndSec: 12 }))
+    expect(p.activeLoopPad(0)).toBe(4)
+    p.loopScale(0, 0.5)
+    expect(last('loop').endSec).toBe(11)
+    p.loopToggle(0)
+    expect(last('loopOff').deck).toBe(0)
+  })
+})
+
+describe('effects and Smart buttons', () => {
+  test('Beat FX only reaches the chosen deck, and a held pad wins', () => {
+    p.fxDeck(1, false)
+    p.fxToggle()
+    expect(last('fx', 0).fx.kind).toBe('echo')
+    expect(sent.some((c) => c.type === 'fx' && c.deck === 1 && c.fx.kind !== null)).toBe(false)
+    p.pad(0, 'padfx', 3, true)
+    expect(last('fx', 0).fx.kind).toBe('reverb')
+    p.pad(0, 'padfx', 3, false)
+    expect(last('fx', 0).fx.kind).toBe('echo')
+    p.fxToggle()
+    expect(last('fx', 0).fx.kind).toBeNull()
+  })
+
+  test('Smart Fader glides both tempos from one track to the other', () => {
+    mixer.handle({ type: 'sharedKnob', knob: 'crossfader', value: 0 })
+    p.toggleSmartFader()
+    expect(mixer.positions.smartFader).toBe(true)
+    expect(last('setRate', 1).rate).toBeCloseTo(120 / 126, 9)
+    mixer.handle({ type: 'sharedKnob', knob: 'crossfader', value: 1 })
+    expect(last('setRate', 0).rate).toBeCloseTo(126 / 120, 9)
+    expect(last('setRate', 1).rate).toBeCloseTo(1, 9)
+    p.toggleSmartFader()
+    expect(mixer.positions.smartFader).toBe(false)
+  })
+})

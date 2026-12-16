@@ -38,6 +38,10 @@ export class EngineCore {
     }
     const deck = this.decks[cmd.deck]
     if (deck === undefined) return true
+    if (cmd.type === 'fx') {
+      this.mixer.setFx(cmd.deck, cmd.fx)
+      return true
+    }
     if (cmd.type === 'load') return deck.load(cmd.channels, cmd.sampleRate)
     deck.apply(cmd)
     return true

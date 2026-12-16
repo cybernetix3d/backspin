@@ -1,3 +1,4 @@
+import type { FxSetting } from './fx'
 import type { MixerPositions } from './mixer'
 
 export const AUDIO_EXTENSIONS: readonly string[] = ['mp3', 'flac', 'wav', 'm4a', 'aac']
@@ -20,6 +21,13 @@ export type EngineCommand =
   | { type: 'scratchMove'; deck: DeckId; seconds: number }
   | { type: 'scratchEnd'; deck: DeckId }
   | { type: 'seek'; deck: DeckId; seconds: number }
+  /** Jump by this much from wherever the deck is now, so nothing is lost to messaging delay. */
+  | { type: 'shift'; deck: DeckId; seconds: number }
+  /** Jump to a hot cue and play from it. */
+  | { type: 'hotCue'; deck: DeckId; seconds: number }
+  | { type: 'loop'; deck: DeckId; startSec: number; endSec: number }
+  | { type: 'loopOff'; deck: DeckId }
+  | { type: 'fx'; deck: DeckId; fx: FxSetting }
   /** Every knob, fader and headphone button at once. */
   | { type: 'mixer'; positions: MixerPositions }
 
@@ -31,6 +39,10 @@ export interface DeckState {
   cueSec: number
   rate: number
   scratching: boolean
+  looping: boolean
+  /** The current or most recent loop; both 0 if there is none. */
+  loopStartSec: number
+  loopEndSec: number
   /** Loudest sample since the last report, after trim, EQ and filter. 1 = full level. */
   level: number
 }

@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react'
 import type { DeckId } from '../../shared/types'
+import { DeckSurface } from './DeckSurface'
 import { Notice } from './Notice'
 import type { DeckView, Session } from './session'
 import { formatTime, livePosition, useFrame } from './useFrame'
@@ -17,10 +18,11 @@ export function Deck({ session, deck, view }: Props): React.JSX.Element {
   const [dropping, setDropping] = useState(false)
   const [playing, setPlaying] = useState(false)
 
+  const bpmRef = useRef<HTMLSpanElement>(null)
   const tempoRef = useRef<HTMLSpanElement>(null)
   const elapsedRef = useRef<HTMLSpanElement>(null)
   const leftRef = useRef<HTMLSpanElement>(null)
-  const shown = useRef({ tempo: '', elapsed: '', left: '' })
+  const shown = useRef({ bpm: '', tempo: '', elapsed: '', left: '' })
 
   // Numbers change every frame, so they are written straight to the page.
   useFrame((now) => {
@@ -31,7 +33,10 @@ export function Deck({ session, deck, view }: Props): React.JSX.Element {
     const tempo = `${percent > 0.004 ? '+' : percent < -0.004 ? '-' : ''}${Math.abs(percent).toFixed(2)}`
     const elapsed = formatTime(pos)
     const left = `-${formatTime((track === null ? 0 : s.durationSec) - pos)}`
+    const real = session.perf.bpm(deck)
+    const bpm = real === null ? '-' : real.toFixed(2)
     const was = shown.current
+    if (was.bpm !== bpm && bpmRef.current !== null) bpmRef.current.textContent = was.bpm = bpm
     if (was.tempo !== tempo && tempoRef.current !== null) tempoRef.current.textContent = was.tempo = tempo
     if (was.elapsed !== elapsed && elapsedRef.current !== null) elapsedRef.current.textContent = was.elapsed = elapsed
     if (was.left !== left && leftRef.current !== null) leftRef.current.textContent = was.left = left
@@ -57,65 +62,38 @@ export function Deck({ session, deck, view }: Props): React.JSX.Element {
       onDragLeave={() => setDropping(false)}
       onDrop={onDrop}
     >
-      <div className="track">
-        <h2>{track?.name ?? 'Nothing loaded'}</h2>
-        <p>{track === null ? 'Drop a track here, or press Load' : track.kind}</p>
-        <div className="states">
-          <span className={`chip${playing ? ' on' : ''}`}>{status}</span>
-          <Notice text={view.notice} />
+      <div className="deck-head">
+        <div className="track">
+          <h2>{track?.name ?? 'Nothing loaded'}</h2>
+          <div className="states">
+            <button type="button" className="chip load" onClick={() => void session.pickAndLoad(deck)}>
+              Load
+            </button>
+            <span className={`chip${playing ? ' on' : ''}`}>{status}</span>
+            <Notice text={view.notice} />
+          </div>
         </div>
-      </div>
-
-      <div className="readout">
-        <div className="tempo-big">
-          <span ref={tempoRef}>0.00</span>
-          <small>%</small>
+        <div className="numbers">
+          <div className="number">
+            <span ref={bpmRef}>-</span>
+            <small>BPM</small>
+          </div>
+          <div className="number">
+            <span ref={tempoRef}>0.00</span>
+            <small>%</small>
+          </div>
         </div>
-        <div className="tempo-label">Tempo, range ±10%</div>
       </div>
 
       <div className="overview">
+        <span ref={elapsedRef}>0:00.0</span>
         <Overview session={session} deck={deck} track={track} />
-        <div className="times">
-          <span ref={elapsedRef}>0:00.0</span>
-          <span className="left" ref={leftRef}>
-            -0:00.0
-          </span>
-        </div>
+        <span className="left" ref={leftRef}>
+          -0:00.0
+        </span>
       </div>
 
-      <div className="buttons">
-        <button type="button" className="btn" onClick={() => void session.pickAndLoad(deck)}>
-          Load
-        </button>
-        <span className="spacer" />
-        <button
-          type="button"
-          className="btn"
-          disabled={track === null}
-          onPointerDown={() => session.cue(deck, true)}
-          onPointerUp={() => session.cue(deck, false)}
-          onPointerLeave={(ev) => {
-            if (ev.buttons !== 0) session.cue(deck, false)
-          }}
-          onKeyDown={(ev) => {
-            if ((ev.key === ' ' || ev.key === 'Enter') && !ev.repeat) session.cue(deck, true)
-          }}
-          onKeyUp={(ev) => {
-            if (ev.key === ' ' || ev.key === 'Enter') session.cue(deck, false)
-          }}
-        >
-          Cue
-        </button>
-        <button
-          type="button"
-          className="btn primary"
-          disabled={track === null}
-          onClick={() => session.togglePlay(deck)}
-        >
-          {playing ? 'Pause' : 'Play'}
-        </button>
-      </div>
+      <DeckSurface session={session} deck={deck} />
     </section>
   )
 }

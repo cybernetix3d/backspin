@@ -288,3 +288,48 @@ describe('DeckTransport', () => {
     expect(constructed).toBe(0)
   })
 })
+
+describe('loops and hot cues', () => {
+  test('a loop repeats, and playback carries on once it is left', () => {
+    const t = loaded()
+    t.apply({ type: 'loop', deck, startSec: 0.1, endSec: 0.2 })
+    t.apply({ type: 'play', deck })
+    for (let i = 0; i < 600; i++) {
+      run(t, 1)
+      expect(t.state().positionSec).toBeLessThan(0.2)
+    }
+    expect(t.state().looping).toBe(true)
+    t.apply({ type: 'loopOff', deck })
+    run(t, 60)
+    expect(t.state().positionSec).toBeGreaterThan(0.2)
+  })
+
+  test('a loop keeps exact time over many repeats', () => {
+    const t = loaded()
+    t.apply({ type: 'loop', deck, startSec: 0, endSec: 0.1 })
+    t.apply({ type: 'play', deck })
+    run(t, 3000)
+    expect(t.state().positionSec).toBeCloseTo(((3000 * BLOCK) / SR) % 0.1, 6)
+  })
+
+  test('shortening a loop past the playhead folds it back in', () => {
+    const t = loaded()
+    t.apply({ type: 'seek', deck, seconds: 0.35 })
+    t.apply({ type: 'loop', deck, startSec: 0.1, endSec: 0.2 })
+    expect(t.state().positionSec).toBeCloseTo(0.15, 6)
+  })
+
+  test('jumping outside a loop leaves it', () => {
+    const t = loaded()
+    t.apply({ type: 'loop', deck, startSec: 0, endSec: 0.2 })
+    t.apply({ type: 'shift', deck, seconds: 0.5 })
+    expect(t.state().looping).toBe(false)
+  })
+
+  test('a hot cue starts a stopped deck from its spot', () => {
+    const t = loaded()
+    t.apply({ type: 'hotCue', deck, seconds: 0.5 })
+    expect(t.state().playing).toBe(true)
+    expect(t.state().positionSec).toBeCloseTo(0.5, 6)
+  })
+})

@@ -1,6 +1,8 @@
+import type { FxSetting } from '../../shared/fx'
 import { neutralMixer, type MixerPositions } from '../../shared/mixer'
-import { crossfaderGain, eqGain, faderGain, fromCentre, trimGain } from './curves'
+import { bassSwapGain, crossfaderGain, eqGain, faderGain, fromCentre, trimGain } from './curves'
 import { BandSplitter, Limiter, SweepFilter } from './dsp'
+import { DeckEffects } from './effects'
 import type { DeckTransport } from './transport'
 
 /** How quickly levels follow a knob: fast enough to feel direct, slow enough not to click. */
@@ -9,7 +11,7 @@ const GLIDE_SEC = 0.004
 /** A glide only ever gets close to its target; this finishes the job, so silent means silent. */
 const settle = (now: number, target: number): number => (Math.abs(now - target) < 1e-6 ? target : now)
 
-/** One deck's path: trim and EQ, then filter. Fader and headphone levels are applied when summing. */
+/** One deck's path: trim and EQ, then filter, then effects. Fader and headphone levels are applied when summing. */
 class Channel {
   l = new Float32Array(0)
   r = new Float32Array(0)
@@ -18,6 +20,7 @@ class Channel {
   private high = new Float32Array(0)
   private readonly split: [BandSplitter, BandSplitter]
   private readonly filter: SweepFilter
+  readonly effects: DeckEffects
   /** Targets and current values: low, mid, high (trim included), master send, headphone send. */
   readonly target = new Float64Array([1, 1, 1, 1, 0])
   readonly now = new Float64Array([1, 1, 1, 1, 0])
@@ -28,11 +31,13 @@ class Channel {
   constructor(sampleRate: number) {
     this.split = [new BandSplitter(sampleRate), new BandSplitter(sampleRate)]
     this.filter = new SweepFilter(sampleRate)
+    this.effects = new DeckEffects(sampleRate)
   }
 
   setRate(sampleRate: number): void {
     for (const s of this.split) s.setRate(sampleRate)
     this.filter.setRate(sampleRate)
+    this.effects.setRate(sampleRate)
   }
 
   resize(n: number): void {
@@ -101,12 +106,16 @@ export class Mixer {
     this.phonesLimit.setRate(sampleRate)
   }
 
+  setFx(deck: 0 | 1, fx: FxSetting): void {
+    this.channels[deck].effects.set(fx)
+  }
+
   set(p: MixerPositions): void {
     for (const deck of [0, 1] as const) {
       const knobs = p.channels[deck]
       const { target } = this.channels[deck]
       const trim = trimGain(knobs.trim)
-      target[0] = trim * eqGain(knobs.low)
+      target[0] = trim * eqGain(knobs.low) * (p.smartFader ? bassSwapGain(p.crossfader, deck) : 1)
       target[1] = trim * eqGain(knobs.mid)
       target[2] = trim * eqGain(knobs.high)
       target[3] = faderGain(knobs.fader) * crossfaderGain(p.crossfader, deck)
@@ -134,6 +143,8 @@ export class Mixer {
     decks[1].process(b.l, b.r)
     a.run(this.glide)
     b.run(this.glide)
+    a.effects.run(a.l, a.r, decks[0].positionSec, decks[0].speed)
+    b.effects.run(b.l, b.r, decks[1].positionSec, decks[1].speed)
 
     const l = out[0]
     const r = out.length > 1 ? out[1] : this.spare

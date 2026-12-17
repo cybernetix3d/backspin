@@ -1,5 +1,6 @@
 import { useEffect, useState, useSyncExternalStore } from 'react'
-import { DeckStrip } from './DeckStrip'
+import { BrowseBox } from './BrowseBox'
+import { PanelMenu } from './PanelMenu'
 import { TABS } from './layout'
 import { Panels } from './Panels'
 import { RecordButton } from './RecordButton'
@@ -86,6 +87,7 @@ function Screen({ session }: { session: Session }): React.JSX.Element {
             {view.dropouts === 1 ? '1 sound dropout' : `${view.dropouts} sound dropouts`}
           </span>
         ) : null}
+        <PanelMenu session={session} />
         <RecordButton session={session} />
       </header>
 
@@ -94,12 +96,8 @@ function Screen({ session }: { session: Session }): React.JSX.Element {
         <ZoomWave session={session} deck={1} track={view.decks[1].track} />
       </div>
 
-      <div className="strips">
-        <DeckStrip session={session} deck={0} view={view.decks[0]} />
-        <DeckStrip session={session} deck={1} view={view.decks[1]} />
-      </div>
-
       <Panels session={session} />
+      <BrowseBox session={session} />
     </div>
   )
 }

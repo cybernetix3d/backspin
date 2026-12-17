@@ -1,4 +1,5 @@
-// One deck of the FLX4, drawn with its controls where they are on the hardware.
+// One deck of the FLX4, drawn in three parts that are panels of their own: the transport
+// (cue, play, loop, tempo), the pads, and the jog wheel. Each keeps the hardware's look.
 import { useRef, useState } from 'react'
 import { JUMP_BEATS, LOOP_BEATS, PAD_FX, type PadMode } from '../../controller/performance'
 import { beatsText, FX_NAMES } from '../../shared/fx'
@@ -7,6 +8,8 @@ import type { DeckId } from '../../shared/types'
 import { dragClass, dragProps } from './drag'
 import { hotCueVar, MODE_VAR, tint } from './palette'
 import { Press } from './Press'
+import { padLayout, transportLayout } from './panelFit'
+import { useBox } from './useBox'
 import type { Session } from './session'
 import { formatTime, livePosition, useFrame } from './useFrame'
 
@@ -19,50 +22,25 @@ const MODES: [PadMode, string][] = [
 ]
 /** Long hot cue names are cut to fit on a pad. */
 const shorten = (name: string): string => (name.length > 8 ? `${name.slice(0, 7)}…` : name)
-const PAD_X = 92
-const PAD_STEP = 68
-const PAD_W = 62
 /** The mode buttons share the width of the four pad columns. */
-const MODE_STEP = (3 * PAD_STEP + PAD_W + 4) / MODES.length
-const MODE_W = MODE_STEP - 4
-const JOG = { x: 206, y: 164 }
-const TEMPO_TOP = 250
-const TEMPO_BOTTOM = 404
+
+/** The tempo fader lies on its side in the transport: minus on the left, as the top is on the FLX4. */
 /** The platter turns like a 33 1/3 rpm record. */
 const SECONDS_PER_TURN = 1.8
 
-export function DeckSurface({
-  session,
-  deck
-}: {
+interface Part {
   session: Session
   deck: DeckId
-}): React.JSX.Element {
-  const { perf } = session
-  const platter = useRef<SVGGElement>(null)
-  const cap = useRef<SVGGElement>(null)
-  const [, redraw] = useState('')
-  const drawn = useRef({ angle: -1, fader: -1 })
+}
 
-  useFrame((now) => {
+/** Redraws a part of the deck when anything its buttons show has changed. */
+function useDeckRedraw(session: Session, deck: DeckId): void {
+  const { perf } = session
+  const [, redraw] = useState('')
+  useFrame(() => {
     const s = session.engine.state[deck]
     const d = perf.decks[deck]
     const build = perf.builds.view(deck)
-    const angle =
-      Math.round(((livePosition(s, session.engine.stateAt, now) / SECONDS_PER_TURN) % 1) * 3600) /
-      10
-    if (angle !== drawn.current.angle) {
-      drawn.current.angle = angle
-      platter.current?.setAttribute('transform', `rotate(${angle})`)
-    }
-    const fader = d.fader01 ?? 0.5
-    if (fader !== drawn.current.fader) {
-      drawn.current.fader = fader
-      cap.current?.setAttribute(
-        'transform',
-        `translate(390 ${TEMPO_TOP + (TEMPO_BOTTOM - TEMPO_TOP) * fader})`
-      )
-    }
     // Buttons change rarely: redraw them only when something they show is different.
     redraw(
       [
@@ -85,11 +63,17 @@ export function DeckSurface({
       ].join('|')
     )
   })
+}
 
-  const s = session.engine.state[deck]
+/** The deck's 8 pads and the mode buttons above them. */
+export function DeckPads({ session, deck }: Part): React.JSX.Element {
+  const { perf } = session
+  useDeckRedraw(session, deck)
   const d = perf.decks[deck]
   const loopPad = perf.activeLoopPad(deck)
   const build = perf.builds.view(deck)
+  const frame = useRef<SVGSVGElement>(null)
+  const box = useBox(frame, { w: 274, h: 142 })
 
   /**
    * What a pad shows. `look` is 'empty' (outline only), 'tint' (coloured surface), 'lit', or
@@ -161,150 +145,32 @@ export function DeckSurface({
     return { text, on, name: `Hold for ${text}`, look: on ? 'lit' : 'tint', color }
   }
 
+  const L = padLayout(box.w, box.h)
   return (
-    <svg className="surface" viewBox="0 0 420 426">
-      <Press
-        label="Loop in"
-        className="round lit c-loop"
-        x={26}
-        y={22}
-        on={d.loopIn !== null || s.looping}
-        onDown={() => perf.loopIn(deck)}
-      >
-        <circle r={14} />
-        <text y={26}>IN</text>
-      </Press>
-      <Press
-        label="Loop out"
-        className="round lit c-loop"
-        x={74}
-        y={22}
-        on={s.looping}
-        onDown={() => perf.loopOut(deck)}
-      >
-        <circle r={14} />
-        <text y={26}>OUT</text>
-      </Press>
-      <Press
-        label="4 beat loop, or leave the loop"
-        className="round c-loop"
-        x={124}
-        y={22}
-        on={s.looping}
-        onDown={() => perf.loopToggle(deck)}
-      >
-        <circle r={11} />
-        <text y={26}>4 BEAT/EXIT</text>
-      </Press>
-      <Press
-        label="Halve the loop"
-        className="round c-loop"
-        x={278}
-        y={22}
-        onDown={() => perf.loopScale(deck, 0.5)}
-      >
-        <circle r={11} />
-        <path d="M 3 -4 L -4 0 L 3 4 Z" />
-        <text y={26}>1/2X</text>
-      </Press>
-      <Press
-        label="Double the loop"
-        className="round c-loop"
-        x={322}
-        y={22}
-        onDown={() => perf.loopScale(deck, 2)}
-      >
-        <circle r={11} />
-        <path d="M -3 -4 L 4 0 L -3 4 Z" />
-        <text y={26}>2X</text>
-      </Press>
-      <Press
-        label="Beat Sync"
-        className="round sync"
-        x={388}
-        y={24}
-        on={d.synced}
-        onDown={() => perf.toggleSync(deck)}
-      >
-        <circle r={17} />
-        <text className="inside" y={-1.5}>
-          BEAT
-        </text>
-        <text className="inside" y={7.5}>
-          SYNC
-        </text>
-      </Press>
-
-      <g
-        className={`jog${s.scratching ? ' touched' : ''}`}
-        transform={`translate(${JOG.x} ${JOG.y})`}
-      >
-        <circle className="rim" r={106} />
-        <g ref={platter}>
-          {Array.from({ length: 20 }, (_, i) => (
-            <ellipse
-              className="dimple"
-              key={i}
-              cy={-96}
-              rx={10}
-              ry={5}
-              transform={`rotate(${i * 18})`}
-            />
-          ))}
-          <circle className="plate" r={85} />
-          <circle className="groove" r={66} />
-          <circle className="hub" r={40} />
-          <circle className="teeth" r={34} pathLength={120} />
-          <line className="mark" y1={-82} y2={-44} />
-        </g>
-        <text className="jog-letter" y={12}>
-          {deck === 0 ? 'A' : 'B'}
-        </text>
-      </g>
-
-      <g className={`shift${d.shift ? ' on' : ''}`} transform="translate(40 262)">
-        <rect x={-16} y={-9} width={32} height={18} rx={4} />
-        <text y={3.2}>SHIFT</text>
-      </g>
-      <Press
-        label="Cue"
-        className="big cue"
-        x={40}
-        y={316}
-        on={s.loaded}
-        onDown={() => session.cue(deck, true)}
-        onUp={() => session.cue(deck, false)}
-      >
-        <circle r={30} />
-        <text className="inside" y={4}>
-          CUE
-        </text>
-      </Press>
-      <Press
-        label={s.playing ? 'Pause' : 'Play'}
-        className="big play"
-        x={40}
-        y={388}
-        on={s.playing}
-        onDown={() => session.togglePlay(deck)}
-      >
-        <circle r={30} />
-        <path d="M -11 -7 L 0 0 L -11 7 Z M 4 -7 h 3 v 14 h -3 Z M 10 -7 h 3 v 14 h -3 Z" />
-      </Press>
-
+    <svg
+      className="surface pads-part"
+      ref={frame}
+      viewBox={`0 0 ${box.w} ${box.h}`}
+      aria-label="Pads"
+    >
       {MODES.map(([mode, label], i) => (
         <Press
           key={mode}
           label={`${label} pads`}
           className="mode"
-          x={PAD_X + i * MODE_STEP}
-          y={284}
+          x={L.left + i * (L.modeW + 6)}
+          y={L.top}
           style={tint(MODE_VAR[mode])}
           on={d.padMode === mode}
           onDown={() => perf.setPadMode(deck, mode)}
         >
-          <rect width={MODE_W} height={18} rx={4} />
-          <text className="inside" x={MODE_W / 2} y={12.3}>
+          <rect width={L.modeW} height={L.modeH} rx={Math.min(5, L.modeH / 4)} />
+          <text
+            className="inside"
+            x={L.modeW / 2}
+            y={L.modeH / 2 + L.modeFont * 0.36}
+            style={{ fontSize: L.modeFont }}
+          >
             {label}
           </text>
         </Press>
@@ -316,78 +182,251 @@ export function DeckSurface({
             key={i}
             label={p.name}
             className={`pad ${p.look}${d.pressedPads.has(i) ? ' held' : ''}`}
-            x={PAD_X + (i % 4) * PAD_STEP}
-            y={i < 4 ? 308 : 366}
+            x={L.left + (i % 4) * (L.padW + L.gap)}
+            y={L.top + L.modeH + L.gap + (i < 4 ? 0 : L.padH + L.gap)}
             style={{ '--c': p.color } as React.CSSProperties}
             on={p.on}
             onDown={(shift) => perf.pad(deck, d.padMode, i, true, shift || d.shift)}
             onUp={() => perf.pad(deck, d.padMode, i, false)}
             onClear={() => d.padMode === 'hotcue' && perf.clearHotCue(deck, i)}
           >
-            <rect width={PAD_W} height={52} rx={6} />
-            <text className="inside" x={PAD_W / 2} y={30}>
+            <rect width={L.padW} height={L.padH} rx={L.radius} />
+            <text
+              className="inside"
+              x={L.padW / 2}
+              y={L.padH / 2 + L.padFont * 0.36}
+              style={{ fontSize: L.padFont }}
+            >
               {p.text}
             </text>
           </Press>
         )
       })}
+    </svg>
+  )
+}
 
+/** Cue and play, the loop keys, a small jog wheel and the tempo fader, sized to the panel. */
+export function DeckTransport({ session, deck }: Part): React.JSX.Element {
+  const { perf } = session
+  useDeckRedraw(session, deck)
+  const frame = useRef<SVGSVGElement>(null)
+  const box = useBox(frame, { w: 640, h: 100 })
+  const { w, h } = box
+  const L = transportLayout(w, h)
+  // Deck B is drawn mirrored, so its wheel and fader face the mixer too.
+  const at = (x: number): number => (deck === 0 ? x : w - x)
+  const { top, bottom } = L.tempo
+
+  const cap = useRef<SVGGElement>(null)
+  const spot = useRef<SVGGElement>(null)
+  const bpm = useRef<SVGTextElement>(null)
+  const pitch = useRef<SVGTextElement>(null)
+  const drawn = useRef({ fader: -1, angle: -1, bpm: '', pitch: '', top, bottom })
+  const [touched, setTouched] = useState(false)
+  useFrame((now) => {
+    const was = drawn.current
+    const s = session.engine.state[deck]
+    if (s.scratching !== touched) setTouched(s.scratching)
+    const fader = perf.decks[deck].fader01 ?? 0.5
+    if (fader !== was.fader || was.top !== top || was.bottom !== bottom) {
+      Object.assign(was, { fader, top, bottom })
+      cap.current?.setAttribute('transform', `translate(0 ${top + (bottom - top) * fader})`)
+    }
+    const angle =
+      Math.round(((livePosition(s, session.engine.stateAt, now) / SECONDS_PER_TURN) % 1) * 3600) /
+      10
+    if (angle !== was.angle) {
+      was.angle = angle
+      spot.current?.setAttribute('transform', `rotate(${angle})`)
+    }
+    const real = perf.bpm(deck)
+    const shownBpm = real === null ? '-' : real.toFixed(2)
+    if (shownBpm !== was.bpm && bpm.current !== null) bpm.current.textContent = was.bpm = shownBpm
+    const percent = (s.rate - 1) * 100
+    const shownPitch = `${percent > 0.004 ? '+' : percent < -0.004 ? '-' : '±'}${Math.abs(percent).toFixed(1)}%`
+    if (shownPitch !== was.pitch && pitch.current !== null)
+      pitch.current.textContent = was.pitch = shownPitch
+  })
+  const s = session.engine.state[deck]
+  const d = perf.decks[deck]
+
+  const { bigR } = L
+  const cueAt = L.stacked ? { x: at(4 + bigR), y: h / 2 - bigR - 4 } : { x: at(4 + bigR), y: h / 2 }
+  const playAt = L.stacked
+    ? { x: at(4 + bigR), y: h / 2 + bigR + 4 }
+    : { x: at(4 + bigR * 3 + 10), y: h / 2 }
+  const K = L.keys
+  const keyAt = (i: number): { x: number; y: number } => {
+    const col = i % K.cols
+    const row = Math.floor(i / K.cols)
+    // Deck B's block sits mirrored, but its keys still read left to right.
+    const blockW = K.cols * K.w + (K.cols - 1) * K.gap
+    const start = deck === 0 ? K.left : w - K.left - blockW
+    return { x: start + col * (K.w + K.gap), y: K.top + row * (K.h + K.gap) }
+  }
+  const keys: {
+    label: string
+    text: string
+    on?: boolean
+    lit?: boolean
+    down: () => void
+  }[] = [
+    {
+      label: 'Loop in',
+      text: 'IN',
+      lit: true,
+      on: d.loopIn !== null || s.looping,
+      down: () => perf.loopIn(deck)
+    },
+    { label: 'Loop out', text: 'OUT', lit: true, on: s.looping, down: () => perf.loopOut(deck) },
+    {
+      label: '4 beat loop, or leave the loop',
+      text: s.looping ? 'EXIT' : '4 BEAT',
+      on: s.looping,
+      down: () => perf.loopToggle(deck)
+    },
+    { label: 'Halve the loop', text: '½X', down: () => perf.loopScale(deck, 0.5) },
+    { label: 'Double the loop', text: '2X', down: () => perf.loopScale(deck, 2) }
+  ]
+  const shiftAt = keyAt(5)
+  const J = { ...L.jog, x: at(L.jog.x) }
+  const tx = at(L.tempo.x)
+
+  return (
+    <svg className="surface transport" ref={frame} viewBox={`0 0 ${w} ${h}`} aria-label="Transport">
+      <Press
+        label="Cue"
+        className="big cue"
+        x={cueAt.x}
+        y={cueAt.y}
+        on={s.loaded}
+        onDown={() => session.cue(deck, true)}
+        onUp={() => session.cue(deck, false)}
+      >
+        <circle r={bigR} />
+        <text className="inside" y={bigR * 0.17} style={{ fontSize: bigR * 0.5 }}>
+          CUE
+        </text>
+      </Press>
+      <Press
+        label={s.playing ? 'Pause' : 'Play'}
+        className="big play"
+        x={playAt.x}
+        y={playAt.y}
+        on={s.playing}
+        onDown={() => session.togglePlay(deck)}
+      >
+        <circle r={bigR} />
+        <path
+          transform={`scale(${bigR / 30})`}
+          d="M -11 -7 L 0 0 L -11 7 Z M 4 -7 h 3 v 14 h -3 Z M 10 -7 h 3 v 14 h -3 Z"
+        />
+      </Press>
+
+      {keys.map((k, i) => {
+        const p = keyAt(i)
+        return (
+          <Press
+            key={k.label}
+            label={k.label}
+            className={`key c-loop${k.lit ? ' lit' : ''}`}
+            x={p.x}
+            y={p.y}
+            on={k.on}
+            onDown={k.down}
+          >
+            <rect width={K.w} height={K.h} rx={4} />
+            <text
+              className="inside"
+              x={K.w / 2}
+              y={K.h / 2 + K.font * 0.36}
+              style={{ fontSize: K.font }}
+            >
+              {k.text}
+            </text>
+          </Press>
+        )
+      })}
+      <g
+        className={`shift${d.shift ? ' on' : ''}`}
+        transform={`translate(${shiftAt.x} ${shiftAt.y})`}
+      >
+        <title>Shift, held on the controller</title>
+        <rect width={K.w} height={K.h} rx={4} />
+        <text x={K.w / 2} y={K.h / 2 + K.font * 0.36} style={{ fontSize: K.font }}>
+          SHIFT
+        </text>
+      </g>
+
+      <g
+        className={`jog${touched ? ' touched' : ''}`}
+        transform={`translate(${J.x} ${J.y})`}
+        display={J.r > 0 ? undefined : 'none'}
+      >
+        <title>The jog wheel: its dot turns with the track</title>
+        <circle className="ring" r={J.r - Math.max(1.5, J.r * 0.05)} />
+        <g ref={spot}>
+          <circle
+            className="spot"
+            cy={-(J.r - Math.max(1.5, J.r * 0.05))}
+            r={Math.max(2.5, J.r * 0.07)}
+          />
+        </g>
+        <text className="jog-bpm" y={J.r * 0.06} style={{ fontSize: J.r * 0.38 }} ref={bpm}>
+          -
+        </text>
+        <text
+          className="jog-pitch"
+          y={J.r * 0.4}
+          style={{ fontSize: Math.max(8, J.r * 0.16) }}
+          ref={pitch}
+        >
+          ±0.0%
+        </text>
+      </g>
+
+      <Press
+        label="Change the tempo range"
+        className="range"
+        x={tx}
+        y={10}
+        onDown={() => perf.cycleRange(deck)}
+      >
+        <rect x={-L.tempo.w / 2} y={-9} width={L.tempo.w} height={18} rx={4} />
+        <text className="inside" y={3.5}>
+          ±{Math.round(d.range * 100)}%
+        </text>
+      </Press>
       <g
         className={`slider tempo ${dragClass('down')}${d.fader01 === null ? ' unsure' : ''}`}
         {...dragProps({
           value: () => perf.decks[deck].fader01 ?? 0.5,
           change: (value) => perf.tempo(deck, value),
           direction: 'down',
-          span: TEMPO_BOTTOM - TEMPO_TOP,
+          span: bottom - top,
           reset: 0.5
         })}
       >
         <title>Tempo: drag up or down, double-click for 0%</title>
         <rect
           className="hit"
-          x={372}
-          y={TEMPO_TOP - 12}
-          width={36}
-          height={TEMPO_BOTTOM - TEMPO_TOP + 24}
+          x={tx - L.tempo.w / 2}
+          y={top - 8}
+          width={L.tempo.w}
+          height={bottom - top + 16}
         />
         {Array.from({ length: 11 }, (_, i) => {
-          const y = TEMPO_TOP + ((TEMPO_BOTTOM - TEMPO_TOP) * i) / 10
-          return <line className="tick" key={i} x1={376} x2={404} y1={y} y2={y} />
+          const y = top + ((bottom - top) * i) / 10
+          const half = i === 5 ? L.tempo.w / 2 - 2 : L.tempo.w / 2 - 8
+          return <line className="tick" key={i} x1={tx - half} x2={tx + half} y1={y} y2={y} />
         })}
-        <rect
-          className="slot"
-          x={387}
-          y={TEMPO_TOP - 8}
-          width={6}
-          height={TEMPO_BOTTOM - TEMPO_TOP + 16}
-          rx={3}
-        />
-        <g className="cap" ref={cap} transform={`translate(390 ${(TEMPO_TOP + TEMPO_BOTTOM) / 2})`}>
-          <rect x={-15} y={-11} width={30} height={22} rx={3} />
-          <line x1={-12} x2={12} y1={0} y2={0} />
+        <rect className="slot" x={tx - 3} y={top - 4} width={6} height={bottom - top + 8} rx={3} />
+        <g className="cap" ref={cap} transform={`translate(0 ${(top + bottom) / 2})`}>
+          <rect x={tx - L.tempo.w / 2 + 4} y={-6} width={L.tempo.w - 8} height={12} rx={3} />
+          <line x1={tx - L.tempo.w / 2 + 7} x2={tx + L.tempo.w / 2 - 7} y1={0} y2={0} />
         </g>
-        <text x={370} y={TEMPO_TOP + 3}>
-          −
-        </text>
-        <text x={370} y={TEMPO_BOTTOM + 3}>
-          +
-        </text>
-        <text x={390} y={TEMPO_BOTTOM + 21}>
-          TEMPO
-        </text>
       </g>
-      <Press
-        label="Change the tempo range"
-        className="range"
-        x={390}
-        y={228}
-        onDown={() => perf.cycleRange(deck)}
-      >
-        <rect x={-22} y={-9} width={44} height={18} rx={4} />
-        <text className="inside" y={3.5}>
-          ±{Math.round(d.range * 100)}%
-        </text>
-      </Press>
     </svg>
   )
 }

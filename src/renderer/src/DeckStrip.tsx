@@ -4,27 +4,41 @@ import type { DeckId } from '../../shared/types'
 import { buildCountdown } from './buildText'
 import { useDeckDrop } from './drop'
 import { Notice } from './Notice'
-import { keyAtRate, keyName, wheelName } from '../../shared/key'
+import { keyAtRate, keyName, wheelHour, wheelName } from '../../shared/key'
+import { keyHue } from './palette'
 import { Cover } from './Cover'
 import type { DeckView, Session } from './session'
 import { formatTime, livePosition, useFrame } from './useFrame'
 import { Overview } from './Waveform'
 
-/** Beats to move the grid by, what the button says, and what it does. */
+/** Beats to move the grid by, what the key says, and what it does. */
 const GRID_MOVES: [number, string, string][] = [
-  [-1, '◀1', 'Grid one beat earlier: the bar starts a beat sooner'],
-  [-0.5, '◀½', 'Grid half a beat earlier'],
-  [0.5, '½▶', 'Grid half a beat later'],
-  [1, '1▶', 'Grid one beat later: the bar starts a beat later']
+  [-1, '1', 'Grid one beat earlier: the bar starts a beat sooner'],
+  [-0.5, '½', 'Grid half a beat earlier'],
+  [0.5, '½', 'Grid half a beat later'],
+  [1, '1', 'Grid one beat later: the bar starts a beat later']
 ]
+
+const Earlier = (): React.JSX.Element => (
+  <svg viewBox="0 0 12 12" aria-hidden="true">
+    <path d="M8 2 4 6l4 4" />
+  </svg>
+)
+const Later = (): React.JSX.Element => (
+  <svg viewBox="0 0 12 12" aria-hidden="true">
+    <path d="m4 2 4 4-4 4" />
+  </svg>
+)
 
 interface Props {
   session: Session
   deck: DeckId
   view: DeckView
+  /** Drawn under the overview: the deck's transport, when the strip is a whole deck panel. */
+  children?: React.ReactNode
 }
 
-export function DeckStrip({ session, deck, view }: Props): React.JSX.Element {
+export function DeckStrip({ session, deck, view, children }: Props): React.JSX.Element {
   const letter = deck === 0 ? 'a' : 'b'
   const track = view.track
   const { dropping, dropProps } = useDeckDrop(session, deck)
@@ -71,6 +85,12 @@ export function DeckStrip({ session, deck, view }: Props): React.JSX.Element {
       was.key = String(key)
       keyRef.current.textContent = key === null ? '-' : wheelName(key)
       keyNameRef.current.textContent = key === null ? 'Key' : keyName(key)
+      // The key wears its wheel colour, as in the library.
+      const box = keyRef.current.parentElement
+      if (box !== null) {
+        box.classList.toggle('tinted', key !== null)
+        if (key !== null) box.style.setProperty('--h', String(keyHue(wheelHour(key))))
+      }
     }
     if (was.bpm !== bpm && bpmRef.current !== null) bpmRef.current.textContent = was.bpm = bpm
     if (was.tempo !== tempo && tempoRef.current !== null)
@@ -91,93 +111,30 @@ export function DeckStrip({ session, deck, view }: Props): React.JSX.Element {
   const about = [info?.album, info?.genre, info?.year, info?.format ?? track?.kind]
     .filter(Boolean)
     .join(' · ')
-  const status = view.loading
-    ? 'Loading'
-    : track === null
-      ? 'Empty'
-      : playing
-        ? 'Playing'
-        : 'Paused'
+  const status = view.loading ? 'Loading' : track === null ? null : playing ? 'Playing' : 'Paused'
+  const artist = info !== undefined && info.artist !== '' ? info.artist : null
 
   return (
     <section
-      className={`strip-card ${letter}${dropping ? ' dropping' : ''}`}
+      className={`strip-card ${letter}${dropping ? ' dropping' : ''}${children ? ' whole' : ''}`}
       aria-label={`Deck ${letter.toUpperCase()}`}
       {...dropProps}
     >
       <div className="deck-head">
         <Cover session={session} track={info} />
         <div className="track">
-          <h2>
-            {info?.title ?? track?.name ?? 'Nothing loaded'}
-            {info !== undefined && info.artist !== '' ? <span>{info.artist}</span> : null}
-          </h2>
-          <div className="states">
-            <button
-              type="button"
-              className="chip load"
-              onClick={() => void session.pickAndLoad(deck)}
-            >
-              Load
-            </button>
-            <span className={`chip${playing ? ' on playing' : ''}`}>{status}</span>
-            <button
-              type="button"
-              className={`chip toggle c-sync${synced ? ' on' : ''}`}
-              aria-pressed={synced}
-              title={
-                master
-                  ? 'Beat Sync. This deck is master: the other follows it'
-                  : 'Beat Sync: follow the master deck'
-              }
-              onClick={() => perf.toggleSync(deck)}
-            >
-              Beat Sync
-            </button>
-            <button
-              type="button"
-              className={`chip toggle c-master${master ? ' on' : ''}`}
-              aria-pressed={master}
-              title="Master: the deck a synced deck follows"
-              onClick={() => perf.setMaster(deck)}
-            >
-              Master
-            </button>
-            <span
-              className={`grid-shift c-grid${track?.gridShifted === true ? ' moved' : ''}`}
-              role="group"
-              aria-label="Move the beat grid"
-              title={
-                track?.gridShifted === true
-                  ? 'Beat grid moved by hand for this track'
-                  : 'Move the beat grid and its red bar markers. Kept for this track.'
-              }
-            >
-              <small>Grid</small>
-              {GRID_MOVES.map(([beats, text, label]) => (
-                <button
-                  type="button"
-                  key={beats}
-                  className="chip toggle"
-                  aria-label={label}
-                  title={label}
-                  disabled={track?.grid == null}
-                  onClick={() => perf.shiftGrid(deck, beats)}
-                >
-                  {text}
-                </button>
-              ))}
-            </span>
-            <span className="chip build-count c-build" ref={buildRef} hidden />
-            {view.notice === null ? (
-              <span className="about">{about}</span>
-            ) : (
-              <Notice text={view.notice} />
-            )}
-          </div>
+          <h2>{info?.title ?? track?.name ?? 'Nothing loaded'}</h2>
+          <p className="about">
+            {artist}
+            {artist !== null && about !== '' ? (
+              <span> · {about}</span>
+            ) : about !== '' ? (
+              <span>{about}</span>
+            ) : null}
+          </p>
         </div>
         <div className="numbers">
-          <div className="number" title="Key as it sounds at this tempo">
+          <div className="number key-number" title="Key as it sounds at this tempo">
             <span ref={keyRef}>-</span>
             <small ref={keyNameRef}>Key</small>
           </div>
@@ -192,6 +149,81 @@ export function DeckStrip({ session, deck, view }: Props): React.JSX.Element {
         </div>
       </div>
 
+      <div className="states">
+        <span className={`state${playing ? ' playing' : ''}`} aria-live="polite">
+          {status === null ? null : (
+            <svg viewBox="0 0 9 10" aria-hidden="true">
+              <path d={playing ? 'M0 0 9 5 0 10z' : 'M1 0h2.5v10H1zM5.5 0H8v10H5.5z'} />
+            </svg>
+          )}
+          <span className="word">{status}</span>
+        </span>
+        <button
+          type="button"
+          className={`hw c-sync${synced ? ' on' : ''}`}
+          aria-pressed={synced}
+          title={
+            master
+              ? 'Beat Sync. This deck is master: the other follows it'
+              : 'Beat Sync: follow the master deck'
+          }
+          onClick={() => perf.toggleSync(deck)}
+        >
+          <span className="led" />
+          Beat sync
+        </button>
+        <button
+          type="button"
+          className={`hw c-master${master ? ' on' : ''}`}
+          aria-pressed={master}
+          title="Master: the deck a synced deck follows"
+          onClick={() => perf.setMaster(deck)}
+        >
+          <span className="led" />
+          Master
+        </button>
+        <span className="hw small c-build build-count" ref={buildRef} hidden />
+        {view.notice === null ? null : <Notice text={view.notice} />}
+        <span className="spacer" />
+        <span
+          className={`grid-shift c-grid${track?.gridShifted === true ? ' moved' : ''}`}
+          role="group"
+          aria-label="Move the beat grid"
+          title={
+            track?.gridShifted === true
+              ? 'Beat grid moved by hand for this track'
+              : 'Move the beat grid and its red bar markers. Kept for this track.'
+          }
+        >
+          <span className="housing-label">Grid</span>
+          <span className="housing">
+            {GRID_MOVES.map(([beats, text, label]) => (
+              <button
+                type="button"
+                key={beats}
+                className={`hw${track?.gridShifted === true ? ' on' : ''}`}
+                aria-label={label}
+                title={label}
+                disabled={track?.grid == null}
+                onClick={() => perf.shiftGrid(deck, beats)}
+              >
+                {beats < 0 ? <Earlier /> : null}
+                {text}
+                {beats > 0 ? <Later /> : null}
+              </button>
+            ))}
+          </span>
+        </span>
+        <button
+          type="button"
+          className="hw"
+          title="Load a track from a file onto this deck"
+          onClick={() => void session.pickAndLoad(deck)}
+        >
+          Load
+        </button>
+      </div>
+
       <div className="strip-time">
         <span ref={elapsedRef}>0:00.0</span>
         <Overview session={session} deck={deck} track={track} />
@@ -199,6 +231,7 @@ export function DeckStrip({ session, deck, view }: Props): React.JSX.Element {
           -0:00.0
         </span>
       </div>
+      {children}
     </section>
   )
 }

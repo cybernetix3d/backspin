@@ -12,6 +12,8 @@ import { dragClass, dragProps, type Drag } from './drag'
 import * as text from './mixerValues'
 import { Press } from './Press'
 import type { Session } from './session'
+import { HIGH, mixerSpread, WIDE } from './panelFit'
+import { useBox } from './useBox'
 import { useFrame } from './useFrame'
 
 interface Pot {
@@ -161,6 +163,9 @@ export function Mixer({ session }: { session: Session }): React.JSX.Element {
     reset
   })
   const root = useRef<SVGSVGElement>(null)
+  const box = useBox(root, { w: WIDE, h: HIGH })
+  const { across, down } = mixerSpread(box.w, box.h)
+  const bottom = FADER_BOTTOM + down
   const meter = useRef([0, 0])
   const last = useRef({ at: 0, shown: new Map<string, string>() })
 
@@ -198,7 +203,7 @@ export function Mixer({ session }: { session: Session }): React.JSX.Element {
     }
     const slide = (name: string, pos: number, move: string, value: string): void => {
       const sure = session.mixer.isSure(name)
-      put(name, `${pos} ${sure}`, (el) => {
+      put(name, `${pos} ${sure} ${move}`, (el) => {
         el.querySelector('.cap')?.setAttribute('transform', move)
         write(el, value, sure)
       })
@@ -212,7 +217,7 @@ export function Mixer({ session }: { session: Session }): React.JSX.Element {
         pot(knob + deck, p.channels[deck][knob], from, value(p.channels[deck][knob]))
       }
       const fader = p.channels[deck].fader
-      const y = FADER_BOTTOM - (FADER_BOTTOM - FADER_TOP) * fader
+      const y = bottom - (bottom - FADER_TOP) * fader
       slide(`fader${deck}`, fader, `translate(0 ${y})`, text.faderText(fader))
       button(`cue${deck}`, p.cue[deck])
       meter.current[deck] = meterStep(
@@ -242,14 +247,27 @@ export function Mixer({ session }: { session: Session }): React.JSX.Element {
 
   return (
     <section className="mixer" aria-label="Mixer">
-      <svg viewBox="0 0 420 446" ref={root}>
-        <line className="divider" x1={82} x2={82} y1={12} y2={404} />
-        <line className="divider" x1={338} x2={338} y1={12} y2={404} />
+      <svg viewBox={`0 0 ${WIDE + across} ${HIGH + down}`} ref={root}>
+        <line
+          className="divider"
+          x1={82 + across / 4}
+          x2={82 + across / 4}
+          y1={12}
+          y2={404 + down}
+        />
+        <line
+          className="divider"
+          x1={338 + (across * 3) / 4}
+          x2={338 + (across * 3) / 4}
+          y1={12}
+          y2={404 + down}
+        />
 
         {SHARED_POTS.map((p) => (
           <PotView
             key={p.knob}
             {...p}
+            x={p.x + (p.x > WIDE / 2 ? across : 0)}
             name={p.knob}
             drag={
               HARDWARE_ONLY.includes(p.knob)
@@ -261,7 +279,7 @@ export function Mixer({ session }: { session: Session }): React.JSX.Element {
         <CueButton
           name="cueMaster"
           label="Master in the headphones"
-          x={379}
+          x={379 + across}
           y={92}
           onDown={() => press({ type: 'phonesMaster', down: true })}
         />
@@ -282,7 +300,7 @@ export function Mixer({ session }: { session: Session }): React.JSX.Element {
           className="smart c-sync"
           part="smartFader"
           x={41}
-          y={398}
+          y={398 + down}
           onDown={() => perf.toggleSmartFader()}
         >
           <circle r={15} />
@@ -290,74 +308,80 @@ export function Mixer({ session }: { session: Session }): React.JSX.Element {
           <text y={7}>FADER</text>
         </Press>
 
-        <text className="heading c-fx" x={379} y={134}>
-          BEAT FX
-        </text>
-        <Press
-          label="Beat FX deck"
-          className="fx-button c-fx"
-          x={379}
-          y={158}
-          onDown={() => perf.fxCycleDecks()}
-        >
-          <rect x={-30} y={-10} width={60} height={20} rx={4} />
-          <text className="value" data-part="fxDecks" y={4} />
-        </Press>
-        <text className="label" x={379} y={188}>
-          FX SELECT
-        </text>
-        <Press
-          label="Next effect"
-          className="fx-button c-fx"
-          x={379}
-          y={204}
-          onDown={() => perf.fxSelect(1)}
-        >
-          <rect x={-30} y={-10} width={60} height={20} rx={4} />
-          <text className="value" data-part="fxKind" y={4} />
-        </Press>
-        <text className="label" x={379} y={234}>
-          BEAT
-        </text>
-        <Press
-          label="Fewer beats"
-          className="fx-button c-fx"
-          x={354}
-          y={250}
-          onDown={() => perf.fxBeats(-1)}
-        >
-          <rect x={-9} y={-10} width={18} height={20} rx={4} />
-          <path d="M 3 -4 L -4 0 L 3 4 Z" />
-        </Press>
-        <text className="value" data-part="fxBeats" x={379} y={254} />
-        <Press
-          label="More beats"
-          className="fx-button c-fx"
-          x={404}
-          y={250}
-          onDown={() => perf.fxBeats(1)}
-        >
-          <rect x={-9} y={-10} width={18} height={20} rx={4} />
-          <path d="M -3 -4 L 4 0 L -3 4 Z" />
-        </Press>
-        <Press
-          label="Beat FX on or off. Tap to keep it on, hold for while held"
-          className="smart c-fx"
-          part="fxOn"
-          x={379}
-          y={382}
-          onDown={() => perf.fxPress(true)}
-          onUp={() => perf.fxPress(false)}
-        >
-          <circle r={18} />
-          <text y={3}>ON/OFF</text>
-        </Press>
+        <g transform={`translate(${across} 0)`}>
+          <text className="heading c-fx" x={379} y={134}>
+            BEAT FX
+          </text>
+          <Press
+            label="Beat FX deck"
+            className="fx-button c-fx"
+            x={379}
+            y={158}
+            onDown={() => perf.fxCycleDecks()}
+          >
+            <rect x={-30} y={-10} width={60} height={20} rx={4} />
+            <text className="value" data-part="fxDecks" y={4} />
+          </Press>
+          <text className="label" x={379} y={188}>
+            FX SELECT
+          </text>
+          <Press
+            label="Next effect"
+            className="fx-button c-fx"
+            x={379}
+            y={204}
+            onDown={() => perf.fxSelect(1)}
+          >
+            <rect x={-30} y={-10} width={60} height={20} rx={4} />
+            <text className="value" data-part="fxKind" y={4} />
+          </Press>
+          <text className="label" x={379} y={234}>
+            BEAT
+          </text>
+          <Press
+            label="Fewer beats"
+            className="fx-button c-fx"
+            x={354}
+            y={250}
+            onDown={() => perf.fxBeats(-1)}
+          >
+            <rect x={-9} y={-10} width={18} height={20} rx={4} />
+            <path d="M 3 -4 L -4 0 L 3 4 Z" />
+          </Press>
+          <text className="value" data-part="fxBeats" x={379} y={254} />
+          <Press
+            label="More beats"
+            className="fx-button c-fx"
+            x={404}
+            y={250}
+            onDown={() => perf.fxBeats(1)}
+          >
+            <rect x={-9} y={-10} width={18} height={20} rx={4} />
+            <path d="M -3 -4 L 4 0 L -3 4 Z" />
+          </Press>
+          <Press
+            label="Beat FX on or off. Tap to keep it on, hold for while held"
+            className="smart c-fx"
+            part="fxOn"
+            x={379}
+            y={382 + down}
+            onDown={() => perf.fxPress(true)}
+            onUp={() => perf.fxPress(false)}
+          >
+            <circle r={18} />
+            <text y={3}>ON/OFF</text>
+          </Press>
+        </g>
 
         {DECKS.map((deck) => {
           const x = CHANNEL_X[deck]
           const inward = deck === 0 ? 1 : -1
           return (
-            <g className={deck === 0 ? 'a' : 'b'} key={deck}>
+            <g
+              className={deck === 0 ? 'a' : 'b'}
+              key={deck}
+              transform={`translate(${across / 2} 0)`}
+            >
               {CHANNEL_POTS.map((p) => (
                 <PotView
                   key={p.knob}
@@ -393,7 +417,7 @@ export function Mixer({ session }: { session: Session }): React.JSX.Element {
               <g
                 className={`slider ${dragClass('up')}`}
                 data-part={`fader${deck}`}
-                {...dragProps(channelDrag(deck, 'fader', FADER_BOTTOM - FADER_TOP))}
+                {...dragProps(channelDrag(deck, 'fader', bottom - FADER_TOP))}
               >
                 <title>{`Deck ${deck === 0 ? 'A' : 'B'} channel fader: drag up or down`}</title>
                 <rect
@@ -401,10 +425,10 @@ export function Mixer({ session }: { session: Session }): React.JSX.Element {
                   x={x - 20}
                   y={FADER_TOP - 10}
                   width={40}
-                  height={FADER_BOTTOM - FADER_TOP + 20}
+                  height={bottom - FADER_TOP + 20}
                 />
                 {Array.from({ length: 9 }, (_, i) => {
-                  const y = FADER_TOP + ((FADER_BOTTOM - FADER_TOP) * i) / 8
+                  const y = FADER_TOP + ((bottom - FADER_TOP) * i) / 8
                   return <line className="tick" key={i} x1={x - 20} x2={x + 20} y1={y} y2={y} />
                 })}
                 <rect
@@ -412,14 +436,14 @@ export function Mixer({ session }: { session: Session }): React.JSX.Element {
                   x={x - 3}
                   y={FADER_TOP - 6}
                   width={6}
-                  height={FADER_BOTTOM - FADER_TOP + 12}
+                  height={bottom - FADER_TOP + 12}
                   rx={3}
                 />
                 <g className="cap">
                   <rect x={x - 18} y={-7} width={36} height={14} rx={3} />
                   <line x1={x - 15} x2={x + 15} y1={0} y2={0} />
                 </g>
-                <text className="value" x={x + inward * 34} y={366} />
+                <text className="value" x={x + inward * 34} y={(FADER_TOP + bottom) / 2 + 4} />
               </g>
             </g>
           )
@@ -428,6 +452,7 @@ export function Mixer({ session }: { session: Session }): React.JSX.Element {
         <g
           className={`slider ${dragClass('right')}`}
           data-part="crossfader"
+          transform={`translate(${across / 2} ${down})`}
           {...dragProps(sharedDrag('crossfader', CROSS_RIGHT - CROSS_LEFT, 'right', 0.5))}
         >
           <title>Crossfader: drag left or right, double-click to centre</title>

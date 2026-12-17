@@ -22,6 +22,11 @@ export function wheelName(key: number): string {
   return `${hour}${minor ? 'A' : 'B'}`
 }
 
+/** The hour on the key wheel, 1 to 12. Keys that mix share or neighbour an hour. */
+export function wheelHour(key: number): number {
+  return wheel(key).hour
+}
+
 /** Sorts keys round the wheel, so neighbours in a list mix well. */
 export function wheelOrder(key: number): number {
   const { hour, minor } = wheel(key)

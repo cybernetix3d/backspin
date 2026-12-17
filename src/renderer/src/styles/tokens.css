@@ -71,6 +71,16 @@
   --wave-mid: #f0a53c;
   --wave-high: #f7f5f0;
 
+  /* Hardware keys (hardware.css): a moulded body, lit by an LED in its action's colour.
+     2026-12-17, Tim: buttons must look like DJ equipment, not web pills. */
+  --key-top: #2f2f32;
+  --key-bottom: #232325;
+  --key-top-hover: #38383c;
+  --key-bottom-hover: #2a2a2d;
+  --key-edge: #09090a;
+  --key-unlit: #a3a3a8;
+  --housing: #0f0f10;
+
   --display: 'Big Shoulders', 'Arial Narrow', sans-serif;
   --body: 'Hanken Grotesk', system-ui, sans-serif;
 

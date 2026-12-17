@@ -76,6 +76,50 @@ function play(
 
 const firstAtOrAfter = (pos: Float64Array, sec: number): number => pos.findIndex((p) => p >= sec)
 
+/** Runs `blocks` blocks with the deck standing still at `sec`, each sample `input()`. */
+function hold(
+  b: DeckBuild,
+  sec: number,
+  blocks: number,
+  input: () => number = () => 0
+): { out: Float32Array; dry: Float32Array } {
+  const out = new Float32Array(blocks * N)
+  const dry = new Float32Array(blocks * N)
+  for (let k = 0; k < blocks; k++) {
+    const l = new Float32Array(N).map(() => input())
+    const r = l.slice()
+    dry.set(l, k * N)
+    b.run(l, r, sec, sec)
+    out.set(l, k * N)
+  }
+  return { out, dry }
+}
+
+/** A tone that carries on from one call of `play` to the next, as the deck's sound would. */
+const steadyTone = (): (() => number) => {
+  let i = 0
+  return () => tone(i++)
+}
+
+/** The biggest step from one sample to the next. */
+const jumpiest = (...parts: Float32Array[]): number => {
+  let most = 0
+  let was: number | null = null
+  for (const part of parts) {
+    for (const v of part) {
+      if (was !== null) most = Math.max(most, Math.abs(v - was))
+      was = v
+    }
+  }
+  return most
+}
+
+const most = (out: Float32Array, dry: Float32Array, from = 0, to = out.length): number => {
+  let m = 0
+  for (let i = from; i < to; i++) m = Math.max(m, Math.abs(out[i] - dry[i]))
+  return m
+}
+
 /** Checks the drop cut lands on sample `d`: still sounding just before it, fading for 2.5 ms, then dry exactly. */
 function expectCutAt(p: Played, d: number): void {
   expect(d).toBeGreaterThan(0)
@@ -121,14 +165,106 @@ describe('DeckBuild', () => {
     expect(most).toBeGreaterThan(0.01)
   })
 
-  test('jump past the drop', () => {
+  test('a jump past the drop cuts the build but does not report the drop', () => {
     const b = new DeckBuild(SR)
     b.start(build(pad('build'), 10, 26))
+    const before = play(b, 19, 20)
     const l = new Float32Array(N).map((_, i) => tone(i))
-    expect(b.run(l, l.slice(), 19.9, 20)).toBe(false)
-    expect(b.active).toBe(true)
-    expect(b.run(l, l.slice(), 20, 40)).toBe(true)
+    // Within one block, and between blocks (as a hot cue does).
+    expect(b.run(l, l.slice(), before.endSec, 40)).toBe(false)
     expect(b.active).toBe(false)
+    const again = new DeckBuild(SR)
+    again.start(build(pad('build'), 10, 26))
+    play(again, 19, 20)
+    expect(again.run(l, l.slice(), 40, 40 + N / SR)).toBe(false)
+    expect(again.active).toBe(false)
+  })
+
+  test('a jump past the drop before the build was heard makes no sound', () => {
+    const b = new DeckBuild(SR)
+    b.start(build(pad('build'), 10, 26))
+    play(b, 5, 6)
+    const p = play(b, 40, 41)
+    expect(p.fired).toEqual([])
+    for (let i = 0; i < p.out.length; i++) expect(p.out[i]).toBe(p.dry[i])
+    expect(b.active).toBe(false)
+  })
+
+  test('a paused riser goes quiet, and hisses again when play resumes', () => {
+    const b = new DeckBuild(SR)
+    b.start(build(pad('riser'), 10, 26))
+    play(b, 18, 20)
+    // A still deck gives silence.
+    const still = hold(b, 20, Math.ceil((0.1 * SR) / N))
+    expect(most(still.out, still.dry, 0, N)).toBeGreaterThan(0.01)
+    expect(most(still.out, still.dry, Math.ceil(0.03 * SR))).toBeLessThan(1e-3)
+    const p = play(
+      b,
+      20,
+      20.1,
+      () => 1,
+      () => 0
+    )
+    expect(most(p.out, p.dry, Math.ceil(0.03 * SR))).toBeGreaterThan(0.01)
+  })
+
+  test('a soft off while paused backs away over a beat of real time', () => {
+    const b = new DeckBuild(SR)
+    b.start(build(pad('build', 16), 0, 32))
+    play(b, 8, 10)
+    b.off(true)
+    // At 120 BPM a beat is half a second.
+    const still = hold(b, 10, Math.ceil((0.5 * SR) / N) + 1, () => 0.3)
+    const settled = Math.ceil((0.5 * SR) / N) * N
+    expect(most(still.out, still.dry, 0, N)).toBeGreaterThan(0.01)
+    for (let i = settled; i < still.out.length; i++) expect(still.out[i]).toBe(still.dry[i])
+  })
+
+  test('the echo keeps its time while the deck is paused', () => {
+    const echo: BuildRecipe = {
+      kind: 'build',
+      bars: 8,
+      lanes: { echo: [[0, 1]], echoBeats: [[0, 1]] }
+    }
+    const b = new DeckBuild(SR)
+    b.start(build(echo, 10, 26))
+    let hit = false
+    // One click 0.1 s before the pause, then silence.
+    const click = (sec: number): number => {
+      if (hit || sec < 11.9) return 0
+      hit = true
+      return 1
+    }
+    play(b, 11, 12, () => 1, click)
+    const still = hold(b, 12, Math.ceil((1.2 * SR) / N))
+    // A beat (0.5 s) after the click.
+    const at = Math.round(0.4 * SR)
+    expect(most(still.out, still.dry, at - N, at + N)).toBeGreaterThan(0.5)
+  })
+
+  test('swapping pads while the build sounds fades the old one out', () => {
+    const b = new DeckBuild(SR)
+    const input = steadyTone()
+    b.start(build(pad('build'), 10, 26))
+    const before = play(b, 18, 22, () => 1, input)
+    b.start(build(pad('roll'), 10, 26))
+    const after = play(b, before.endSec, before.endSec + 0.05, () => 1, input)
+    expect(jumpiest(before.out.slice(-N), after.out)).toBeLessThan(0.1)
+    expect(b.active).toBe(true)
+    expect(most(after.out, after.dry)).toBeGreaterThan(0.01)
+  })
+
+  test('a jump back before the start fades out, then waits and rises again', () => {
+    const b = new DeckBuild(SR)
+    const input = steadyTone()
+    b.start(build(pad('build'), 10, 26))
+    const before = play(b, 18, 22, () => 1, input)
+    const back = play(b, 5, 9.9, () => 1, input)
+    expect(jumpiest(before.out.slice(-N), back.out.slice(0, 4 * N))).toBeLessThan(0.1)
+    for (let i = 2 * N; i < back.out.length; i++) expect(back.out[i]).toBe(back.dry[i])
+    expect(b.active).toBe(true)
+    const again = play(b, back.endSec, 14, () => 1, input)
+    expect(most(again.out, again.dry)).toBeGreaterThan(0.01)
   })
 
   test('soft off backs away over a beat', () => {

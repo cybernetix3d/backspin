@@ -172,3 +172,11 @@ describe('effects and Smart buttons', () => {
     expect(mixer.positions.smartFader).toBe(false)
   })
 })
+
+describe('build pads', () => {
+  test('build pads go to the build control', () => {
+    p.builds.setTrack(0, { bpm: 120, firstBeatSec: 0 }, [64], { marks: [], rejected: [] })
+    p.pad(0, 'build', 0, true)
+    expect(last('build', 0)).toMatchObject({ type: 'build', dropSec: 64 })
+  })
+})

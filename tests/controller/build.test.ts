@@ -1,0 +1,138 @@
+import { beforeEach, describe, expect, test } from 'vitest'
+import { BuildControl, type SavedDrops } from '../../src/controller/build'
+import { BUILD_PADS } from '../../src/shared/build'
+import type { DeckState, EngineCommand } from '../../src/shared/types'
+
+const grid = { bpm: 120, firstBeatSec: 0 }
+const none: SavedDrops = { marks: [], rejected: [] }
+const deck = (positionSec: number): DeckState => ({
+  loaded: true, playing: true, positionSec, durationSec: 300, cueSec: 0, rate: 1,
+  scratching: false, looping: false, loopStartSec: 0, loopEndSec: 0, level: 0
+})
+
+let sent: EngineCommand[]
+let saved: SavedDrops[]
+let noDrop: number[]
+let b: BuildControl
+const builds = (): Extract<EngineCommand, { type: 'build' }>[] =>
+  sent.filter((c) => c.type === 'build') as never
+
+beforeEach(() => {
+  sent = []
+  saved = []
+  noDrop = []
+  b = new BuildControl((c) => sent.push(c))
+  b.onSaved = (_d, s) => saved.push(s)
+  b.onNoDrop = (d) => noDrop.push(d)
+  b.setTrack(0, grid, [64, 160], none)
+  b.setTrack(1, grid, [64, 160], none)
+})
+
+describe('arming', () => {
+  test('arms the next drop and sends one build', () => {
+    b.press(0, 0, false, 30)
+    expect(sent).toHaveLength(1)
+    expect(sent[0]).toMatchObject({
+      type: 'build', deck: 0, dropSec: 64, startSec: 48, recipe: BUILD_PADS[0],
+      grid: { firstBeatSec: 0, bpm: 120 }
+    })
+    expect(b.view(0).armed).toEqual({ pad: 0, startSec: 48, dropSec: 64 })
+  })
+
+  test('16-bar pad starts 32 s early', () => {
+    b.press(0, 4, false, 10)
+    expect(builds()[0].startSec).toBe(32)
+  })
+
+  test('joins part-way when late', () => {
+    b.press(0, 4, false, 60)
+    expect(builds()[0]).toMatchObject({ dropSec: 64, startSec: 32 })
+  })
+
+  test('ignores a drop less than half a bar ahead', () => {
+    b.press(0, 0, false, 63.5)
+    expect(builds()[0].dropSec).toBe(160)
+  })
+
+  test('pressing the armed pad cancels softly', () => {
+    b.press(0, 0, false, 30)
+    b.press(0, 0, false, 31)
+    expect(sent.at(-1)).toEqual({ type: 'buildOff', deck: 0, soft: true })
+    expect(b.view(0).armed).toBeNull()
+  })
+
+  test('another pad swaps, same drop', () => {
+    b.press(0, 0, false, 30)
+    b.press(0, 5, false, 31)
+    expect(builds()).toHaveLength(2)
+    expect(builds()[1]).toMatchObject({ dropSec: 64, startSec: 32, recipe: BUILD_PADS[5] })
+    expect(b.view(0).armed?.pad).toBe(5)
+  })
+
+  test('no grid or no drop ahead', () => {
+    b.press(0, 0, false, 170)
+    b.setTrack(1, null, [64], none)
+    b.press(1, 0, false, 30)
+    expect(noDrop).toEqual([0, 1])
+    expect(sent).toEqual([])
+  })
+})
+
+describe('marking', () => {
+  test('shift marks the nearest bar', () => {
+    b.press(0, 0, true, 101.3)
+    expect(b.view(0).drops).toContainEqual({ sec: 102, marked: true })
+    expect(saved.at(-1)).toEqual({ marks: [102], rejected: [] })
+  })
+
+  test('shift on a found drop rejects it, and it stays rejected', () => {
+    b.press(0, 0, true, 64.4)
+    expect(b.view(0).drops.map((f) => f.sec)).toEqual([160])
+    expect(saved.at(-1)).toEqual({ marks: [], rejected: [64] })
+    b.setTrack(0, grid, [64, 160], saved.at(-1)!)
+    expect(b.view(0).drops.map((f) => f.sec)).toEqual([160])
+  })
+
+  test('shift on a mark deletes it', () => {
+    b.press(0, 0, true, 101.3)
+    b.press(0, 0, true, 101.9)
+    expect(b.view(0).drops.map((f) => f.sec)).toEqual([64, 160])
+    expect(saved.at(-1)).toEqual({ marks: [], rejected: [] })
+  })
+
+  test('a mark near a found drop replaces it', () => {
+    b.setTrack(0, grid, [64, 160], { marks: [66], rejected: [] })
+    expect(b.view(0).drops).toEqual([
+      { sec: 66, marked: true },
+      { sec: 160, marked: false }
+    ])
+  })
+
+  test('a grid shift moves marks to the nearest bar and saves them', () => {
+    b.setTrack(0, grid, [], { marks: [102], rejected: [] })
+    b.setFound(0, { bpm: 120, firstBeatSec: 0, firstBarSec: 0.5 }, [])
+    expect(saved.at(-1)).toEqual({ marks: [102.5], rejected: [] })
+  })
+})
+
+describe('after arming', () => {
+  test('disarms when the drop passes, including a jump past it', () => {
+    b.press(0, 0, false, 30)
+    b.onState([deck(50), deck(0)])
+    expect(b.view(0).building).toBe(true)
+    expect(b.view(0).armed).not.toBeNull()
+    b.onState([deck(64.01), deck(0)])
+    expect(b.view(0).armed).toBeNull()
+    expect(b.view(0).building).toBe(false)
+  })
+
+  test('loading a track on an armed deck sends buildOff and leaves the other deck', () => {
+    b.press(0, 0, false, 30)
+    b.press(1, 1, false, 30)
+    sent = []
+    b.setTrack(0, grid, [64], none)
+    expect(sent).toEqual([{ type: 'buildOff', deck: 0, soft: false }])
+    expect(b.view(0).armed).toBeNull()
+    expect(b.view(1).armed).not.toBeNull()
+  })
+})

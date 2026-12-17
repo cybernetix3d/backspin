@@ -9,7 +9,8 @@ export const MODE_VAR: Record<PadMode, string> = {
   hotcue: '--accent',
   padfx: '--fx',
   beatjump: '--jump',
-  beatloop: '--loop'
+  beatloop: '--loop',
+  build: '--fx'
 }
 
 /** A style that sets the colour an element draws with (`--c` in app.css). */

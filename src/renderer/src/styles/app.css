@@ -576,9 +576,6 @@ body {
 .c-fx {
   --c: var(--fx);
 }
-.c-key {
-  --c: var(--keyshift);
-}
 .c-build {
   --c: var(--build);
 }

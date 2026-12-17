@@ -271,3 +271,65 @@ describe('the on-screen SHIFT key', () => {
     expect(p.decks[0].shift).toBe(true)
   })
 })
+
+describe('memory cues', () => {
+  test('MEMORY marks the beat while playing, and saves a playing loop', () => {
+    const saved: number[] = []
+    p.onMemoryCues = (_, cues) => saved.push(cues.length)
+    p.onState(st({ positionSec: 10.1 }))
+    expect(p.addMemoryCue(0)).toBe(0)
+    expect(p.decks[0].memoryCues[0]).toEqual({ sec: 10, endSec: null, name: '' })
+    expect(p.addMemoryCue(0)).toBe(-1) // already there
+    p.onState(st({ looping: true, loopStartSec: 4, loopEndSec: 6 }))
+    expect(p.addMemoryCue(0)).toBe(0) // sorted in before the first
+    expect(p.decks[0].memoryCues[0]).toEqual({ sec: 4, endSec: 6, name: '' })
+    expect(saved).toEqual([1, 2])
+  })
+
+  test('CALL goes to the one before or after; stopped it moves the cue point', () => {
+    p.setMemoryCues(0, [
+      { sec: 30, endSec: null, name: '' },
+      { sec: 8, endSec: null, name: '' }
+    ])
+    p.onState(st({ playing: false, positionSec: 10 }))
+    p.callMemoryCue(0, 1)
+    expect(sent.at(-1)).toEqual({ type: 'setCue', deck: 0, seconds: 30 })
+    p.callMemoryCue(0, -1)
+    expect(sent.at(-1)).toEqual({ type: 'setCue', deck: 0, seconds: 8 })
+  })
+
+  test('playing, it jumps in time; a saved loop loops', () => {
+    p.setMemoryCues(0, [{ sec: 16, endSec: 18, name: 'Break' }])
+    p.goToMemoryCue(0, 0)
+    expect(last('hotCue', 0)).toMatchObject({ seconds: 16, grid: { firstBeatSec: 0, beatSec: 0.5 } })
+    expect(last('loop', 0)).toMatchObject({ startSec: 16, endSec: 18 })
+  })
+
+  test('name and delete', () => {
+    p.setMemoryCues(0, [{ sec: 16, endSec: null, name: '' }])
+    p.renameMemoryCue(0, 0, '  Drop ')
+    expect(p.decks[0].memoryCues[0].name).toBe('Drop')
+    p.removeMemoryCue(0, 0)
+    expect(p.decks[0].memoryCues).toEqual([])
+  })
+})
+
+describe('quantize', () => {
+  test('off, cues and loops happen exactly where pressed, and jumps do not wait for the beat', () => {
+    p.quantize = false
+    p.onState(st({ positionSec: 10.13 }))
+    p.pad(0, 'hotcue', 0, true)
+    expect(p.decks[0].hotCues[0]?.sec).toBe(10.13)
+    p.pad(0, 'hotcue', 0, false)
+    p.pad(0, 'hotcue', 0, true)
+    expect(last('hotCue', 0).grid).toBeUndefined()
+    p.pad(0, 'sampler', 0, true)
+    expect(sent.at(-1)).toEqual({ type: 'samplePlay', slot: 0 })
+  })
+
+  test('on, the same press lands on the beat', () => {
+    p.onState(st({ positionSec: 10.13 }))
+    p.pad(0, 'hotcue', 0, true)
+    expect(p.decks[0].hotCues[0]?.sec).toBe(10)
+  })
+})

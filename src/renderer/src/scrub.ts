@@ -19,15 +19,48 @@ export const SCRUB_START_PX = 3
  * Seconds across the waveform's width. It always shows the same playing time, so a
  * faster track is squeezed and a slower one stretched.
  */
-export const zoomSpan = (rate: number): number => ZOOM_SECONDS * Math.min(4, Math.max(0.25, rate))
+export const zoomSpan = (rate: number, seconds = ZOOM_SECONDS): number =>
+  seconds * Math.min(4, Math.max(0.25, rate))
+
+/** The zooms the waveforms step through, as seconds shown at normal speed. */
+export const ZOOM_STEPS: readonly number[] = [2, 4, 8, 16, 32]
+const ZOOM_KEY = 'wave-zoom'
+
+/** One step in or out from `seconds`, staying within ZOOM_STEPS. */
+export function zoomStep(seconds: number, direction: -1 | 1): number {
+  const at = ZOOM_STEPS.indexOf(seconds)
+  const from = at < 0 ? ZOOM_STEPS.indexOf(ZOOM_SECONDS) : at
+  return ZOOM_STEPS[Math.min(ZOOM_STEPS.length - 1, Math.max(0, from + direction))]
+}
+
+/**
+ * How far the big waveforms are zoomed. Both decks share it, so their beats can be
+ * lined up by eye at any zoom. Remembered between sessions.
+ */
+export const waveZoom = {
+  seconds: ((): number => {
+    const saved = Number(globalThis.localStorage?.getItem(ZOOM_KEY))
+    return ZOOM_STEPS.includes(saved) ? saved : ZOOM_SECONDS
+  })(),
+  /** -1 zooms in (less time shown), 1 out. */
+  step(direction: -1 | 1): void {
+    this.seconds = zoomStep(this.seconds, direction)
+    globalThis.localStorage?.setItem(ZOOM_KEY, String(this.seconds))
+  }
+}
 
 /**
  * Seconds of audio for a pointer move of `pixels` across a waveform `width` pixels wide.
  * Dragging right pulls the track back, as if grabbing the record.
  */
-export function scrubSeconds(pixels: number, width: number, rate: number): number {
+export function scrubSeconds(
+  pixels: number,
+  width: number,
+  rate: number,
+  seconds = ZOOM_SECONDS
+): number {
   if (width <= 0 || pixels === 0) return 0
-  return (-pixels / width) * zoomSpan(rate)
+  return (-pixels / width) * zoomSpan(rate, seconds)
 }
 
 /** One deck's mouse scratch: press, drag, let go. */
@@ -54,7 +87,7 @@ export class Scrub {
       this.scratching = true
       this.send({ type: 'scratchStart', deck: this.deck })
     }
-    const seconds = scrubSeconds(x - this.last, width, rate)
+    const seconds = scrubSeconds(x - this.last, width, rate, waveZoom.seconds)
     this.last = x
     if (seconds !== 0) this.send({ type: 'scratchMove', deck: this.deck, seconds })
   }

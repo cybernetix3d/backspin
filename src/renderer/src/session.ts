@@ -14,11 +14,12 @@ import { Flx4Decoder } from '../../controller/flx4'
 import { MidiLink } from '../../controller/midi'
 import { MixerState } from '../../controller/mixer'
 import { PADS, Performance, type HotCues } from '../../controller/performance'
-import type { DeckId, HotCue, OutputInfo } from '../../shared/types'
+import type { DeckId, HotCue, MemoryCue, OutputInfo } from '../../shared/types'
 import { Recorder } from './recorder'
 import { Browse } from './browse'
 import { Layout } from './layout'
 import { savedDrops, saveDrops } from './dropStore'
+import { memoryFromRekordbox, savedMemoryCues, saveMemoryCues } from './memoryStore'
 import { LibraryStore } from './library'
 
 const CONTROLLER_NAME = 'FLX4'
@@ -187,6 +188,7 @@ export class Session {
   private readonly previous: (DeckTrack | null)[] = [null, null]
   /** The hot cues that went with `previous`, to put back if the load is refused. */
   private readonly previousCues: HotCues[] = [NO_HOT_CUES, NO_HOT_CUES]
+  private readonly previousMemory: (readonly MemoryCue[])[] = [[], []]
   private readonly noticeTimer: (ReturnType<typeof setTimeout> | null)[] = [null, null]
   private readonly peaksWorker = new PeaksWorker()
   private readonly peaksWaiting = new Map<
@@ -199,9 +201,15 @@ export class Session {
     this.recorder = new Recorder(engine)
     this.sampler = new SamplerSlots(engine)
     this.perf = new Performance((cmd) => engine.send(cmd), this.mixer)
+    // Quantize as it was left (QuantizeButton saves it).
+    this.perf.quantize = localStorage.getItem('quantize') !== 'off'
     this.perf.onHotCues = (deck, cues): void => {
       const path = this.view.decks[deck].track?.path
       if (path !== undefined) localStorage.setItem(HOT_CUES_KEY + path, JSON.stringify(cues))
+    }
+    this.perf.onMemoryCues = (deck, cues): void => {
+      const path = this.view.decks[deck].track?.path
+      if (path !== undefined) saveMemoryCues(localStorage, path, cues)
     }
     this.perf.onGridShifted = (deck, grid, beats): void => {
       const track = this.view.decks[deck].track
@@ -261,6 +269,7 @@ export class Session {
       const track = session.previous[deck]
       session.patchDeck(deck, { track })
       session.perf.trackLoaded(deck, track?.grid ?? null, session.previousCues[deck])
+      session.perf.setMemoryCues(deck, session.previousMemory[deck])
       // The build pads go back to that track's drops and marks too.
       session.perf.builds.setTrack(
         deck,
@@ -397,6 +406,7 @@ export class Session {
     }
     this.previous[deck] = this.view.decks[deck].track
     this.previousCues[deck] = this.perf.decks[deck].hotCues.slice()
+    this.previousMemory[deck] = this.perf.decks[deck].memoryCues
     this.engine.send({
       type: 'load',
       deck,
@@ -418,9 +428,11 @@ export class Session {
       dropsIn(peaks.zoom, decoded.sampleRate, decoded.durationSec, grid),
       savedDrops(localStorage, path)
     )
+    const memory = savedMemoryCues(localStorage, path) ?? memoryFromRekordbox(rb?.memoryCues)
+    this.perf.setMemoryCues(deck, memory)
     // Like a CDJ with Auto Cue: start at the first memory cue.
-    const memory = rb?.memoryCues[0]
-    if (memory !== undefined) this.engine.send({ type: 'setCue', deck, seconds: memory })
+    const first = this.perf.decks[deck].memoryCues[0]
+    if (first !== undefined) this.engine.send({ type: 'setCue', deck, seconds: first.sec })
     this.patchDeck(deck, {
       loading: false,
       track: {

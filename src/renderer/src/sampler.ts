@@ -24,11 +24,7 @@ export class SamplerSlots {
   private readonly token = Array<number>(SLOTS).fill(0)
 
   constructor(private readonly engine: Engine) {
-    // An engine without a sampler (an older build) simply never reports one playing.
-    const reports = engine as Engine & {
-      onSampler?: (cb: (s: { playing: boolean[] }) => void) => () => void
-    }
-    reports.onSampler?.((s) => {
+    engine.onSampler((s) => {
       this.playing = s.playing.slice()
       this.version++
     })

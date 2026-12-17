@@ -2,6 +2,7 @@ import { useEffect, useState, useSyncExternalStore } from 'react'
 import { BrowseBox } from './BrowseBox'
 import { OutputMenu } from './OutputMenu'
 import { PanelMenu } from './PanelMenu'
+import { QuantizeButton } from './QuantizeButton'
 import { TABS } from './layout'
 import { Panels } from './Panels'
 import { RecordButton } from './RecordButton'
@@ -90,6 +91,7 @@ function Screen({ session }: { session: Session }): React.JSX.Element {
             {view.dropouts === 1 ? '1 sound dropout' : `${view.dropouts} sound dropouts`}
           </span>
         ) : null}
+        <QuantizeButton session={session} />
         <PanelMenu session={session} />
         <RecordButton session={session} />
       </header>

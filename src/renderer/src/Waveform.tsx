@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { DeckId } from '../../shared/types'
 import { drawBands } from './bandsDraw'
 import { useDeckDrop } from './drop'
@@ -6,7 +6,7 @@ import type { DeckTrack, Session } from './session'
 import { cssVar, fitCanvas, livePosition, useFrame } from './useFrame'
 import { barStart, BEATS_PER_BAR, BEATS_PER_PHRASE } from '../../audio/beatgrid'
 import { hotCueVar } from './palette'
-import { useScrub, zoomSpan } from './scrub'
+import { useScrub, waveZoom, zoomSpan } from './scrub'
 import { drawDropFlags, dropsKey, shadeBuild } from './dropsDraw'
 import { OverviewDrops } from './OverviewDrops'
 
@@ -36,7 +36,16 @@ export function ZoomWave({ session, deck, track }: Props): React.JSX.Element {
     }
   }, [])
 
-  const last = useRef({ pos: -1, track: null as DeckTrack | null, cue: -1, rate: 1, marks: '' })
+  const last = useRef({
+    pos: -1,
+    track: null as DeckTrack | null,
+    cue: -1,
+    rate: 1,
+    marks: '',
+    zoom: 0,
+    bar: ''
+  })
+  const barRef = useRef<HTMLSpanElement>(null)
 
   useFrame((now) => {
     const canvas = canvasRef.current
@@ -46,10 +55,20 @@ export function ZoomWave({ session, deck, track }: Props): React.JSX.Element {
     const pos = track === null ? 0 : livePosition(s, session.engine.stateAt, now)
     const was = last.current
     const cues = session.perf.decks[deck].hotCues
+    const memory = session.perf.decks[deck].memoryCues
     const drops = session.perf.builds.view(deck)
-    const marks = `${JSON.stringify(cues)} ${s.looping} ${s.loopStartSec} ${s.loopEndSec} ${dropsKey(drops, now)}`
+    const marks = `${JSON.stringify(cues)} ${JSON.stringify(memory)} ${s.looping} ${s.loopStartSec} ${s.loopEndSec} ${dropsKey(drops, now)}`
+    // Where the playhead is in the bars, as bar.beat: 17.3 is the third beat of bar 17.
+    const grid = track?.grid ?? null
+    let bar = ''
+    if (grid !== null) {
+      const n = Math.floor((pos - barStart(grid)) / (60 / grid.bpm) + 1e-6)
+      if (n >= 0) bar = `${Math.floor(n / BEATS_PER_BAR) + 1}.${(n % BEATS_PER_BAR) + 1}`
+    }
+    if (bar !== was.bar && barRef.current !== null) barRef.current.textContent = was.bar = bar
     if (
       !resized &&
+      was.zoom === waveZoom.seconds &&
       was.marks === marks &&
       was.pos === pos &&
       was.track === track &&
@@ -58,6 +77,7 @@ export function ZoomWave({ session, deck, track }: Props): React.JSX.Element {
     )
       return
     was.rate = s.rate
+    was.zoom = waveZoom.seconds
     was.marks = marks
     was.pos = pos
     was.track = track
@@ -75,7 +95,7 @@ export function ZoomWave({ session, deck, track }: Props): React.JSX.Element {
     const bucketsPerSec = track.sampleRate / zoom.samplesPerBucket
     // The width always shows the same playing time, so a faster track is squeezed
     // and a slower one stretched: beats on the two decks line up when tempos match.
-    const span = zoomSpan(s.rate)
+    const span = zoomSpan(s.rate, waveZoom.seconds)
     const pxPerSec = w / span
     const t0 = pos - span / 2
     const first = Math.max(0, Math.floor(t0 * bucketsPerSec))
@@ -95,6 +115,8 @@ export function ZoomWave({ session, deck, track }: Props): React.JSX.Element {
       if (x > -width && x < w) g.fillRect(x, 0, width * dpr, h)
       return x
     }
+    g.font = `700 ${10 * dpr}px ${cueFont}`
+    g.textBaseline = 'middle'
     // Beats, so the two decks can be lined up by eye: a faint line with a clear tick at each end.
     // Bars start on a red one, as in rekordbox, and every 16 beats a stronger red one.
     if (track.grid !== null) {
@@ -118,6 +140,15 @@ export function ZoomWave({ session, deck, track }: Props): React.JSX.Element {
         g.globalAlpha = 0.95
         g.fillRect(x, 0, wide, tick)
         g.fillRect(x, h - tick, wide, tick)
+        // Bar numbers, at every bar when there is room and every phrase when zoomed out.
+        const room = (BEATS_PER_BAR * beat * pxPerSec) / dpr
+        if (n >= 0 && inBar === 0 && (room >= 34 || phrase)) {
+          g.fillStyle = colors.current.text
+          g.globalAlpha = phrase ? 0.9 : 0.55
+          g.textAlign = 'left'
+          g.fillText(String(n / BEATS_PER_BAR + 1), x + 4 * dpr, tick + 7 * dpr)
+          g.textAlign = 'center'
+        }
       }
       g.globalAlpha = 1
     }
@@ -141,6 +172,30 @@ export function ZoomWave({ session, deck, track }: Props): React.JSX.Element {
         g.textAlign = 'center'
       }
     })
+
+    // Memory cues: red markers along the bottom, as in rekordbox; a saved loop is a bar.
+    for (const m of memory) {
+      const x = (m.sec - t0) * pxPerSec
+      if (m.endSec !== null) {
+        g.fillStyle = colors.current.loop
+        g.globalAlpha = 0.85
+        g.fillRect(x, h - 4 * dpr, (m.endSec - m.sec) * pxPerSec, 4 * dpr)
+        g.globalAlpha = 1
+      }
+      if (x < -10 * dpr || x > w + 10 * dpr) continue
+      g.fillStyle = m.endSec === null ? colors.current.bar : colors.current.loop
+      g.beginPath()
+      g.moveTo(x - 6 * dpr, h)
+      g.lineTo(x + 6 * dpr, h)
+      g.lineTo(x, h - 9 * dpr)
+      g.fill()
+      if (m.name !== '') {
+        g.textAlign = 'left'
+        g.fillStyle = colors.current.text
+        g.fillText(m.name, x + 9 * dpr, h - 7 * dpr)
+        g.textAlign = 'center'
+      }
+    }
 
     drawDropFlags(g, drops, (sec) => (sec - t0) * pxPerSec, w, h, true, now)
 
@@ -167,16 +222,65 @@ export function ZoomWave({ session, deck, track }: Props): React.JSX.Element {
       }
       {...dropProps}
       {...scrubProps}
+      onWheel={(ev) => {
+        if (track === null || ev.deltaY === 0) return
+        waveZoom.step(ev.deltaY < 0 ? -1 : 1)
+      }}
     >
       <canvas ref={canvasRef} aria-hidden="true" />
       {track === null ? <p className="wave-empty">Deck {letter.toUpperCase()} is empty</p> : null}
       {track !== null ? <div className="playhead" /> : null}
       <div className="wave-tag">{letter.toUpperCase()}</div>
+      {track !== null ? (
+        <>
+          <span className="wave-bar" ref={barRef} title="Bar and beat at the playhead" />
+          <span
+            className="wave-zoom"
+            onPointerDown={(ev) => ev.stopPropagation()}
+            title="Zoom both waveforms. The mouse wheel over a waveform zooms too"
+          >
+            <button type="button" aria-label="Zoom out" onClick={() => waveZoom.step(1)}>
+              −
+            </button>
+            <button type="button" aria-label="Zoom in" onClick={() => waveZoom.step(-1)}>
+              +
+            </button>
+          </span>
+        </>
+      ) : null}
     </div>
   )
 }
 
 /** The whole track at a glance. Click to jump while the deck is paused. */
+/** Memory cues and saved loops on the whole-track overview, as small red marks. */
+function OverviewMemory({ session, deck }: { session: Session; deck: DeckId }): React.JSX.Element {
+  const [memory, setMemory] = useState(session.perf.decks[deck].memoryCues)
+  const [length, setLength] = useState(0)
+  useFrame(() => {
+    const now = session.perf.decks[deck].memoryCues
+    if (now !== memory) setMemory(now)
+    const d = session.engine.state[deck].durationSec
+    if (d !== length) setLength(d)
+  })
+  if (length <= 0) return <></>
+  const at = (sec: number): string => `${((sec / length) * 100).toFixed(3)}%`
+  return (
+    <>
+      {memory.map((m) => (
+        <span
+          key={`${m.sec}-${m.endSec}`}
+          className={`strip-memory${m.endSec === null ? '' : ' loop'}`}
+          style={{
+            left: at(m.sec),
+            ...(m.endSec === null ? {} : { width: at(m.endSec - m.sec) })
+          }}
+        />
+      ))}
+    </>
+  )
+}
+
 export function Overview({ session, deck, track }: Props): React.JSX.Element {
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const headRef = useRef<HTMLDivElement>(null)
@@ -238,6 +342,7 @@ export function Overview({ session, deck, track }: Props): React.JSX.Element {
     >
       <canvas ref={canvasRef} aria-hidden="true" />
       <OverviewDrops session={session} deck={deck} track={track} />
+      {track !== null ? <OverviewMemory session={session} deck={deck} /> : null}
       {track !== null ? (
         <>
           <div className="strip-played" ref={playedRef} />

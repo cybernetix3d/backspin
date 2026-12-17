@@ -76,3 +76,19 @@ describe('Scrub', () => {
     expect(sent.map((c) => c.type)).toEqual(['scratchStart', 'scratchMove', 'scratchEnd'])
   })
 })
+
+describe('waveform zoom', () => {
+  it('steps in and out through the zooms and stops at the ends', async () => {
+    const { zoomStep } = await import('../../src/renderer/src/scrub')
+    expect(zoomStep(8, -1)).toBe(4)
+    expect(zoomStep(8, 1)).toBe(16)
+    expect(zoomStep(2, -1)).toBe(2)
+    expect(zoomStep(32, 1)).toBe(32)
+    expect(zoomStep(7, 1)).toBe(16) // an odd value starts from the usual zoom
+  })
+
+  it('zooming in makes the same drag move less of the track', () => {
+    expect(scrubSeconds(-100, 1000, 1, 4)).toBeCloseTo(0.4)
+    expect(scrubSeconds(-100, 1000, 1, 16)).toBeCloseTo(1.6)
+  })
+})

@@ -7,6 +7,7 @@ import { Notice } from './Notice'
 import { keyAtRate, keyName, wheelHour, wheelName } from '../../shared/key'
 import { keyHue } from './palette'
 import { Cover } from './Cover'
+import { CueList } from './CueList'
 import type { DeckView, Session } from './session'
 import { formatTime, livePosition, useFrame } from './useFrame'
 import { Overview } from './Waveform'
@@ -270,6 +271,7 @@ export function DeckStrip({ session, deck, view, children }: Props): React.JSX.E
             ))}
           </span>
         </span>
+        <CueList session={session} deck={deck} loaded={track !== null} />
         <button
           type="button"
           className="hw"

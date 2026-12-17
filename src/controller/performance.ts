@@ -151,6 +151,15 @@ export class Performance {
   readonly fx = { kind: 0, beats: 2, on: false, decks: [true, true] as [boolean, boolean] }
   smartFader = false
   smartCfx = false
+  /**
+   * Quantize, as in rekordbox: on, hot cues, memory cues, loops and samples land on the
+   * beat; off, they happen exactly where and when they are pressed.
+   */
+  quantize = true
+
+  setQuantize(on: boolean): void {
+    this.quantize = on
+  }
 
   private readonly own: [DeckInternal, DeckInternal] = [newDeck(), newDeck()]
   private lead: DeckId | null = null
@@ -493,7 +502,7 @@ export class Performance {
     const s = this.state?.[deck]
     if (s === undefined) return 0
     const { grid } = this.own[deck]
-    if (grid === null || !s.playing) return s.positionSec
+    if (grid === null || !s.playing || !this.quantize) return s.positionSec
     const beat = 60 / grid.bpm
     const at = grid.firstBeatSec + Math.round((s.positionSec - grid.firstBeatSec) / beat) * beat
     return at < 0 ? at + beat : at
@@ -552,16 +561,7 @@ export class Performance {
       // Stopped, play only while the pad is held and go back to the cue on release.
       const gate = this.state?.[deck].playing !== true
       if (gate) d.gatePad = index
-      const { grid } = d
-      this.send({
-        type: 'hotCue',
-        deck,
-        seconds: at.sec,
-        gate,
-        ...(grid === null
-          ? {}
-          : { grid: { firstBeatSec: grid.firstBeatSec, beatSec: 60 / grid.bpm } })
-      })
+      this.send({ type: 'hotCue', deck, seconds: at.sec, gate, ...this.jumpGrid(deck) })
     }
   }
 
@@ -570,7 +570,7 @@ export class Performance {
     grid?: { deck: DeckId; firstBeatSec: number; beatSec: number }
   } {
     const { grid } = this.own[deck]
-    if (grid === null || this.state?.[deck].playing !== true) return {}
+    if (grid === null || !this.quantize || this.state?.[deck].playing !== true) return {}
     return { grid: { deck, firstBeatSec: grid.firstBeatSec, beatSec: this.beatSec(deck) } }
   }
 
@@ -654,9 +654,8 @@ export class Performance {
   /** Lets a jump keep the deck's place in the beat, when it has a grid. */
   private jumpGrid(deck: DeckId): { grid?: { firstBeatSec: number; beatSec: number } } {
     const { grid } = this.own[deck]
-    return grid === null
-      ? {}
-      : { grid: { firstBeatSec: grid.firstBeatSec, beatSec: 60 / grid.bpm } }
+    if (grid === null || !this.quantize) return {}
+    return { grid: { firstBeatSec: grid.firstBeatSec, beatSec: 60 / grid.bpm } }
   }
 
   clearHotCue(deck: DeckId, index: number): void {

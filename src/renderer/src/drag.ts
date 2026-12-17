@@ -1,5 +1,6 @@
 // Mouse dragging for the drawn knobs and faders, a backup for when the controller is not to hand.
 // A drag moves the control from where it is, so a click never makes it jump.
+import type { PointerEvent, SVGProps } from 'react'
 
 /** Which way the pointer moves to turn the value up. */
 export type Direction = 'up' | 'down' | 'right'
@@ -23,7 +24,7 @@ interface Held {
 
 const held = new WeakMap<Element, Held>()
 
-const along = (ev: React.PointerEvent, direction: Direction): number =>
+const along = (ev: PointerEvent, direction: Direction): number =>
   direction === 'right' ? ev.clientX : ev.clientY
 
 /** The value after the pointer has moved `pixels` along its axis since the drag began. */
@@ -44,7 +45,7 @@ export const dragClass = (direction: Direction): string =>
   direction === 'right' ? 'drag sideways' : 'drag upright'
 
 /** Pointer handlers to spread on a drawn control. */
-export function dragProps(d: Drag): React.SVGProps<SVGGElement> {
+export function dragProps(d: Drag): SVGProps<SVGGElement> {
   return {
     onPointerDown(ev) {
       if (ev.button !== 0) return

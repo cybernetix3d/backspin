@@ -3,6 +3,7 @@ import { useRef, useState } from 'react'
 import { JUMP_BEATS, LOOP_BEATS, PAD_FX, type PadMode } from '../../controller/performance'
 import { beatsText, FX_NAMES } from '../../shared/fx'
 import type { DeckId } from '../../shared/types'
+import { dragClass, dragProps } from './drag'
 import { hotCueVar, MODE_VAR, tint } from './palette'
 import { Press } from './Press'
 import type { Session } from './session'
@@ -298,7 +299,24 @@ export function DeckSurface({
         )
       })}
 
-      <g className={`slider tempo${d.fader01 === null ? ' unsure' : ''}`}>
+      <g
+        className={`slider tempo ${dragClass('down')}${d.fader01 === null ? ' unsure' : ''}`}
+        {...dragProps({
+          value: () => perf.decks[deck].fader01 ?? 0.5,
+          change: (value) => perf.tempo(deck, value),
+          direction: 'down',
+          span: TEMPO_BOTTOM - TEMPO_TOP,
+          reset: 0.5
+        })}
+      >
+        <title>Tempo: drag up or down, double-click for 0%</title>
+        <rect
+          className="hit"
+          x={372}
+          y={TEMPO_TOP - 12}
+          width={36}
+          height={TEMPO_BOTTOM - TEMPO_TOP + 24}
+        />
         {Array.from({ length: 11 }, (_, i) => {
           const y = TEMPO_TOP + ((TEMPO_BOTTOM - TEMPO_TOP) * i) / 10
           return <line className="tick" key={i} x1={376} x2={404} y1={y} y2={y} />

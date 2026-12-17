@@ -1116,3 +1116,17 @@ body {
 .library .empty button:hover {
   background: var(--line);
 }
+
+/* ---------- mouse dragging, the backup for the hardware's knobs and faders ---------- */
+.drag {
+  touch-action: none;
+}
+.drag.upright {
+  cursor: ns-resize;
+}
+.drag.sideways {
+  cursor: ew-resize;
+}
+.drag .hit {
+  fill: transparent;
+}

@@ -1,6 +1,6 @@
 // The FLX4's mixer section, drawn with its controls where they are on the
-// hardware. The
-// knobs and faders show what the hardware is doing; the buttons can be clicked.
+// hardware. The knobs and faders show what the hardware is doing, and can also be
+// dragged with the mouse as a backup; the buttons can be clicked.
 import { useRef } from 'react'
 import { fromCentre } from '../../audio/core/curves'
 import type { MixerEvent } from '../../controller/mixer'
@@ -8,6 +8,7 @@ import { meterStep } from '../../shared/meter'
 import type { ChannelKnob, SharedKnob } from '../../shared/mixer'
 import { beatsText, FX_BEATS, FX_KINDS, FX_NAMES } from '../../shared/fx'
 import type { DeckId } from '../../shared/types'
+import { dragClass, dragProps, type Drag } from './drag'
 import * as text from './mixerValues'
 import { Press } from './Press'
 import type { Session } from './session'
@@ -24,6 +25,8 @@ interface Pot {
   /** Where the value goes: under the pot, or this far to its side. */
   aside?: number
   value: (pos: number) => string
+  /** Left out for the level knobs, which act inside the FLX4 where the app cannot reach. */
+  drag?: Drag
 }
 
 const DECKS: DeckId[] = [0, 1]
@@ -82,10 +85,22 @@ const CROSS_RIGHT = 272
 const LIGHTS = 5
 /** 300 degrees, from 7 o'clock round to 5 o'clock. */
 const ARC = 'M -8.5 14.72 A 17 17 0 1 1 8.5 14.72'
+/** Drawing units of mouse travel for a full turn of a knob. */
+const POT_SPAN = 140
+/** These act inside the FLX4, out of the app's reach, so the mouse cannot turn them. */
+const HARDWARE_ONLY: SharedKnob[] = ['masterLevel', 'headphoneLevel', 'micLevel']
 
-function PotView({ name, label, x, y, size = 1.18, aside }: Pot): React.JSX.Element {
+function PotView({ name, label, x, y, size = 1.18, aside, drag }: Pot): React.JSX.Element {
   return (
-    <g className="pot" data-part={name} transform={`translate(${x} ${y})`}>
+    <g
+      className={`pot${drag === undefined ? '' : ' ' + dragClass(drag.direction)}`}
+      data-part={name}
+      transform={`translate(${x} ${y})`}
+      {...(drag === undefined ? {} : dragProps(drag))}
+    >
+      {drag === undefined ? null : (
+        <title>{`${label}: drag up or down, double-click to reset`}</title>
+      )}
       <text className="label" y={-25}>
         {label}
       </text>
@@ -125,6 +140,26 @@ function CueButton({
 export function Mixer({ session }: { session: Session }): React.JSX.Element {
   const { perf } = session
   const press = (ev: MixerEvent): void => session.mixer.press(ev)
+  // A drag counts as the hardware moving: the controller's next move takes over again.
+  const channelDrag = (deck: DeckId, knob: ChannelKnob, span: number, reset?: number): Drag => ({
+    value: () => session.mixer.positions.channels[deck][knob],
+    change: (value) => session.mixer.handle({ type: 'knob', deck, knob, value }),
+    direction: 'up',
+    span,
+    reset
+  })
+  const sharedDrag = (
+    knob: SharedKnob,
+    span: number,
+    direction: Drag['direction'],
+    reset?: number
+  ): Drag => ({
+    value: () => session.mixer.positions[knob],
+    change: (value) => session.mixer.handle({ type: 'sharedKnob', knob, value }),
+    direction,
+    span,
+    reset
+  })
   const root = useRef<SVGSVGElement>(null)
   const meter = useRef([0, 0])
   const last = useRef({ at: 0, shown: new Map<string, string>() })
@@ -212,7 +247,16 @@ export function Mixer({ session }: { session: Session }): React.JSX.Element {
         <line className="divider" x1={338} x2={338} y1={12} y2={404} />
 
         {SHARED_POTS.map((p) => (
-          <PotView key={p.knob} {...p} name={p.knob} />
+          <PotView
+            key={p.knob}
+            {...p}
+            name={p.knob}
+            drag={
+              HARDWARE_ONLY.includes(p.knob)
+                ? undefined
+                : sharedDrag(p.knob, POT_SPAN, 'up', p.from === 'centre' ? 0.5 : undefined)
+            }
+          />
         ))}
         <CueButton
           name="cueMaster"
@@ -315,7 +359,14 @@ export function Mixer({ session }: { session: Session }): React.JSX.Element {
           return (
             <g className={deck === 0 ? 'a' : 'b'} key={deck}>
               {CHANNEL_POTS.map((p) => (
-                <PotView key={p.knob} {...p} name={p.knob + deck} x={x} aside={-inward * 44} />
+                <PotView
+                  key={p.knob}
+                  {...p}
+                  name={p.knob + deck}
+                  x={x}
+                  aside={-inward * 44}
+                  drag={channelDrag(deck, p.knob, POT_SPAN, 0.5)}
+                />
               ))}
               {Array.from({ length: LIGHTS }, (_, i) => (
                 <rect
@@ -339,7 +390,19 @@ export function Mixer({ session }: { session: Session }): React.JSX.Element {
               <text className="deck-letter" x={x - inward * 35} y={309}>
                 {deck === 0 ? 'A' : 'B'}
               </text>
-              <g className="slider" data-part={`fader${deck}`}>
+              <g
+                className={`slider ${dragClass('up')}`}
+                data-part={`fader${deck}`}
+                {...dragProps(channelDrag(deck, 'fader', FADER_BOTTOM - FADER_TOP))}
+              >
+                <title>{`Deck ${deck === 0 ? 'A' : 'B'} channel fader: drag up or down`}</title>
+                <rect
+                  className="hit"
+                  x={x - 20}
+                  y={FADER_TOP - 10}
+                  width={40}
+                  height={FADER_BOTTOM - FADER_TOP + 20}
+                />
                 {Array.from({ length: 9 }, (_, i) => {
                   const y = FADER_TOP + ((FADER_BOTTOM - FADER_TOP) * i) / 8
                   return <line className="tick" key={i} x1={x - 20} x2={x + 20} y1={y} y2={y} />
@@ -362,7 +425,19 @@ export function Mixer({ session }: { session: Session }): React.JSX.Element {
           )
         })}
 
-        <g className="slider" data-part="crossfader">
+        <g
+          className={`slider ${dragClass('right')}`}
+          data-part="crossfader"
+          {...dragProps(sharedDrag('crossfader', CROSS_RIGHT - CROSS_LEFT, 'right', 0.5))}
+        >
+          <title>Crossfader: drag left or right, double-click to centre</title>
+          <rect
+            className="hit"
+            x={CROSS_LEFT - 12}
+            y={410}
+            width={CROSS_RIGHT - CROSS_LEFT + 24}
+            height={34}
+          />
           <line className="tick" x1={CROSS_LEFT} x2={CROSS_LEFT} y1={414} y2={440} />
           <line className="tick" x1={210} x2={210} y1={414} y2={440} />
           <line className="tick" x1={CROSS_RIGHT} x2={CROSS_RIGHT} y1={414} y2={440} />

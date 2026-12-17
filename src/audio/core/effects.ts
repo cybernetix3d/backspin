@@ -3,12 +3,14 @@ import type { FxKind, FxSetting } from '../../shared/fx'
 const MAX_DELAY_SEC = 4
 const ECHO_FEEDBACK = 0.6
 const FADE_SEC = 0.02
+/** How long clearing a tail takes: short enough to sound like a cut, long enough not to click. */
+export const CUT_SEC = 0.0025
 /** Quieter than this, a tail has finished and the effect can rest. */
 const SILENT = 1e-5
 const DEFAULT_BPM = 120
 
 /** Repeats the sound every so many beats, fading each time. */
-class Echo {
+export class Echo {
   private l = new Float32Array(1)
   private r = new Float32Array(1)
   private at = 0
@@ -17,6 +19,8 @@ class Echo {
   private fade = 1
   private send = 0
   private quiet = Infinity
+  /** Samples into clearing the repeats, or -1 when not clearing. */
+  private clearing = -1
 
   constructor(private rate: number) {
     this.setRate(rate)
@@ -28,6 +32,23 @@ class Echo {
     this.at = 0
     this.delay = 0
     this.quiet = Infinity
+    this.clearing = -1
+  }
+
+  /** Fades the repeats out over 2.5 ms, then forgets them. Settings stay as they are. */
+  clear(): void {
+    if (this.quiet <= this.l.length) this.clearing = 0
+  }
+
+  /** Forgets the repeats at once. */
+  forget(): void {
+    this.l.fill(0)
+    this.r.fill(0)
+    this.delay = 0
+    this.fade = 1
+    this.send = 0
+    this.quiet = Infinity
+    this.clearing = -1
   }
 
   run(l: Float32Array, r: Float32Array, on: boolean, delaySec: number, depth: number): void {
@@ -44,9 +65,11 @@ class Echo {
       }
     }
     const step = 1 / (this.rate * FADE_SEC)
+    const cut = Math.ceil(this.rate * CUT_SEC)
     const target = on ? 1 : 0
     let peak = 0
     for (let i = 0; i < l.length; i++) {
+      const hush = this.clearing < 0 ? 1 : Math.max(0, 1 - (this.clearing + i) / cut)
       this.send += Math.max(-step, Math.min(step, target - this.send))
       if (this.fade < 1) this.fade = Math.min(1, this.fade + step)
       const a = (this.at - this.delay + size) % size
@@ -56,9 +79,16 @@ class Echo {
       this.l[this.at] = l[i] * this.send + wl * ECHO_FEEDBACK
       this.r[this.at] = r[i] * this.send + wr * ECHO_FEEDBACK
       peak = Math.max(peak, Math.abs(this.l[this.at]), Math.abs(this.r[this.at]))
-      l[i] += wl * depth
-      r[i] += wr * depth
+      l[i] += wl * depth * hush
+      r[i] += wr * depth * hush
       this.at = (this.at + 1) % size
+    }
+    if (this.clearing >= 0) {
+      this.clearing += l.length
+      if (this.clearing >= cut) {
+        this.forget()
+        return
+      }
     }
     this.quiet = peak < SILENT ? this.quiet + l.length : 0
     if (this.quiet > size) {
@@ -83,12 +113,14 @@ class Line {
 }
 
 /** A room: many short echoes blurred together. */
-class Reverb {
+export class Reverb {
   private combs: Line[][] = []
   private passes: Line[][] = []
   private send = 0
   private quiet = Infinity
   private rate = 1
+  /** Samples into clearing the room, or -1 when not clearing. */
+  private clearing = -1
 
   constructor(rate: number) {
     this.setRate(rate)
@@ -98,11 +130,31 @@ class Reverb {
     this.combs = [0, 1].map((c) => COMBS.map((s) => new Line(s + c * SPREAD_SEC, rate)))
     this.passes = [0, 1].map((c) => PASSES.map((s) => new Line(s + c * SPREAD_SEC, rate)))
     this.quiet = Infinity
+    this.clearing = -1
+  }
+
+  /** Fades the room out over 2.5 ms, then forgets it. Settings stay as they are. */
+  clear(): void {
+    if (this.quiet <= this.rate) this.clearing = 0
+  }
+
+  /** Forgets the room at once. */
+  forget(): void {
+    for (const side of [...this.combs, ...this.passes]) {
+      for (const line of side) {
+        line.buf.fill(0)
+        line.damp = 0
+      }
+    }
+    this.send = 0
+    this.quiet = Infinity
+    this.clearing = -1
   }
 
   run(l: Float32Array, r: Float32Array, on: boolean, depth: number): void {
     if (!on && this.quiet > this.rate) return
     const step = 1 / (this.rate * FADE_SEC)
+    const cut = Math.ceil(this.rate * CUT_SEC)
     const target = on ? 1 : 0
     const start = this.send
     let peak = 0
@@ -128,9 +180,17 @@ class Reverb {
           if (++line.at === line.buf.length) line.at = 0
         }
         peak = Math.max(peak, Math.abs(wet))
-        buf[i] += wet * depth
+        const hush = this.clearing < 0 ? 1 : Math.max(0, 1 - (this.clearing + i) / cut)
+        buf[i] += wet * depth * hush
       }
       this.send = send
+    }
+    if (this.clearing >= 0) {
+      this.clearing += l.length
+      if (this.clearing >= cut) {
+        this.forget()
+        return
+      }
     }
     this.quiet = peak < SILENT ? this.quiet + l.length : 0
   }
@@ -228,6 +288,12 @@ export class DeckEffects {
     this.reverb.setRate(rate)
     this.flanger.setRate(rate)
     this.trans.rate = rate
+  }
+
+  /** Clears the echo and reverb tails over 2.5 ms, leaving the settings alone. */
+  clearTails(): void {
+    this.echo.clear()
+    this.reverb.clear()
   }
 
   set(fx: FxSetting): void {

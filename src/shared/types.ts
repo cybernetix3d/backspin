@@ -96,22 +96,40 @@ export interface OutputInfo {
 
 /** Messages from the page to the engine thread. */
 export type EngineRequest =
-  | { type: 'init'; addon: string | null; controllerName: string }
+  | {
+      type: 'init'
+      addon: string | null
+      controllerName: string
+      /** The output the person picked, by name, or null to follow the controller. */
+      chosen: string | null
+    }
   | { type: 'cmd'; cmd: EngineCommand }
   /** Start or stop handing over the master mix. */
   | { type: 'record'; on: boolean }
   /** The controller was plugged in or unplugged: re-check which sound card to use. */
   | { type: 'devicesChanged' }
+  /** Send back the names of the sound outputs. */
+  | { type: 'listOutputs' }
+  /** Play through this output, by name, or null to follow the controller as before. */
+  | { type: 'chooseOutput'; name: string | null }
 
 /** Messages from the engine thread to the page. */
 export type EngineEvent =
   | { type: 'state'; state: EngineState }
   | { type: 'output'; info: OutputInfo | null; reason: string }
   | { type: 'loadRefused'; deck: DeckId }
+  /** The sound outputs there are, by name. */
+  | { type: 'outputs'; names: string[] }
   /** A piece of the master mix, left and right interleaved. `last` comes once, after recording is stopped. */
   | { type: 'recorded'; samples: Float32Array; sampleRate: number; last: boolean }
   /** Times the sound card ran out of audio since the output opened. Sent when it changes. */
   | { type: 'dropouts'; count: number; lastCommand: string; msSinceCommand: number }
   /** Periodic health figures from the sound card feed, for the log. */
-  | { type: 'health'; framesPerSec: number; lateWakes: number; underruns: number; worstLoopMs: number }
+  | {
+      type: 'health'
+      framesPerSec: number
+      lateWakes: number
+      underruns: number
+      worstLoopMs: number
+    }
   | { type: 'fatal'; message: string }

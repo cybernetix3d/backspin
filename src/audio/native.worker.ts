@@ -46,6 +46,8 @@ const post = (ev: EngineEvent): void => postMessage(ev)
 
 let native: Native | null = null
 let controllerName = 'FLX4'
+/** The output the person picked, or null to use the controller when it is there. */
+let chosen: string | null = null
 const core = new EngineCore(48000)
 core.onRecorded = (samples, sampleRate, last): void =>
   postMessage({ type: 'recorded', samples, sampleRate, last } satisfies EngineEvent, [
@@ -87,29 +89,42 @@ function tryOpen(name: string, ring: number): StreamInfo | null {
   }
 }
 
-function controllerPresent(): boolean {
+function present(name: string): boolean {
   try {
-    const needle = controllerName.toLowerCase()
+    const needle = name.toLowerCase()
     return native !== null && native.listOutputs().some((n) => n.toLowerCase().includes(needle))
   } catch {
     return false
   }
 }
 
+const controllerPresent = (): boolean => present(controllerName)
+
+/** The output to use now: the one picked if it is plugged in, else the controller's. */
+function wanted(): string | null {
+  if (chosen !== null && present(chosen)) return chosen
+  return controllerPresent() ? controllerName : null
+}
+
+const isControllerName = (name: string): boolean =>
+  name.toLowerCase().includes(controllerName.toLowerCase())
+
 function openBest(): void {
   if (native === null) return
   let info: StreamInfo | null = null
   let isController = false
-  if (controllerPresent()) {
-    info = tryOpen(controllerName, RING_EXCLUSIVE)
+  const name = wanted()
+  if (name !== null) {
+    info = tryOpen(name, RING_EXCLUSIVE)
     if (info !== null && !info.exclusive) {
       // Shared mode needs the larger buffer or it crackles.
       native.closeOutput()
-      info = tryOpen(controllerName, RING_SHARED)
+      info = tryOpen(name, RING_SHARED)
     }
-    isController = info !== null
+    isController = info !== null && isControllerName(info.deviceName)
   }
-  if (info === null && !controllerWasUsed) info = tryOpen('', RING_SHARED)
+  // A picked output is never swapped for the PC speakers; neither is the controller once used.
+  if (info === null && !controllerWasUsed && chosen === null) info = tryOpen('', RING_SHARED)
   if (info === null) {
     output = null
     const reason = controllerWasUsed ? 'controller-lost' : 'no-device'
@@ -227,20 +242,25 @@ function tick(): void {
   next()
 }
 
-/** Move to the controller's sound card when it appears; reopen if there is no output. */
-function recheckDevices(): void {
-  if (output !== null && !output.controller && controllerPresent()) {
-    try {
-      native?.closeOutput()
-    } catch {
-      /* ignore */
-    }
-    output = null
-    running = false
-    openBest()
-  } else if (output === null) {
-    openBest()
+function reopen(): void {
+  try {
+    native?.closeOutput()
+  } catch {
+    /* ignore */
   }
+  output = null
+  running = false
+  openBest()
+}
+
+/** Move to the picked output or the controller when it appears; reopen if there is no output. */
+function recheckDevices(): void {
+  if (output === null) {
+    openBest()
+    return
+  }
+  const name = wanted()
+  if (name !== null && !output.deviceName.toLowerCase().includes(name.toLowerCase())) reopen()
 }
 
 onmessage = (ev: MessageEvent<EngineRequest>): void => {
@@ -258,8 +278,22 @@ onmessage = (ev: MessageEvent<EngineRequest>): void => {
   } else if (m.type === 'devicesChanged') {
     recheckDevices()
     for (const ms of RECHECK_MS) setTimeout(recheckDevices, ms)
+  } else if (m.type === 'listOutputs') {
+    let names: string[] = []
+    try {
+      names = native?.listOutputs() ?? []
+    } catch {
+      /* none */
+    }
+    post({ type: 'outputs', names })
+  } else if (m.type === 'chooseOutput') {
+    chosen = m.name
+    // Picking an output on purpose may move off the controller.
+    controllerWasUsed = false
+    reopen()
   } else if (m.type === 'init') {
     controllerName = m.controllerName
+    chosen = m.chosen
     try {
       if (m.addon === null) throw new Error('no native module')
       native = require(m.addon) as Native

@@ -1,5 +1,6 @@
 // Everything behind the screen: the sound engine, the controller, and what is
 // loaded on each deck. One of these exists for the life of the window.
+import { savedOutput } from './outputChoice'
 import { decodeTrack } from '../../audio/decode'
 import { Engine } from '../../audio/engine'
 import { shiftGrid, type BeatGrid } from '../../audio/beatgrid'
@@ -244,7 +245,8 @@ export class Session {
     const engine = await Engine.create({
       nativeAddon: await window.api.nativeAddonPath(),
       controllerName,
-      webLatency: parseLatency(await window.api.webLatency())
+      webLatency: parseLatency(await window.api.webLatency()),
+      chosenOutput: savedOutput()
     })
     const session = new Session(engine)
     await session.library.start()

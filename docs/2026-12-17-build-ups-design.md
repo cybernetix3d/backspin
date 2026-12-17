@@ -201,3 +201,22 @@ quicker to build but can run a frame or more late, which breaks the "lands exact
   found again when the grid is shifted.
 - Shift + pad removes found drops as well as marked ones, and the removal is remembered.
 - At the drop, tails from Tim's own Beat FX and Pad FX are cleared too; their settings are left alone.
+
+## Still to do (as of 17 December 2026)
+
+Everything above is built and reviewed. Left open:
+
+- **FLX4 codes (plan Task 8).** Shift + PAD FX is meant to open BUILD mode, but its MIDI codes are not known yet.
+  Press it and the BUILD pads with the app running and read the `[audio] unknown button` lines in the log, then
+  add the codes and the pad lights (armed pad blinks, building pad lit).
+- **Tuning on real music (plan Task 9).** Listen to all eight recipes and check the found drops on a spread
+  of tracks. Known things to listen for:
+  - After a loud build the master limiter can leave the drop a little quieter for about 0.15 s.
+  - The finder takes the beat with the biggest rise in bass. Where a drop starts with a kick alone and the
+    bassline joins a beat or two later, it may pick the bassline's beat. A fix to try: the earliest beat whose
+    rise is at least about half the biggest.
+  - A roll crossed by a deck loop wrap can click, and a roll on a paused deck clicks a little.
+  - The rose drop line is still close in colour to the red bar lines.
+- **Small leftovers.** A block that ends exactly on the drop cuts on time but does not clear the Beat FX
+  tails (use `<=` in `DeckBuild.run`). The same pad pressed just after a drop, before the state catches up,
+  is ignored. `src/audio/core/build.ts` is large and repeats the sweep filter's maths; worth splitting later.

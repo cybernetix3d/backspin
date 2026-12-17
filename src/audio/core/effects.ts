@@ -112,6 +112,14 @@ class Line {
   }
 }
 
+/** Empties delay lines. */
+const silence = (lines: Line[]): void => {
+  for (const line of lines) {
+    line.buf.fill(0)
+    line.damp = 0
+  }
+}
+
 /** A room: many short echoes blurred together. */
 export class Reverb {
   private combs: Line[][] = []
@@ -140,12 +148,8 @@ export class Reverb {
 
   /** Forgets the room at once. */
   forget(): void {
-    for (const side of [...this.combs, ...this.passes]) {
-      for (const line of side) {
-        line.buf.fill(0)
-        line.damp = 0
-      }
-    }
+    for (const side of this.combs) silence(side)
+    for (const side of this.passes) silence(side)
     this.send = 0
     this.quiet = Infinity
     this.clearing = -1

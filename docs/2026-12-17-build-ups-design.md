@@ -46,10 +46,12 @@ number of bars before the next drop, and lands on it. Both decks have it, the sa
   lights solid while the build plays.
 - **The armed pad, again:** cancels. If the build has already started, it backs off over one beat instead of
   stopping dead.
-- **Another pad while one is armed:** swaps to that build, same drop.
+- **Another pad while one is armed:** swaps to that build, same drop. A build already playing fades out over
+  2.5 ms first.
 - **Shift + any BUILD pad:** marks a drop at the beat nearest the playhead. On an existing drop flag
   (within half a bar), found or marked, it removes it instead, and the removal is remembered for that track.
-  This works while previewing in the headphones, on a paused deck, or live.
+  This works while previewing in the headphones, on a paused deck, or live. If the armed build's drop is
+  removed, the build moves to another drop within 4 bars of it (at least half a bar ahead), or backs off.
 
 ### The pads
 
@@ -126,12 +128,15 @@ rekordbox memory cues are not used as drops: they often mark mix-in points and i
 
 What happens when the position jumps:
 
-- **Hot cue, beat jump or seek forward past the drop:** the build is cancelled.
-- **Jump backwards** before the build's start point: it goes back to being armed for the same drop.
+- **Hot cue, beat jump or seek forward past the drop:** the build is cancelled (faded over 2.5 ms if it was
+  heard). Only a drop played into clears the tails of Tim's own Beat FX and Pad FX; a jump leaves them.
+- **Jump backwards** before the build's start point: it fades out over 2.5 ms and goes back to being armed for
+  the same drop.
 - **Loop active:** progress follows the position, so the build rises and falls back with each pass of the
   loop. If the loop ends before the drop, it simply never arrives until the loop is let go. *(Builder's
   call: refine if this sounds wrong in practice.)*
-- **Pause:** the build holds where it is and carries on with play.
+- **Pause:** the build holds where it is and carries on with play. The riser's hiss fades out over 20 ms
+  while the deck is still (echo and reverb tails ring on), and a cancel backs off over a beat of real time.
 - **Loading a new track on the deck:** cancels the build.
 
 ## How it's built (approach A, agreed)
@@ -163,7 +168,8 @@ quicker to build but can run a frame or more late, which breaks the "lands exact
   whenever the grid is shifted, so found drops always sit on the current grid's beats. It is cheap: one
   pass over a few thousand numbers.
 - **Drop marks.** Saved per track in the same way as hot cues and the grid shift in `session.ts`, a list of
-  seconds. Quantised to the nearest beat when set, and re-quantised if the grid is shifted.
+  seconds. Quantised to the nearest beat when set, then kept as placed and shown on the nearest beat of the
+  grid as it is now, so a grid shift there and back puts a mark back where it was.
 - **Controller (`performance.ts`).** A new pad mode `'build'`. Arming, swapping, cancelling and marking live
   here. Works out the target drop and sends the engine command. Watches the deck state for the jump and
   load cases above.
@@ -195,3 +201,22 @@ quicker to build but can run a frame or more late, which breaks the "lands exact
   found again when the grid is shifted.
 - Shift + pad removes found drops as well as marked ones, and the removal is remembered.
 - At the drop, tails from Tim's own Beat FX and Pad FX are cleared too; their settings are left alone.
+
+## Still to do (as of 17 December 2026)
+
+Everything above is built and reviewed. Left open:
+
+- **FLX4 codes (plan Task 8).** Shift + PAD FX is meant to open BUILD mode, but its MIDI codes are not known yet.
+  Press it and the BUILD pads with the app running and read the `[audio] unknown button` lines in the log, then
+  add the codes and the pad lights (armed pad blinks, building pad lit).
+- **Tuning on real music (plan Task 9).** Listen to all eight recipes and check the found drops on a spread
+  of tracks. Known things to listen for:
+  - After a loud build the master limiter can leave the drop a little quieter for about 0.15 s.
+  - The finder takes the beat with the biggest rise in bass. Where a drop starts with a kick alone and the
+    bassline joins a beat or two later, it may pick the bassline's beat. A fix to try: the earliest beat whose
+    rise is at least about half the biggest.
+  - A roll crossed by a deck loop wrap can click, and a roll on a paused deck clicks a little.
+  - The rose drop line is still close in colour to the red bar lines.
+- **Small leftovers.** A block that ends exactly on the drop cuts on time but does not clear the Beat FX
+  tails (use `<=` in `DeckBuild.run`). The same pad pressed just after a drop, before the state catches up,
+  is ignored. `src/audio/core/build.ts` is large and repeats the sweep filter's maths; worth splitting later.

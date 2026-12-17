@@ -1237,6 +1237,173 @@ body {
   background: linear-gradient(var(--key-top-hover), var(--key-bottom-hover));
 }
 
+/* Where tracks dragged inside a playlist will land */
+.rows .row.drop-above {
+  box-shadow: inset 0 2px 0 var(--jump);
+}
+.rows .row.drop-below {
+  box-shadow: inset 0 -2px 0 var(--jump);
+}
+/* Several tracks picked with Ctrl or Shift */
+.rows .row.picked {
+  background: color-mix(in srgb, var(--text) 9%, var(--floor));
+}
+/* Played through the master in the last 12 hours: the title and artist in the beat grid's
+   colour, so a played track is easy to spot. */
+.rows .row.played .title > span:not(.load-to),
+.rows .row.played .title + .dim {
+  color: var(--jump);
+}
+.row .lock-mark {
+  width: 9px;
+  height: 11px;
+  margin-right: 6px;
+  vertical-align: -1px;
+  color: var(--text-faint);
+}
+.folders button.drop-here {
+  background: color-mix(in srgb, var(--jump) 22%, var(--floor));
+  color: var(--text);
+}
+.search .job {
+  overflow: hidden;
+  color: var(--text-dim);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* ---------- the library's small questions ---------- */
+.lib-dialog-back {
+  position: fixed;
+  inset: 0;
+  z-index: 70;
+  display: grid;
+  place-items: center;
+  background: rgba(0, 0, 0, 0.5);
+}
+.lib-dialog {
+  display: grid;
+  gap: 12px;
+  width: min(420px, calc(100vw - 40px));
+  padding: 20px 22px 18px;
+  border-radius: var(--r-l);
+  background: var(--panel);
+  box-shadow:
+    0 0 0 1px var(--line),
+    0 20px 44px rgba(0, 0, 0, 0.6);
+  color: var(--text);
+}
+.lib-dialog h2 {
+  margin: 0;
+  font: 700 20px/1.1 var(--display);
+  letter-spacing: 0.04em;
+}
+.lib-dialog p {
+  margin: 0;
+  color: var(--text-dim);
+  font-size: 13px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.lib-dialog form {
+  display: grid;
+  gap: 8px;
+}
+.lib-dialog label {
+  color: var(--text-faint);
+  font-size: 12px;
+}
+.lib-dialog input {
+  padding: 8px 12px;
+  border: 0;
+  border-radius: var(--r-s);
+  background: var(--housing);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.8);
+  color: var(--text);
+  font: inherit;
+}
+.lib-dialog input[aria-invalid='true'] {
+  box-shadow:
+    inset 0 1px 2px rgba(0, 0, 0, 0.8),
+    0 0 0 1.5px var(--warn);
+}
+.lib-dialog .problem {
+  color: var(--warn);
+}
+.lib-dialog .tapped {
+  display: block;
+  padding: 10px 0 4px;
+  color: var(--jump);
+  font: 800 40px/1 var(--display);
+  letter-spacing: 0.02em;
+  text-align: center;
+}
+.lib-dialog .tapped small {
+  color: var(--text-faint);
+  font-size: 16px;
+}
+.lib-dialog .answers {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 6px;
+}
+.lib-dialog .answers button {
+  padding: 8px 14px;
+  border: 0;
+  border-radius: 4px;
+  background: linear-gradient(var(--key-top), var(--key-bottom));
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.08),
+    0 0 0 1px var(--key-edge),
+    0 2px 3px rgba(0, 0, 0, 0.55);
+  color: var(--text);
+  font: 700 14px/1 var(--display);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+.lib-dialog .answers button:hover {
+  background: linear-gradient(var(--key-top-hover), var(--key-bottom-hover));
+}
+.lib-dialog .answers button:focus-visible,
+.lib-dialog input:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: 2px;
+}
+.lib-dialog .answers button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.lib-dialog .answers .main {
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+.lib-dialog .answers .main:hover {
+  background: color-mix(in srgb, var(--accent) 85%, var(--text));
+}
+.lib-dialog .answers .danger {
+  background: var(--red-deep);
+  color: var(--text);
+}
+.lib-dialog .answers .danger:hover {
+  background: var(--red);
+}
+.lib-dialog .answers .tap {
+  min-width: 96px;
+  color: var(--jump);
+}
+
 /* ---------- mouse dragging, the backup for the hardware's knobs and faders ---------- */
 .drag {
   touch-action: none;

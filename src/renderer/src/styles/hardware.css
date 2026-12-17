@@ -562,6 +562,77 @@
   border-top: 1px solid var(--line);
 }
 
+/* ---------- right-click menus in the library, drawn like the panels menu ---------- */
+.context-menu {
+  position: fixed;
+  z-index: 60;
+  display: grid;
+  gap: 2px;
+  min-width: 210px;
+  max-width: 320px;
+  max-height: calc(100vh - 12px);
+  overflow-y: auto;
+  padding: 6px;
+  border-radius: var(--r-m);
+  background: var(--panel);
+  box-shadow:
+    0 0 0 1px var(--line),
+    0 14px 30px rgba(0, 0, 0, 0.55);
+}
+.context-menu button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 7px 10px;
+  border: 0;
+  border-radius: var(--r-s);
+  background: none;
+  color: var(--text-dim);
+  font: 500 13px/1.3 var(--body);
+  text-align: left;
+  cursor: pointer;
+}
+.context-menu button > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.context-menu button i {
+  flex: none;
+  color: var(--text-faint);
+  font-style: normal;
+}
+.context-menu button:hover,
+.context-menu button:focus-visible,
+.context-menu button[aria-expanded='true'] {
+  background: var(--raised);
+  color: var(--text);
+}
+.context-menu button:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: -2px;
+}
+.context-menu button:disabled {
+  opacity: 0.4;
+  cursor: default;
+  background: none;
+  color: var(--text-dim);
+}
+.context-menu button.danger {
+  color: var(--warn);
+}
+.context-menu button.danger:hover,
+.context-menu button.danger:focus-visible {
+  background: var(--warn-tint);
+}
+.context-menu hr {
+  width: 100%;
+  margin: 4px 0;
+  border: 0;
+  border-top: 1px solid var(--line);
+}
+
 /* ---------- the output menu, on the speaker readout ---------- */
 .output-menu > .chip {
   max-width: 260px;

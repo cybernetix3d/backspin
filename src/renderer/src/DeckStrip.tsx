@@ -42,7 +42,15 @@ export function DeckStrip({ session, deck, view }: Props): React.JSX.Element {
   const elapsedRef = useRef<HTMLSpanElement>(null)
   const leftRef = useRef<HTMLSpanElement>(null)
   const buildRef = useRef<HTMLSpanElement>(null)
-  const shown = useRef({ key: '', bpm: '', tempo: '', elapsed: '', left: '', build: '' })
+  const shown = useRef({
+    key: '',
+    bpm: '',
+    tempo: '',
+    elapsed: '',
+    left: '',
+    build: '',
+    building: false
+  })
 
   // Numbers change every frame, so they are written straight to the page.
   useFrame((now) => {
@@ -72,11 +80,11 @@ export function DeckStrip({ session, deck, view }: Props): React.JSX.Element {
     if (was.left !== left && leftRef.current !== null) leftRef.current.textContent = was.left = left
     const view = perf.builds.view(deck)
     const build = track?.grid == null ? '' : (buildCountdown(view, pos, track.grid.bpm) ?? '')
-    if (was.build !== build && buildRef.current !== null) {
-      // Lit once the build plays, as its pad is.
+    // Lit once the build plays, as its pad is: that can happen with the text unchanged.
+    if ((was.build !== build || was.building !== view.building) && buildRef.current !== null) {
       buildRef.current.textContent = was.build = build
       buildRef.current.hidden = build === ''
-      buildRef.current.classList.toggle('on', view.building)
+      buildRef.current.classList.toggle('on', (was.building = view.building))
     }
   })
 

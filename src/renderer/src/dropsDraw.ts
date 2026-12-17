@@ -39,7 +39,8 @@ export function shadeBuild(
 /**
  * A line at each drop with a flag on it: outlined for a drop the app found, solid for one the DJ
  * marked. The armed build's drop pulses. `labelled` draws a "DROP" flag along the bottom, as on the
- * scrolling waveform; otherwise a small pennant at the top, for the overview.
+ * scrolling waveform, with a thicker line so it is not taken for a red bar line; otherwise a small
+ * pennant at the top, for the overview. Drawn after the beat and bar lines, so it sits on top.
  */
 export function drawDropFlags(
   g: CanvasRenderingContext2D,
@@ -63,7 +64,7 @@ export function drawDropFlags(
     if (at < -flagW || at > w) continue
     g.globalAlpha = drop.sec === view.armed?.dropSec ? pulse(now) : 1
     g.fillStyle = c.build
-    g.fillRect(at, 0, Math.max(1, 1.5 * dpr), h)
+    g.fillRect(at, 0, Math.max(1, (labelled ? 3 : 1.5) * dpr), h)
     g.beginPath()
     if (labelled) g.rect(at, top, flagW, flagH)
     else {

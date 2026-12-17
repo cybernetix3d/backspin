@@ -13,23 +13,29 @@ import workletUrl from './worklet/engine.worklet?worker&url'
 /** AudioContext.setSinkId exists in Chromium but is not in TypeScript's types yet. */
 type SinkableContext = AudioContext & { setSinkId(id: string): Promise<void> }
 
-/** The controller's sound output, found by name, or null to use the default output. */
-async function findOutputDevice(name: string): Promise<MediaDeviceInfo | null> {
+/** The sound outputs, leaving out Windows' "default" and "communications" stand-ins. */
+async function outputDevices(): Promise<MediaDeviceInfo[]> {
   const outs = (await navigator.mediaDevices.enumerateDevices()).filter(
     (d) => d.kind === 'audiooutput'
   )
   if (outs.length > 0 && outs.every((d) => d.label === '')) {
     console.warn('[audio] output names are hidden, using the default output')
   }
-  const wanted = name.toLowerCase()
-  return (
-    outs.find(
-      (d) =>
-        d.label.toLowerCase().includes(wanted) &&
-        d.deviceId !== 'default' &&
-        d.deviceId !== 'communications'
-    ) ?? null
-  )
+  return outs.filter((d) => d.deviceId !== 'default' && d.deviceId !== 'communications')
+}
+
+/**
+ * The output to play through: the one picked if it is plugged in, else the controller's,
+ * else null for the default output.
+ */
+async function findOutputDevice(
+  controllerName: string,
+  chosen: string | null
+): Promise<MediaDeviceInfo | null> {
+  const outs = await outputDevices()
+  const named = (name: string): MediaDeviceInfo | undefined =>
+    outs.find((d) => d.label.toLowerCase().includes(name.toLowerCase()))
+  return (chosen === null ? undefined : named(chosen)) ?? named(controllerName) ?? null
 }
 
 const EMPTY_DECK = {
@@ -53,6 +59,8 @@ export interface EngineOptions {
   controllerName: string
   /** Browser path only: latencyHint for the AudioContext, in seconds or a named hint. */
   webLatency?: AudioContextLatencyCategory | number
+  /** The output the person picked last time, by name, or null to follow the controller. */
+  chosenOutput?: string | null
 }
 
 /**
@@ -91,11 +99,18 @@ export class Engine {
   private readonly dropoutListeners = new Set<(count: number) => void>()
   private recorded: RecordedListener = () => {}
   private post: (req: EngineRequest, transfer?: Transferable[]) => void = () => {}
+  /** Answers the outputs list: the native path asks its thread, the browser path asks Chromium. */
+  private listing: () => Promise<string[]> = () => Promise.resolve([])
+  private outputsWaiting: ((names: string[]) => void)[] = []
 
   static async create(options: EngineOptions): Promise<Engine> {
     const engine = new Engine()
     if (options.nativeAddon !== null && (await engine.startNative(options))) return engine
-    await engine.startWeb(options.controllerName, options.webLatency ?? WEB_LATENCY_DEFAULT)
+    await engine.startWeb(
+      options.controllerName,
+      options.webLatency ?? WEB_LATENCY_DEFAULT,
+      options.chosenOutput ?? null
+    )
     return engine
   }
 
@@ -120,10 +135,16 @@ export class Engine {
         settle(true)
       }
       this.post = (req, transfer) => worker.postMessage(req, transfer ?? [])
+      this.listing = () =>
+        new Promise((done) => {
+          this.outputsWaiting.push(done)
+          this.post({ type: 'listOutputs' })
+        })
       this.post({
         type: 'init',
         addon: options.nativeAddon,
-        controllerName: options.controllerName
+        controllerName: options.controllerName,
+        chosen: options.chosenOutput ?? null
       })
       setTimeout(() => settle(false), 4000)
     })
@@ -131,9 +152,12 @@ export class Engine {
 
   private async startWeb(
     controllerName: string,
-    latencyHint: AudioContextLatencyCategory | number
+    latencyHint: AudioContextLatencyCategory | number,
+    chosenAtStart: string | null
   ): Promise<void> {
-    let device = await findOutputDevice(controllerName)
+    let chosen = chosenAtStart
+    let device = await findOutputDevice(controllerName, chosen)
+    this.listing = async () => [...new Set((await outputDevices()).map((d) => d.label))]
     const context = new AudioContext({
       latencyHint,
       ...(device !== null ? { sinkId: device.deviceId } : {})
@@ -162,6 +186,11 @@ export class Engine {
         void follow('controller changed')
         return
       }
+      if (req.type === 'chooseOutput') {
+        chosen = req.name
+        void follow('output picked')
+        return
+      }
       if (req.type === 'cmd') {
         lastCommand = req.cmd.type
         lastCommandAt = performance.now()
@@ -180,7 +209,8 @@ export class Engine {
         info: {
           kind: 'web',
           deviceName: device?.label ?? 'Default output',
-          controller: device !== null,
+          controller:
+            device !== null && device.label.toLowerCase().includes(controllerName.toLowerCase()),
           exclusive: false,
           channels: dest.channelCount,
           sampleRate: context.sampleRate,
@@ -189,11 +219,12 @@ export class Engine {
         reason
       })
     }
-    // Move to the controller when it is plugged in, back to the default when it goes.
+    // Move to the picked output or the controller when it is plugged in, back to the default
+    // when it goes.
     let following = Promise.resolve()
     const follow = (reason: string): Promise<void> =>
       (following = following.then(async () => {
-        const next = await findOutputDevice(controllerName)
+        const next = await findOutputDevice(controllerName, chosen)
         if ((next?.deviceId ?? '') === (device?.deviceId ?? '')) return
         try {
           await (context as SinkableContext).setSinkId(next?.deviceId ?? '')
@@ -277,6 +308,10 @@ export class Engine {
       for (const cb of this.dropoutListeners) cb(ev.count)
     } else if (ev.type === 'health') {
       console.info(`[audio] ${new Date().toLocaleTimeString()} health ${JSON.stringify(ev)}`)
+    } else if (ev.type === 'outputs') {
+      const waiting = this.outputsWaiting
+      this.outputsWaiting = []
+      for (const done of waiting) done(ev.names)
     } else if (ev.type === 'loadRefused') {
       for (const cb of this.refusedListeners) cb(ev.deck)
     }
@@ -295,6 +330,16 @@ export class Engine {
   }
   onRecorded(cb: RecordedListener): void {
     this.recorded = cb
+  }
+
+  /** The names of the sound outputs there are now. */
+  listOutputs(): Promise<string[]> {
+    return this.listing()
+  }
+
+  /** Play through this output, by name, or null to follow the controller as before. */
+  chooseOutput(name: string | null): void {
+    this.post({ type: 'chooseOutput', name })
   }
 
   /** Tell the engine a controller was plugged in or removed. */

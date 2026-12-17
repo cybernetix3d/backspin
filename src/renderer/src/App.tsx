@@ -1,5 +1,6 @@
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import { BrowseBox } from './BrowseBox'
+import { OutputMenu } from './OutputMenu'
 import { PanelMenu } from './PanelMenu'
 import { TABS } from './layout'
 import { Panels } from './Panels'
@@ -15,7 +16,9 @@ function outputLabel(session: Session): { text: string; warn: boolean } {
   const ms = `${output.latencyMs.toFixed(1)} ms`
   if (output.controller && output.exclusive) return { text: `Direct audio, ${ms}`, warn: false }
   if (output.controller) return { text: `Shared audio, ${ms}`, warn: output.kind === 'native' }
-  return { text: 'Computer speakers', warn: false }
+  if (output.deviceName === '' || output.deviceName === 'Default output')
+    return { text: 'Computer speakers', warn: false }
+  return { text: output.deviceName, warn: false }
 }
 
 function Tabs({ session }: { session: Session }): React.JSX.Element {
@@ -81,7 +84,7 @@ function Screen({ session }: { session: Session }): React.JSX.Element {
         ) : (
           <span className="chip">No controller, preview only</span>
         )}
-        <span className={`chip${out.warn ? ' warn' : ''}`}>{out.text}</span>
+        <OutputMenu session={session} text={out.text} warn={out.warn} />
         {view.dropouts > 0 ? (
           <span className="chip warn" role="status">
             {view.dropouts === 1 ? '1 sound dropout' : `${view.dropouts} sound dropouts`}

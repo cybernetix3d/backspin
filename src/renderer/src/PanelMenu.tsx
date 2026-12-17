@@ -60,6 +60,15 @@ export function PanelMenu({ session }: { session: Session }): React.JSX.Element 
           <button
             type="button"
             role="menuitemcheckbox"
+            aria-checked={arrangement.mirror}
+            onClick={() => layout.setMirror(!arrangement.mirror)}
+          >
+            <span className="led" />
+            Size both decks together
+          </button>
+          <button
+            type="button"
+            role="menuitemcheckbox"
             aria-checked={arrangement.locked}
             onClick={() => layout.setLocked(!arrangement.locked)}
           >

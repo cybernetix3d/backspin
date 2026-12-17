@@ -8,23 +8,25 @@ import type { DeckId } from '../../shared/types'
 import { dragClass, dragProps } from './drag'
 import { hotCueVar, MODE_VAR, tint } from './palette'
 import { Press } from './Press'
-import { padLayout, transportLayout } from './panelFit'
+import { keyLabel, padLayout, tempoLayout, transportLayout } from './panelFit'
 import { useBox } from './useBox'
 import type { Session } from './session'
 import { formatTime, livePosition, useFrame } from './useFrame'
 
-const MODES: [PadMode, string][] = [
-  ['hotcue', 'HOT CUE'],
-  ['padfx', 'PAD FX'],
-  ['beatjump', 'BEAT JUMP'],
-  ['beatloop', 'BEAT LOOP'],
-  ['build', 'BUILD']
+/** Each pad mode, its name on the key, and the short name used when the key is narrow. */
+const MODES: [PadMode, string, string][] = [
+  ['hotcue', 'HOT CUE', 'CUE'],
+  ['padfx', 'PAD FX', 'FX'],
+  ['beatjump', 'BEAT JUMP', 'JUMP'],
+  ['beatloop', 'BEAT LOOP', 'LOOP'],
+  ['build', 'BUILD', 'BUILD']
 ]
 /** Long hot cue names are cut to fit on a pad. */
 const shorten = (name: string): string => (name.length > 8 ? `${name.slice(0, 7)}…` : name)
 /** The mode buttons share the width of the four pad columns. */
 
-/** The tempo fader lies on its side in the transport: minus on the left, as the top is on the FLX4. */
+/** Room kept clear at the top of the pads for the panel's move handle. */
+const GRIP_ROOM = 14
 /** The platter turns like a 33 1/3 rpm record. */
 const SECONDS_PER_TURN = 1.8
 
@@ -145,7 +147,9 @@ export function DeckPads({ session, deck }: Part): React.JSX.Element {
     return { text, on, name: `Hold for ${text}`, look: on ? 'lit' : 'tint', color }
   }
 
-  const L = padLayout(box.w, box.h)
+  // The top keeps a strip clear for the panel's move handle.
+  const L = padLayout(box.w, box.h - GRIP_ROOM)
+  L.top += GRIP_ROOM
   return (
     <svg
       className="surface pads-part"
@@ -153,28 +157,31 @@ export function DeckPads({ session, deck }: Part): React.JSX.Element {
       viewBox={`0 0 ${box.w} ${box.h}`}
       aria-label="Pads"
     >
-      {MODES.map(([mode, label], i) => (
-        <Press
-          key={mode}
-          label={`${label} pads`}
-          className="mode"
-          x={L.left + i * (L.modeW + 6)}
-          y={L.top}
-          style={tint(MODE_VAR[mode])}
-          on={d.padMode === mode}
-          onDown={() => perf.setPadMode(deck, mode)}
-        >
-          <rect width={L.modeW} height={L.modeH} rx={Math.min(5, L.modeH / 4)} />
-          <text
-            className="inside"
-            x={L.modeW / 2}
-            y={L.modeH / 2 + L.modeFont * 0.36}
-            style={{ fontSize: L.modeFont }}
+      {MODES.map(([mode, label, short], i) => {
+        const fit = keyLabel(label, short, L.modeW, L.modeFont)
+        return (
+          <Press
+            key={mode}
+            label={`${label} pads`}
+            className="mode"
+            x={L.left + i * (L.modeW + 6)}
+            y={L.top}
+            style={tint(MODE_VAR[mode])}
+            on={d.padMode === mode}
+            onDown={() => perf.setPadMode(deck, mode)}
           >
-            {label}
-          </text>
-        </Press>
-      ))}
+            <rect width={L.modeW} height={L.modeH} rx={Math.min(5, L.modeH / 4)} />
+            <text
+              className="inside"
+              x={L.modeW / 2}
+              y={L.modeH / 2 + fit.font * 0.36}
+              style={{ fontSize: fit.font }}
+            >
+              {fit.text}
+            </text>
+          </Press>
+        )
+      })}
       {Array.from({ length: 8 }, (_, i) => {
         const p = pad(i)
         return (
@@ -206,7 +213,7 @@ export function DeckPads({ session, deck }: Part): React.JSX.Element {
   )
 }
 
-/** Cue and play, the loop keys, a small jog wheel and the tempo fader, sized to the panel. */
+/** Cue and play, the loop keys and a small jog wheel, sized to the panel. */
 export function DeckTransport({ session, deck }: Part): React.JSX.Element {
   const { perf } = session
   useDeckRedraw(session, deck)
@@ -214,25 +221,18 @@ export function DeckTransport({ session, deck }: Part): React.JSX.Element {
   const box = useBox(frame, { w: 640, h: 100 })
   const { w, h } = box
   const L = transportLayout(w, h)
-  // Deck B is drawn mirrored, so its wheel and fader face the mixer too.
+  // Deck B is drawn mirrored, so its wheel faces the mixer too.
   const at = (x: number): number => (deck === 0 ? x : w - x)
-  const { top, bottom } = L.tempo
 
-  const cap = useRef<SVGGElement>(null)
   const spot = useRef<SVGGElement>(null)
   const bpm = useRef<SVGTextElement>(null)
   const pitch = useRef<SVGTextElement>(null)
-  const drawn = useRef({ fader: -1, angle: -1, bpm: '', pitch: '', top, bottom })
+  const drawn = useRef({ angle: -1, bpm: '', pitch: '' })
   const [touched, setTouched] = useState(false)
   useFrame((now) => {
     const was = drawn.current
     const s = session.engine.state[deck]
     if (s.scratching !== touched) setTouched(s.scratching)
-    const fader = perf.decks[deck].fader01 ?? 0.5
-    if (fader !== was.fader || was.top !== top || was.bottom !== bottom) {
-      Object.assign(was, { fader, top, bottom })
-      cap.current?.setAttribute('transform', `translate(0 ${top + (bottom - top) * fader})`)
-    }
     const angle =
       Math.round(((livePosition(s, session.engine.stateAt, now) / SECONDS_PER_TURN) % 1) * 3600) /
       10
@@ -243,8 +243,7 @@ export function DeckTransport({ session, deck }: Part): React.JSX.Element {
     const real = perf.bpm(deck)
     const shownBpm = real === null ? '-' : real.toFixed(2)
     if (shownBpm !== was.bpm && bpm.current !== null) bpm.current.textContent = was.bpm = shownBpm
-    const percent = (s.rate - 1) * 100
-    const shownPitch = `${percent > 0.004 ? '+' : percent < -0.004 ? '-' : '±'}${Math.abs(percent).toFixed(1)}%`
+    const shownPitch = pitchText(s.rate)
     if (shownPitch !== was.pitch && pitch.current !== null)
       pitch.current.textContent = was.pitch = shownPitch
   })
@@ -291,7 +290,7 @@ export function DeckTransport({ session, deck }: Part): React.JSX.Element {
   ]
   const shiftAt = keyAt(5)
   const J = { ...L.jog, x: at(L.jog.x) }
-  const tx = at(L.tempo.x)
+  const firstKey = keyAt(0)
 
   return (
     <svg className="surface transport" ref={frame} viewBox={`0 0 ${w} ${h}`} aria-label="Transport">
@@ -324,6 +323,9 @@ export function DeckTransport({ session, deck }: Part): React.JSX.Element {
         />
       </Press>
 
+      <text className="caption" x={firstKey.x} y={K.captionY}>
+        LOOP
+      </text>
       {keys.map((k, i) => {
         const p = keyAt(i)
         return (
@@ -385,16 +387,65 @@ export function DeckTransport({ session, deck }: Part): React.JSX.Element {
           ±0.0%
         </text>
       </g>
+    </svg>
+  )
+}
 
+/** Pitch as the decks show it: +1.2%, -0.4%, or ±0.0% at the track's own tempo. */
+function pitchText(rate: number): string {
+  const percent = (rate - 1) * 100
+  const sign = percent > 0.004 ? '+' : percent < -0.004 ? '-' : '±'
+  return `${sign}${Math.abs(percent).toFixed(1)}%`
+}
+
+/**
+ * The tempo fader, in a strip of its own that runs the full height of its deck's column
+ * beside the mixer, long like the one on the FLX4 (2026-12-17, Tim: "much bigger").
+ * Up is minus, as on the controller.
+ */
+export function DeckTempo({ session, deck }: Part): React.JSX.Element {
+  const { perf } = session
+  useDeckRedraw(session, deck)
+  const frame = useRef<SVGSVGElement>(null)
+  const { w, h } = useBox(frame, { w: 58, h: 400 })
+  const T = tempoLayout(w, h)
+  const { top, bottom } = T
+  const cap = useRef<SVGGElement>(null)
+  const readout = useRef<SVGTextElement>(null)
+  const drawn = useRef({ fader: -1, top, bottom, pitch: '' })
+  useFrame(() => {
+    const was = drawn.current
+    const fader = perf.decks[deck].fader01 ?? 0.5
+    if (fader !== was.fader || was.top !== top || was.bottom !== bottom) {
+      Object.assign(was, { fader, top, bottom })
+      cap.current?.setAttribute('transform', `translate(0 ${top + (bottom - top) * fader})`)
+    }
+    const shown = pitchText(session.engine.state[deck].rate)
+    if (shown !== was.pitch && readout.current !== null)
+      readout.current.textContent = was.pitch = shown
+  })
+  const d = perf.decks[deck]
+  const x = T.x
+
+  return (
+    <svg
+      className="surface tempo-strip"
+      ref={frame}
+      viewBox={`0 0 ${w} ${h}`}
+      aria-label={`Deck ${deck === 0 ? 'A' : 'B'} tempo`}
+    >
+      <text className="caption" x={x} y={14} textAnchor="middle">
+        TEMPO
+      </text>
       <Press
         label="Change the tempo range"
         className="range"
-        x={tx}
-        y={10}
+        x={x}
+        y={T.rangeY}
         onDown={() => perf.cycleRange(deck)}
       >
-        <rect x={-L.tempo.w / 2} y={-9} width={L.tempo.w} height={18} rx={4} />
-        <text className="inside" y={3.5}>
+        <rect x={-w / 2 + 5} y={-11} width={w - 10} height={22} rx={4} />
+        <text className="inside" y={4}>
           ±{Math.round(d.range * 100)}%
         </text>
       </Press>
@@ -409,24 +460,21 @@ export function DeckTransport({ session, deck }: Part): React.JSX.Element {
         })}
       >
         <title>Tempo: drag up or down, double-click for 0%</title>
-        <rect
-          className="hit"
-          x={tx - L.tempo.w / 2}
-          y={top - 8}
-          width={L.tempo.w}
-          height={bottom - top + 16}
-        />
-        {Array.from({ length: 11 }, (_, i) => {
-          const y = top + ((bottom - top) * i) / 10
-          const half = i === 5 ? L.tempo.w / 2 - 2 : L.tempo.w / 2 - 8
-          return <line className="tick" key={i} x1={tx - half} x2={tx + half} y1={y} y2={y} />
+        <rect className="hit" x={0} y={top - 12} width={w} height={bottom - top + 24} />
+        {Array.from({ length: 21 }, (_, i) => {
+          const y = top + ((bottom - top) * i) / 20
+          const half = i === 10 ? w / 2 - 3 : i % 5 === 0 ? w / 2 - 9 : w / 2 - 15
+          return <line className="tick" key={i} x1={x - half} x2={x + half} y1={y} y2={y} />
         })}
-        <rect className="slot" x={tx - 3} y={top - 4} width={6} height={bottom - top + 8} rx={3} />
+        <rect className="slot" x={x - 3} y={top - 4} width={6} height={bottom - top + 8} rx={3} />
         <g className="cap" ref={cap} transform={`translate(0 ${(top + bottom) / 2})`}>
-          <rect x={tx - L.tempo.w / 2 + 4} y={-6} width={L.tempo.w - 8} height={12} rx={3} />
-          <line x1={tx - L.tempo.w / 2 + 7} x2={tx + L.tempo.w / 2 - 7} y1={0} y2={0} />
+          <rect x={x - T.capW / 2} y={-T.capH / 2} width={T.capW} height={T.capH} rx={3} />
+          <line x1={x - T.capW / 2 + 4} x2={x + T.capW / 2 - 4} y1={0} y2={0} />
         </g>
       </g>
+      <text className="tempo-readout" x={x} y={T.readoutY} textAnchor="middle" ref={readout}>
+        ±0.0%
+      </text>
     </svg>
   )
 }

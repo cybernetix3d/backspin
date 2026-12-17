@@ -79,10 +79,11 @@ describe('arming', () => {
 })
 
 describe('marking', () => {
-  test('shift marks the nearest bar', () => {
-    b.press(0, 0, true, 101.3)
-    expect(b.view(0).drops).toContainEqual({ sec: 102, marked: true })
-    expect(saved.at(-1)).toEqual({ marks: [102], rejected: [] })
+  test('shift marks the nearest beat', () => {
+    // Beats every 0.5 s, bars every 2 s: the nearest bar would be 98.
+    b.press(0, 0, true, 97.3)
+    expect(b.view(0).drops).toContainEqual({ sec: 97.5, marked: true })
+    expect(saved.at(-1)).toEqual({ marks: [97.5], rejected: [] })
   })
 
   test('shift on a found drop rejects it, and it stays rejected', () => {
@@ -114,6 +115,17 @@ describe('marking', () => {
     expect(b.view(0).drops.map((f) => f.sec)).toEqual([160])
   })
 
+  test('a rejected drop stays hidden when found again within a bar, and shows past it', () => {
+    b.press(0, 0, true, 64.4)
+    b.setFound(0, grid, [64.9, 160])
+    expect(b.view(0).drops.map((f) => f.sec)).toEqual([160])
+    // 3 beats away: more than half a bar, still within one.
+    b.setFound(0, grid, [65.5, 160])
+    expect(b.view(0).drops.map((f) => f.sec)).toEqual([160])
+    b.setFound(0, grid, [66.5, 160])
+    expect(b.view(0).drops.map((f) => f.sec)).toEqual([66.5, 160])
+  })
+
   test('a grid shift cancels an armed build softly', () => {
     b.press(0, 0, false, 30)
     sent = []
@@ -122,10 +134,17 @@ describe('marking', () => {
     expect(b.view(0).armed).toBeNull()
   })
 
-  test('a grid shift moves marks to the nearest bar and saves them', () => {
-    b.setTrack(0, grid, [], { marks: [102], rejected: [] })
+  test('a grid shift moves marks to the nearest beat and saves them', () => {
+    b.setTrack(0, grid, [], { marks: [97.5], rejected: [] })
+    // Half a beat later: the beats now fall on the quarter seconds.
+    b.setFound(0, { bpm: 120, firstBeatSec: 0.25, firstBarSec: 0.25 }, [])
+    expect(saved.at(-1)).toEqual({ marks: [97.75], rejected: [] })
+  })
+
+  test('a one-beat grid shift leaves marks where they are', () => {
+    b.setTrack(0, grid, [], { marks: [97.5], rejected: [] })
     b.setFound(0, { bpm: 120, firstBeatSec: 0, firstBarSec: 0.5 }, [])
-    expect(saved.at(-1)).toEqual({ marks: [102.5], rejected: [] })
+    expect(saved.at(-1)).toEqual({ marks: [97.5], rejected: [] })
   })
 })
 

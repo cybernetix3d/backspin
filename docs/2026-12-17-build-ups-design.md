@@ -47,7 +47,7 @@ number of bars before the next drop, and lands on it. Both decks have it, the sa
 - **The armed pad, again:** cancels. If the build has already started, it backs off over one beat instead of
   stopping dead.
 - **Another pad while one is armed:** swaps to that build, same drop.
-- **Shift + any BUILD pad:** marks a drop at the bar nearest the playhead. On an existing drop flag
+- **Shift + any BUILD pad:** marks a drop at the beat nearest the playhead. On an existing drop flag
   (within half a bar), found or marked, it removes it instead, and the removal is remembered for that track.
   This works while previewing in the headphones, on a paused deck, or live.
 
@@ -79,15 +79,24 @@ from two places.
 
 1. **Marked drops** (Tim's). Saved per track, like hot cues. They always win: a marked drop within 4 bars of
    a found one replaces it.
-2. **Found drops.** Worked out when a track loads, from the bass band of the waveform and the bar and
-   phrase grid that the analysis already makes. A phrase start is a drop when:
+2. **Found drops.** Worked out when a track loads, from the bass band of the waveform and the beat grid
+   that the analysis already makes. A beat is a drop when:
    - the bass in the 8 bars after it is strong, at least the track's typical loud bass level, and
    - the bass in the 4 bars before it is much weaker, under about a third of the bass after.
+   - A beat or two before the real drop often passes too. So from the first beat that passes, every beat
+     that passes in the next 4 bars is looked at, and the drop is the one where the bass steps up most from
+     the beat before it to the beat after it (the earliest, on a tie).
    - Two found drops are at least 32 bars apart.
    The exact thresholds are tuned on Tim's own music (see "Testing").
 
+**Drops and marks sit on beats, not bar or phrase lines.** An imported grid's beats are usually right while
+its bar lines can be a beat or two off the music. When drops were held to phrase starts, the found drop on
+"Freak" landed 2 beats after the kick came back, and a mark could only go to the nearest bar, so the real
+drop could not be marked either. A build still counts its length in bars back from the drop, so it starts
+on a beat too.
+
 A found drop Tim removed is saved as rejected (per track, next to the marks) and is not shown or used again,
-even after the track is reloaded.
+even after the track is reloaded, or when a grid shift finds it again within a bar of where it was.
 
 There is no fallback to "the next phrase" when neither exists: a build that lands on a random phrase breaks
 the first anti-goal. The press shows "No drop ahead" instead, and Tim can mark one.
@@ -146,10 +155,10 @@ quicker to build but can run a frame or more late, which breaks the "lands exact
 - **Drop finding (`src/audio/drops.ts`, new).** A pure function from the bass band and the grid to drop
   times in seconds. Run in `session.ts` after the grid is settled (rekordbox's grid, then the saved shift
   applied), using the bass band of the zoom waveform that the load already keeps for drawing. Run again
-  whenever the grid is shifted, so found drops always sit on the current phrase starts. It is cheap: one
+  whenever the grid is shifted, so found drops always sit on the current grid's beats. It is cheap: one
   pass over a few thousand numbers.
 - **Drop marks.** Saved per track in the same way as hot cues and the grid shift in `session.ts`, a list of
-  seconds. Quantised to the nearest bar when set, and re-quantised if the grid is shifted.
+  seconds. Quantised to the nearest beat when set, and re-quantised if the grid is shifted.
 - **Controller (`performance.ts`).** A new pad mode `'build'`. Arming, swapping, cancelling and marking live
   here. Works out the target drop and sends the engine command. Watches the deck state for the jump and
   load cases above.

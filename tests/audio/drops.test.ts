@@ -42,6 +42,20 @@ describe('findDrops', () => {
     for (const d of drops) expect((d - 2) % 8).toBe(0)
   })
 
+  test('puts the drop on the beat the bass comes back, not the bar line', () => {
+    // Bars every 2 s from 0, so 97 s is 2 beats after the bar line at 96.
+    const drops = findDrops(bass(192, [[64, 97]]), BUCKET, GRID, 192)
+    expect(drops).toEqual([97])
+  })
+
+  test('picks the biggest step in bass, not the first beat that passes', () => {
+    // The drop is louder than the rest of the track, so beats a few seconds before it already
+    // have enough bass after them to pass. The bass still only comes in at 97.
+    const low = bass(192, [[64, 97]])
+    low.fill(1.5, Math.round(97 / BUCKET), Math.round(113 / BUCKET))
+    expect(findDrops(low, BUCKET, GRID, 192)).toEqual([97])
+  })
+
   test('needs a full window', () => {
     const drops = findDrops(bass(192, [[176, 184]]), BUCKET, GRID, 192)
     expect(drops).not.toContain(184)

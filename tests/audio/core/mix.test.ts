@@ -1,5 +1,11 @@
 import { describe, expect, test } from 'vitest'
-import { crossfaderGain, eqGain, faderGain, fromCentre, trimGain } from '../../../src/audio/core/curves'
+import {
+  crossfaderGain,
+  eqGain,
+  faderGain,
+  fromCentre,
+  trimGain
+} from '../../../src/audio/core/curves'
 import { Mixer } from '../../../src/audio/core/mix'
 import { DeckTransport } from '../../../src/audio/core/transport'
 import { neutralMixer, type MixerPositions } from '../../../src/shared/mixer'
@@ -10,13 +16,21 @@ const N = 128
 function tone(hz: number, level: number): DeckTransport {
   const d = new DeckTransport(SR)
   if (level === 0) return d
-  d.load([Float32Array.from({ length: SR }, (_, i) => level * Math.sin((2 * Math.PI * hz * i) / SR))], SR)
+  d.load(
+    [Float32Array.from({ length: SR }, (_, i) => level * Math.sin((2 * Math.PI * hz * i) / SR))],
+    SR
+  )
   d.apply({ type: 'play', deck: 0 })
   return d
 }
 
 /** Peak on each output over the second half of a 0.8 s run. */
-function peaks(a: DeckTransport, b: DeckTransport, change: (p: MixerPositions) => void, channels = 4): number[] {
+function peaks(
+  a: DeckTransport,
+  b: DeckTransport,
+  change: (p: MixerPositions) => void,
+  channels = 4
+): number[] {
   const p = neutralMixer(1)
   change(p)
   const m = new Mixer(SR)
@@ -25,7 +39,8 @@ function peaks(a: DeckTransport, b: DeckTransport, change: (p: MixerPositions) =
   const top = out.map(() => 0)
   for (let k = 0; k < 300; k++) {
     m.render([a, b], out)
-    if (k >= 150) out.forEach((ch, c) => ch.forEach((v) => (top[c] = Math.max(top[c], Math.abs(v)))))
+    if (k >= 150)
+      out.forEach((ch, c) => ch.forEach((v) => (top[c] = Math.max(top[c], Math.abs(v)))))
   }
   return top
 }
@@ -52,7 +67,8 @@ describe('curves', () => {
     expect([crossfaderGain(0.5, 0), crossfaderGain(0.5, 1)]).toEqual([1, 1])
     expect([crossfaderGain(0, 0), crossfaderGain(0, 1)]).toEqual([1, 0])
     expect([crossfaderGain(1, 0), crossfaderGain(1, 1)]).toEqual([0, 1])
-    for (let x = 0.5; x < 0.98; x += 0.02) expect(crossfaderGain(x + 0.02, 0)).toBeLessThan(crossfaderGain(x, 0))
+    for (let x = 0.5; x < 0.98; x += 0.02)
+      expect(crossfaderGain(x + 0.02, 0)).toBeLessThan(crossfaderGain(x, 0))
   })
 })
 
@@ -160,5 +176,33 @@ describe('Mixer', () => {
     expect(m.takeLevel(0)).toBeGreaterThan(0.45)
     expect(m.takeLevel(0)).toBe(0)
     expect(m.takeLevel(1)).toBe(0)
+  })
+})
+
+describe('auto gain', () => {
+  function level(gain: number, trim = 0.5): number {
+    const m = new Mixer(SR)
+    const p = neutralMixer(1)
+    p.channels[0].trim = trim
+    m.set(p)
+    m.setAutoGain(0, gain)
+    const a = tone(1000, 0.2)
+    const out = Array.from({ length: 4 }, () => new Float32Array(N))
+    let top = 0
+    for (let k = 0; k < 300; k++) {
+      m.render([a, silent()], out)
+      if (k >= 150) out[0].forEach((v) => (top = Math.max(top, Math.abs(v))))
+    }
+    return top
+  }
+
+  test('scales the deck along with its trim', () => {
+    expect(level(0.5) / level(1)).toBeCloseTo(0.5, 2)
+    expect(level(0.5, 1) / level(1, 1)).toBeCloseTo(0.5, 2)
+  })
+
+  test('nonsense is taken as no change', () => {
+    expect(level(Number.NaN)).toBeCloseTo(level(1), 4)
+    expect(level(-2)).toBeCloseTo(level(1), 4)
   })
 })

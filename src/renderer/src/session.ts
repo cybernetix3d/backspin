@@ -2,6 +2,8 @@
 // loaded on each deck. One of these exists for the life of the window.
 import { savedOutput } from './outputChoice'
 import { decodeTrack } from '../../audio/decode'
+import { autoGainFor } from '../../audio/loudness'
+import { trackLoudness } from './loudnessStore'
 import { SamplerSlots } from './sampler'
 import { Engine } from '../../audio/engine'
 import { shiftGrid, type BeatGrid } from '../../audio/beatgrid'
@@ -27,6 +29,7 @@ const ZOOM_SAMPLES_PER_BUCKET = 256
 const OVERVIEW_POINTS = 2400
 const NOTICE_MS = 4500
 const MIXER_KEY = 'mixer-positions'
+const AUTO_GAIN_KEY = 'auto-gain'
 const MIXER_SAVE_MS = 500
 const HOT_CUES_KEY = 'hot-cues:'
 /** How far the beat grid was moved by hand for a file, in beats, within one 16-beat phrase. */
@@ -189,6 +192,11 @@ export class Session {
   /** The hot cues that went with `previous`, to put back if the load is refused. */
   private readonly previousCues: HotCues[] = [NO_HOT_CUES, NO_HOT_CUES]
   private readonly previousMemory: (readonly MemoryCue[])[] = [[], []]
+  /** Each deck's track loudness in dB, for auto gain, and the one before a load. */
+  private readonly loudness: (number | null)[] = [null, null]
+  private readonly previousLoudness: (number | null)[] = [null, null]
+  /** Auto gain: bring every track to the same loudness. Remembered between sessions. */
+  autoGain = localStorage.getItem(AUTO_GAIN_KEY) !== 'off'
   private readonly noticeTimer: (ReturnType<typeof setTimeout> | null)[] = [null, null]
   private readonly peaksWorker = new PeaksWorker()
   private readonly peaksWaiting = new Map<
@@ -270,6 +278,8 @@ export class Session {
       session.patchDeck(deck, { track })
       session.perf.trackLoaded(deck, track?.grid ?? null, session.previousCues[deck])
       session.perf.setMemoryCues(deck, session.previousMemory[deck])
+      session.loudness[deck] = session.previousLoudness[deck]
+      session.sendAutoGain(deck)
       // The build pads go back to that track's drops and marks too.
       session.perf.builds.setTrack(
         deck,
@@ -390,6 +400,8 @@ export class Session {
     if (!decoded.ok)
       return fail(decoded.reason === 'too-long' ? NOTICES.tooLong : NOTICES.unreadable)
 
+    // Measured before the audio goes to the peaks worker, which takes it.
+    const loudness = trackLoudness(localStorage, path, decoded.channels, decoded.sampleRate)
     const known = this.library.track(path)
     const haveKey = known !== undefined && (known.key !== null || known.status === 'ready')
     let peaks: PeaksReply
@@ -413,6 +425,9 @@ export class Session {
       channels: peaks.channels,
       sampleRate: decoded.sampleRate
     })
+    this.previousLoudness[deck] = this.loudness[deck]
+    this.loudness[deck] = loudness
+    this.sendAutoGain(deck)
     // rekordbox's grid wins: it may have been corrected there.
     const found =
       rb !== null && rb.bpm !== null && rb.firstBeatSec !== null
@@ -447,6 +462,24 @@ export class Session {
         overview: peaks.overview
       }
     })
+  }
+
+  setAutoGain(on: boolean): void {
+    this.autoGain = on
+    localStorage.setItem(AUTO_GAIN_KEY, on ? 'on' : 'off')
+    this.sendAutoGain(0)
+    this.sendAutoGain(1)
+  }
+
+  /** The auto gain on a deck now, in dB, or null with no track or auto gain off. */
+  autoGainDb(deck: DeckId): number | null {
+    if (!this.autoGain || this.view.decks[deck].track === null) return null
+    return 20 * Math.log10(autoGainFor(this.loudness[deck]))
+  }
+
+  private sendAutoGain(deck: DeckId): void {
+    const gain = this.autoGain ? autoGainFor(this.loudness[deck]) : 1
+    this.engine.send({ type: 'autoGain', deck, gain })
   }
 
   private refuseIfPlaying(deck: DeckId): boolean {

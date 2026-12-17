@@ -3,6 +3,7 @@ import { BrowseBox } from './BrowseBox'
 import { OutputMenu } from './OutputMenu'
 import { PanelMenu } from './PanelMenu'
 import { QuantizeButton } from './QuantizeButton'
+import { AutoGainButton } from './AutoGainButton'
 import { TABS } from './layout'
 import { Panels } from './Panels'
 import { RecordButton } from './RecordButton'
@@ -92,6 +93,7 @@ function Screen({ session }: { session: Session }): React.JSX.Element {
           </span>
         ) : null}
         <QuantizeButton session={session} />
+        <AutoGainButton session={session} />
         <PanelMenu session={session} />
         <RecordButton session={session} />
       </header>

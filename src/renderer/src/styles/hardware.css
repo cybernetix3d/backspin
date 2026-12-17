@@ -107,6 +107,9 @@
 .c-quantize {
   --c: var(--bar);
 }
+.c-gain {
+  --c: var(--green);
+}
 .c-memory {
   --c: var(--bar);
 }

@@ -75,6 +75,10 @@ export class EngineCore {
       this.mixer.stopBuild(cmd.deck, cmd.soft)
       return true
     }
+    if (cmd.type === 'autoGain') {
+      this.mixer.setAutoGain(cmd.deck, cmd.gain)
+      return true
+    }
     if (cmd.type === 'load') return deck.load(cmd.channels, cmd.sampleRate)
     deck.apply(cmd)
     return true

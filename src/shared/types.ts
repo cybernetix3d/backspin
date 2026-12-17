@@ -74,6 +74,11 @@ export type EngineCommand =
    * the pitch. Off, pitch follows the rate as on a turntable.
    */
   | { type: 'keyLock'; deck: DeckId; on: boolean }
+  /**
+   * Auto gain: a level for the track, applied with the trim, that brings it to the same
+   * loudness as the others. 1 leaves it as it is. The trim knob keeps working on top.
+   */
+  | { type: 'autoGain'; deck: DeckId; gain: number }
   /** Moves the deck's key by whole semitones, -12 to 12, without changing the tempo. 0 = the track's own key. */
   | { type: 'keyShift'; deck: DeckId; semitones: number }
   /** Puts a sound into one of the 8 sampler slots (0-7), replacing what was there. */

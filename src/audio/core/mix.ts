@@ -95,6 +95,9 @@ export class Mixer {
   private readonly masterLimit: Limiter
   private readonly phonesLimit: Limiter
   private glide = 0
+  /** Each deck's auto gain, applied with its trim. */
+  private readonly autoGain = [1, 1]
+  private positions: MixerPositions = neutralMixer(1)
   private masterToPhones = 1
   private masterToPhonesNow = 1
   private spare = new Float32Array(0)
@@ -126,11 +129,18 @@ export class Mixer {
     this.channels[deck].build.off(soft)
   }
 
+  /** Auto gain for a deck's track; anything not a sensible level is taken as 1. */
+  setAutoGain(deck: DeckId, gain: number): void {
+    this.autoGain[deck] = Number.isFinite(gain) && gain > 0 && gain <= 8 ? gain : 1
+    this.set(this.positions)
+  }
+
   set(p: MixerPositions): void {
+    this.positions = p
     for (const deck of [0, 1] as const) {
       const knobs = p.channels[deck]
       const { target } = this.channels[deck]
-      const trim = trimGain(knobs.trim)
+      const trim = trimGain(knobs.trim) * this.autoGain[deck]
       target[0] = trim * eqGain(knobs.low) * (p.smartFader ? bassSwapGain(p.crossfader, deck) : 1)
       target[1] = trim * eqGain(knobs.mid)
       target[2] = trim * eqGain(knobs.high)

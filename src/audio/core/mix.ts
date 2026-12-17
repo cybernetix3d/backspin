@@ -5,13 +5,15 @@ import { DeckBuild } from './build'
 import { bassSwapGain, crossfaderGain, eqGain, faderGain, fromCentre, trimGain } from './curves'
 import { BandSplitter, Limiter, SweepFilter } from './dsp'
 import { DeckEffects } from './effects'
+import type { Sampler } from './sampler'
 import type { DeckTransport } from './transport'
 
 /** How quickly levels follow a knob: fast enough to feel direct, slow enough not to click. */
 const GLIDE_SEC = 0.004
 
 /** A glide only ever gets close to its target; this finishes the job, so silent means silent. */
-const settle = (now: number, target: number): number => (Math.abs(now - target) < 1e-6 ? target : now)
+const settle = (now: number, target: number): number =>
+  Math.abs(now - target) < 1e-6 ? target : now
 
 /** One deck's path: trim and EQ, then filter, then effects. Fader and headphone levels are applied when summing. */
 class Channel {
@@ -146,7 +148,8 @@ export class Mixer {
     return peak
   }
 
-  render(decks: [DeckTransport, DeckTransport], out: Float32Array[]): void {
+  /** With a sampler, it is mixed into the master after the faders and crossfader. */
+  render(decks: [DeckTransport, DeckTransport], out: Float32Array[], sampler?: Sampler): void {
     const n = out[0].length
     if (this.spare.length !== n) {
       this.spare = new Float32Array(n)
@@ -157,6 +160,8 @@ export class Mixer {
     const beforeB = decks[1].positionSec
     decks[0].process(a.l, a.r)
     decks[1].process(b.l, b.r)
+    a.effects.runPads(a.l, a.r, decks[0].speed)
+    b.effects.runPads(b.l, b.r, decks[1].speed)
     a.run(this.glide)
     b.run(this.glide)
     a.effects.run(a.l, a.r, decks[0].positionSec, decks[0].speed)
@@ -179,6 +184,8 @@ export class Mixer {
     }
     a.now[3] = settle(sendA, a.target[3])
     b.now[3] = settle(sendB, b.target[3])
+    // The master reaches the headphones below, so the sampler is heard there too.
+    sampler?.run(l, r)
     this.masterLimit.run(l, r)
     if (!phones) return
 

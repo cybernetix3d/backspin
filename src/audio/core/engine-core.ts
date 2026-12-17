@@ -1,29 +1,36 @@
 import type { EngineCommand, EngineState } from '../../shared/types'
 import { MasterTap } from './master-tap'
 import { Mixer } from './mix'
+import { Sampler } from './sampler'
 import { DeckTransport } from './transport'
 
 export const BLOCK_FRAMES = 128
 export const OUT_CHANNELS = 4
+/** A quantised sampler start this close to its beat plays at once instead. */
+const SAMPLE_SNAP_SEC = 0.03
 
 /**
  * The whole sound engine with no ties to any sound card or thread:
- * two decks, commands in, audio blocks and state out.
+ * two decks and the sampler, commands in, audio blocks and state out.
  * Hosted by the native output worker on Windows and by an audio worklet elsewhere.
  */
 export class EngineCore {
   readonly decks: [DeckTransport, DeckTransport]
   private readonly mixer: Mixer
+  private readonly sampler: Sampler
   private readonly planar: Float32Array[]
   private tap: MasterTap | null = null
   private rate: number
   /** Receives the master mix while recording. Set by whatever hosts the engine. */
   onRecorded: (samples: Float32Array, sampleRate: number, last: boolean) => void = () => {}
+  /** Receives which sampler slots are loaded and playing, whenever that changes. */
+  onSampler: (loaded: boolean[], playing: boolean[]) => void = () => {}
 
   constructor(outputSampleRate: number) {
     this.rate = outputSampleRate
     this.decks = [new DeckTransport(outputSampleRate), new DeckTransport(outputSampleRate)]
     this.mixer = new Mixer(outputSampleRate)
+    this.sampler = new Sampler(outputSampleRate)
     this.planar = []
     for (let c = 0; c < OUT_CHANNELS; c++) this.planar.push(new Float32Array(BLOCK_FRAMES))
   }
@@ -39,6 +46,7 @@ export class EngineCore {
     this.decks[0].setOutputRate(rate)
     this.decks[1].setOutputRate(rate)
     this.mixer.setRate(rate)
+    this.sampler.setRate(rate)
   }
 
   /** Returns false only when a load was refused. Malformed commands are ignored. */
@@ -48,8 +56,11 @@ export class EngineCore {
       this.mixer.set(cmd.positions)
       return true
     }
-    // The sampler commands (and key lock / key shift below) are still to be built.
-    if (!('deck' in cmd)) return true
+    if (!('deck' in cmd)) {
+      this.applySampler(cmd)
+      this.flushSampler()
+      return true
+    }
     const deck = this.decks[cmd.deck]
     if (deck === undefined) return true
     if (cmd.type === 'fx') {
@@ -69,6 +80,48 @@ export class EngineCore {
     return true
   }
 
+  private applySampler(cmd: EngineCommand): void {
+    const s = this.sampler
+    switch (cmd.type) {
+      case 'sampleLoad':
+        s.load(cmd.slot, cmd.channels, cmd.sampleRate)
+        return
+      case 'sampleClear':
+        s.clear(cmd.slot)
+        return
+      case 'samplePlay':
+        s.play(cmd.slot, cmd.grid === undefined ? 0 : this.framesToBeat(cmd.grid))
+        return
+      case 'sampleStop':
+        s.stop(cmd.slot)
+        return
+      case 'samplerVolume':
+        s.setVolume(cmd.level)
+        return
+    }
+  }
+
+  /**
+   * Output frames until the deck's next beat, or 0 to play at once: when the deck is not
+   * moving, or the beat is under SAMPLE_SNAP_SEC away.
+   */
+  private framesToBeat(grid: { deck: number; firstBeatSec: number; beatSec: number }): number {
+    const deck = this.decks[grid.deck as 0 | 1]
+    const tempo = deck?.tempo ?? 0
+    if (!(tempo > 0) || !(grid.beatSec > 0) || !Number.isFinite(grid.firstBeatSec)) return 0
+    const pos = deck.positionSec
+    const beat = Math.ceil((pos - grid.firstBeatSec) / grid.beatSec)
+    const away = (grid.firstBeatSec + beat * grid.beatSec - pos) / tempo
+    return away < SAMPLE_SNAP_SEC ? 0 : Math.round(away * this.rate)
+  }
+
+  /** Tells the host about the sampler if anything changed. */
+  private flushSampler(): void {
+    if (!this.sampler.changed) return
+    this.sampler.changed = false
+    this.onSampler(this.sampler.loaded, this.sampler.playing)
+  }
+
   /** Answers a stop straight away, even when no sound card is running. */
   record(on: boolean): void {
     if (on) {
@@ -86,14 +139,14 @@ export class EngineCore {
 
   /** Planar output: 2 or 4 channels of equal length. */
   render(out: Float32Array[]): void {
-    this.mixer.render(this.decks, out)
+    this.mixer.render(this.decks, out, this.sampler)
     this.tap?.push(out[0], out[1] ?? out[0])
   }
 
   /** Fills `buf` with BLOCK_FRAMES frames of 4 interleaved channels. */
   renderInterleaved(buf: Float32Array): void {
     const p = this.planar
-    this.mixer.render(this.decks, p)
+    this.mixer.render(this.decks, p, this.sampler)
     this.tap?.push(p[0], p[1])
     const a = p[0]
     const b = p[1]
@@ -107,7 +160,9 @@ export class EngineCore {
     }
   }
 
+  /** Also sends the sampler's news, if any: hosts call this often, off the render path. */
   state(): EngineState {
+    this.flushSampler()
     return [
       { ...this.decks[0].state(), level: this.mixer.takeLevel(0) },
       { ...this.decks[1].state(), level: this.mixer.takeLevel(1) }

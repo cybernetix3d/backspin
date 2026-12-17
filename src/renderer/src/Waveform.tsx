@@ -201,15 +201,28 @@ export function Overview({ session, deck, track }: Props): React.JSX.Element {
     if (playedRef.current !== null) playedRef.current.style.width = pct
   })
 
-  const jump = (ev: React.MouseEvent<HTMLDivElement>): void => {
+  // Click anywhere to jump there, or hold and drag through the track, playing or not.
+  const jump = (ev: React.PointerEvent<HTMLDivElement>): void => {
     const s = session.engine.state[deck]
-    if (track === null || s.playing) return
+    if (track === null || s.durationSec <= 0) return
     const box = ev.currentTarget.getBoundingClientRect()
-    session.seek(deck, ((ev.clientX - box.left) / box.width) * s.durationSec)
+    const fraction = Math.min(1, Math.max(0, (ev.clientX - box.left) / box.width))
+    session.seek(deck, fraction * s.durationSec)
   }
 
   return (
-    <div className="strip" onClick={jump}>
+    <div
+      className="strip"
+      title="Click or drag to move through the track"
+      onPointerDown={(ev) => {
+        if (ev.button !== 0) return
+        ev.currentTarget.setPointerCapture(ev.pointerId)
+        jump(ev)
+      }}
+      onPointerMove={(ev) => {
+        if (ev.currentTarget.hasPointerCapture(ev.pointerId)) jump(ev)
+      }}
+    >
       <canvas ref={canvasRef} aria-hidden="true" />
       {track !== null ? (
         <>

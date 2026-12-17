@@ -3,6 +3,7 @@ import { DeckGrid } from './DeckGrid'
 import { DeckStrip } from './DeckStrip'
 import { TABS, type PanelId } from './layout'
 import { LibraryPanel } from './LibraryPanel'
+import { deckAreaMin } from './panelSizes'
 import type { Session } from './session'
 
 /** With the library open on its own, the two decks' tracks stay in view above it. */
@@ -25,12 +26,13 @@ const PANELS: Record<PanelId, (props: { session: Session }) => React.JSX.Element
 /** Draws the areas of the open tab, with a bar to drag between the decks and the library. */
 export function Panels({ session }: { session: Session }): React.JSX.Element {
   const { layout } = session
-  const { tab, split } = useSyncExternalStore(layout.subscribe, layout.getView)
+  const { tab, split, arrangement } = useSyncExternalStore(layout.subscribe, layout.getView)
   const box = useRef<HTMLElement>(null)
   const panels = TABS.find((t) => t.id === tab)?.panels ?? []
   const resizable = panels.length > 1 && panels[0] === 'controller'
   const rows = resizable
-    ? `minmax(0, ${split}fr) 8px minmax(0, ${1 - split}fr)`
+    ? // The decks never squash below what their controls need; the library gives way.
+      `minmax(${deckAreaMin(arrangement)}px, ${split}fr) 8px minmax(140px, ${1 - split}fr)`
     : panels.length > 1
       ? 'auto minmax(0, 1fr)'
       : undefined

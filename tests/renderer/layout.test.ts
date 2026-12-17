@@ -92,7 +92,9 @@ test('a locked layout does not move or resize, but panels can still be shown', (
 test('no panel can be dragged down to nothing', () => {
   const l = new Layout(storage())
   l.setWidths([0, 9, -2])
-  expect(l.view.arrangement.widths).toEqual([0.3, 4, 0.3])
+  const [left, middle, right] = l.view.arrangement.widths
+  expect([left, right]).toEqual([0.3, 0.3])
+  expect(middle).toBeCloseTo(4)
 })
 
 test('putting the panels back keeps the lock', () => {
@@ -111,4 +113,50 @@ test('a saved arrangement that is missing a panel is not used', () => {
     arrangement: { columns: [['deck-a'], ['mixer'], ['deck-b']], widths: [1, 1, 1] }
   })
   expect(new Layout(storage(broken)).view.arrangement).toEqual(DEFAULT_ARRANGEMENT)
+})
+
+test('with mirroring on, sizing one side sizes the other the same', () => {
+  const l = new Layout(storage())
+  expect(l.view.arrangement.mirror).toBe(true)
+  // Widening the left column widens the right one too; the mixer gives up the room.
+  l.setWidths([1.3, 0.75, 1.2])
+  const [left, middle, right] = l.view.arrangement.widths
+  expect([left, right]).toEqual([1.3, 1.3])
+  expect(middle).toBeCloseTo(0.65)
+  l.setSizes({ 'pads-a': 1.4, 'deck-a': 0.75 })
+  expect(l.view.arrangement.sizes['pads-b']).toBe(1.4)
+  expect(l.view.arrangement.sizes['deck-b']).toBe(0.75)
+})
+
+test('with mirroring off, each side sizes on its own', () => {
+  const l = new Layout(storage())
+  l.setMirror(false)
+  l.setSizes({ 'pads-a': 1.4 })
+  expect(l.view.arrangement.sizes['pads-b']).toBe(1)
+  l.setWidths([1.5, 0.55, 1.2])
+  expect(l.view.arrangement.widths).toEqual([1.5, 0.55, 1.2])
+})
+
+test('turning mirroring back on makes deck B match deck A', () => {
+  const l = new Layout(storage())
+  l.setMirror(false)
+  l.setSizes({ 'pads-b': 2 })
+  l.setMirror(true)
+  expect(l.view.arrangement.sizes['pads-b']).toBe(l.view.arrangement.sizes['pads-a'])
+})
+
+test('an arrangement saved before mirroring existed comes back mirrored', () => {
+  const old = { ...DEFAULT_ARRANGEMENT } as Partial<typeof DEFAULT_ARRANGEMENT>
+  delete old.mirror
+  const s = storage(JSON.stringify({ tab: 'controller', split: 0.5, arrangement: old }))
+  expect(new Layout(s).view.arrangement.mirror).toBe(true)
+})
+
+test('a mirrored drag keeps following the column being dragged', () => {
+  const l = new Layout(storage())
+  // Each move during a drag is worked out from where the drag started.
+  l.setWidths([1.0, 1.05, 1.2], 0)
+  l.setWidths([0.9, 1.15, 1.2], 0)
+  const [left, , right] = l.view.arrangement.widths
+  expect([left, right]).toEqual([0.9, 0.9])
 })

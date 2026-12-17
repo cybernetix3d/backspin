@@ -206,6 +206,8 @@ body {
   grid-template-rows: minmax(0, 1fr);
   min-height: 0;
   padding: 10px;
+  /* On a window too small for every panel's controls, scroll rather than squash. */
+  overflow: auto;
 }
 .divider-bar {
   position: relative;
@@ -398,7 +400,6 @@ body {
 }
 /* Narrow decks keep every key, and lose the words around them. */
 @container deck (max-width: 600px) {
-  .grid-shift .housing-label,
   .state .word {
     display: none;
   }

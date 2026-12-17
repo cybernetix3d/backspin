@@ -40,6 +40,8 @@ export interface Arrangement {
   sizes: Record<DeckPanelId, number>
   hidden: DeckPanelId[]
   locked: boolean
+  /** Sizing one deck's side sizes the other side the same (2026-12-17, Tim). */
+  mirror: boolean
 }
 
 export const DEFAULT_ARRANGEMENT: Arrangement = {
@@ -53,7 +55,16 @@ export const DEFAULT_ARRANGEMENT: Arrangement = {
     mixer: 1
   },
   hidden: [],
-  locked: false
+  locked: false,
+  mirror: true
+}
+
+/** Each deck panel's twin on the other side, for mirrored sizing. */
+const TWIN: Partial<Record<DeckPanelId, DeckPanelId>> = {
+  'deck-a': 'deck-b',
+  'deck-b': 'deck-a',
+  'pads-a': 'pads-b',
+  'pads-b': 'pads-a'
 }
 
 /** No column or panel shrinks below this share, so none can be dragged away to nothing. */
@@ -123,18 +134,51 @@ export class Layout {
     this.arrange({ columns })
   }
 
-  setWidths(widths: number[]): void {
-    if (this.view.arrangement.locked || widths.length !== 3) return
-    this.arrange({ widths: widths.map(clampShare) })
+  /**
+   * `moved` is the outer column (0 or 2) being sized, which with mirroring on sets the
+   * other outer column too. Without it, the one that changed most counts as moved.
+   */
+  setWidths(widths: number[], moved?: 0 | 2): void {
+    const { locked, mirror, widths: was } = this.view.arrangement
+    if (locked || widths.length !== 3) return
+    let next = widths.map(clampShare)
+    if (mirror) {
+      // The outer column that moved sets both outer columns; the middle takes what is left.
+      const total = next[0] + next[1] + next[2]
+      const side = moved ?? (Math.abs(next[0] - was[0]) >= Math.abs(next[2] - was[2]) ? 0 : 2)
+      const outer = next[side]
+      const each = Math.min(outer, (total - SHARE_MIN) / 2)
+      next = [each, total - 2 * each, each]
+    }
+    this.arrange({ widths: next })
   }
 
   setSizes(sizes: Partial<Record<DeckPanelId, number>>): void {
-    if (this.view.arrangement.locked) return
+    const { locked, mirror } = this.view.arrangement
+    if (locked) return
     const next = { ...this.view.arrangement.sizes }
     for (const [id, size] of Object.entries(sizes) as [DeckPanelId, number][]) {
       next[id] = clampShare(size)
+      const twin = TWIN[id]
+      if (mirror && twin !== undefined && !(twin in sizes)) next[twin] = next[id]
     }
     this.arrange({ sizes: next })
+  }
+
+  /** Turning mirroring on makes deck B's side match deck A's straight away. */
+  setMirror(mirror: boolean): void {
+    if (!mirror) {
+      this.arrange({ mirror })
+      return
+    }
+    const { widths, sizes } = this.view.arrangement
+    const total = widths[0] + widths[1] + widths[2]
+    const side = Math.min(widths[0], (total - SHARE_MIN) / 2)
+    this.arrange({
+      mirror,
+      widths: [side, total - 2 * side, side],
+      sizes: { ...sizes, 'deck-b': sizes['deck-a'], 'pads-b': sizes['pads-a'] }
+    })
   }
 
   toggleHidden(id: DeckPanelId): void {
@@ -146,9 +190,10 @@ export class Layout {
     this.arrange({ locked })
   }
 
-  /** Back to the arrangement the app starts with, keeping the lock as it is. */
+  /** Back to the arrangement the app starts with, keeping the lock and mirror as they are. */
   resetArrangement(): void {
-    this.arrange({ ...DEFAULT_ARRANGEMENT, locked: this.view.arrangement.locked })
+    const { locked, mirror } = this.view.arrangement
+    this.arrange({ ...DEFAULT_ARRANGEMENT, locked, mirror })
   }
 
   subscribe = (cb: () => void): (() => void) => {
@@ -190,12 +235,30 @@ function readArrangement(raw: unknown): Arrangement | null {
   const widths =
     Array.isArray(a.widths) && a.widths.length === 3
       ? a.widths.map((w) => clampShare(Number(w)))
-      : DEFAULT_ARRANGEMENT.widths
+      : [...DEFAULT_ARRANGEMENT.widths]
   const sizes = { ...DEFAULT_ARRANGEMENT.sizes }
   for (const id of IDS) {
     const size = (a.sizes as Record<string, unknown> | undefined)?.[id]
     if (typeof size === 'number') sizes[id] = clampShare(size)
   }
   const hidden = Array.isArray(a.hidden) ? IDS.filter((id) => a.hidden?.includes(id)) : []
-  return { columns: columns as DeckPanelId[][], widths, sizes, hidden, locked: a.locked === true }
+  const mirror = a.mirror !== false
+  if (mirror) {
+    // Saved before mirroring, or edited by hand: deck B's side follows deck A's.
+    if (widths[0] !== widths[2]) {
+      const total = widths[0] + widths[1] + widths[2]
+      const side = Math.min(widths[0], (total - SHARE_MIN) / 2)
+      widths.splice(0, 3, side, total - 2 * side, side)
+    }
+    sizes['deck-b'] = sizes['deck-a']
+    sizes['pads-b'] = sizes['pads-a']
+  }
+  return {
+    columns: columns as DeckPanelId[][],
+    widths,
+    sizes,
+    hidden,
+    locked: a.locked === true,
+    mirror
+  }
 }

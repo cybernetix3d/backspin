@@ -195,7 +195,7 @@ export function DeckStrip({ session, deck, view, children }: Props): React.JSX.E
               : 'Move the beat grid and its red bar markers. Kept for this track.'
           }
         >
-          <span className="housing-label">Grid</span>
+          <span className="housing-label">Beat grid</span>
           <span className="housing">
             {GRID_MOVES.map(([beats, text, label]) => (
               <button

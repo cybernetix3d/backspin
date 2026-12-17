@@ -84,4 +84,6 @@ Filter and limiter maths, smoothing times, meter speed, file layout.
 
 ## Changed after Tim first saw it (2026-12-16)
 
-The on-screen mixer is drawn like the FLX4's own mixer section: pots with their values, in the hardware's layout. It also shows the mic, headphone and master level knobs (the app assumes the hardware acts on those itself), and the master cue button now works. Still display only.
+The on-screen mixer is drawn like the FLX4's own mixer section: pots with their values, in the hardware's layout. It also shows the mic, headphone and master level knobs (the app assumes the hardware acts on those itself), and the master cue button now works.
+
+Added 2026-12-17: the knobs and faders can also be dragged with the mouse, as a backup (up or down for knobs and channel faders, sideways for the crossfader, double-click puts a knob back to centre). A drag counts as the hardware moving, so the next move of the real control takes over from wherever it is. The master, headphone and mic level knobs act inside the FLX4, so they still only show. The tempo faders on the decks drag the same way.

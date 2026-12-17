@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, test } from 'vitest'
+import { shiftGrid } from '../../src/audio/beatgrid'
 import { BuildControl, type SavedDrops } from '../../src/controller/build'
 import { BUILD_PADS } from '../../src/shared/build'
 import type { DeckState, EngineCommand } from '../../src/shared/types'
@@ -69,6 +70,14 @@ describe('arming', () => {
     expect(b.view(0).armed?.pad).toBe(5)
   })
 
+  test('a pad pressed just after the drop arms the next one', () => {
+    b.press(0, 0, false, 30)
+    // The engine has cut, but the controller has not heard yet.
+    b.press(0, 5, false, 64.3)
+    expect(builds()[1]).toMatchObject({ dropSec: 160, recipe: BUILD_PADS[5] })
+    expect(b.view(0).armed?.dropSec).toBe(160)
+  })
+
   test('no grid or no drop ahead', () => {
     b.press(0, 0, false, 170)
     b.setTrack(1, null, [64], none)
@@ -126,25 +135,80 @@ describe('marking', () => {
     expect(b.view(0).drops.map((f) => f.sec)).toEqual([66.5, 160])
   })
 
-  test('a grid shift cancels an armed build softly', () => {
+  test('a grid shift that moves the armed drop cancels the build softly', () => {
     b.press(0, 0, false, 30)
     sent = []
-    b.setFound(0, grid, [64, 160])
+    b.setFound(0, grid, [64.5, 160])
     expect(sent).toEqual([{ type: 'buildOff', deck: 0, soft: true }])
     expect(b.view(0).armed).toBeNull()
   })
 
-  test('a grid shift moves marks to the nearest beat and saves them', () => {
+  test('a grid shift that leaves the armed drop where it was keeps the build', () => {
+    b.press(0, 0, false, 30)
+    sent = []
+    b.setFound(0, { bpm: 120, firstBeatSec: 0, firstBarSec: 0.5 }, [64, 160])
+    expect(sent).toEqual([])
+    expect(b.view(0).armed).toEqual({ pad: 0, startSec: 48, dropSec: 64 })
+  })
+
+  test('a grid shift shows marks on the nearest beat, and keeps them as placed', () => {
     b.setTrack(0, grid, [], { marks: [97.5], rejected: [] })
     // Half a beat later: the beats now fall on the quarter seconds.
     b.setFound(0, { bpm: 120, firstBeatSec: 0.25, firstBarSec: 0.25 }, [])
-    expect(saved.at(-1)).toEqual({ marks: [97.75], rejected: [] })
+    expect(b.view(0).drops).toEqual([{ sec: 97.75, marked: true }])
+    expect(saved).toEqual([])
   })
 
   test('a one-beat grid shift leaves marks where they are', () => {
     b.setTrack(0, grid, [], { marks: [97.5], rejected: [] })
     b.setFound(0, { bpm: 120, firstBeatSec: 0, firstBarSec: 0.5 }, [])
-    expect(saved.at(-1)).toEqual({ marks: [97.5], rejected: [] })
+    expect(b.view(0).drops).toEqual([{ sec: 97.5, marked: true }])
+  })
+
+  test('a mark is back where it was after a half-beat shift there and back', () => {
+    b.setTrack(0, grid, [], none)
+    b.press(0, 0, true, 10)
+    const there = shiftGrid({ ...grid, firstBarSec: 0 }, 0.5)
+    b.setFound(0, there, [])
+    b.setFound(0, shiftGrid(there, -0.5), [])
+    expect(b.view(0).drops).toEqual([{ sec: 10, marked: true }])
+    expect(saved.at(-1)).toEqual({ marks: [10], rejected: [] })
+  })
+
+  test('a mark shown on a shifted grid can be taken away', () => {
+    b.setTrack(0, grid, [], { marks: [10], rejected: [] })
+    b.setFound(0, { bpm: 120, firstBeatSec: 0.25, firstBarSec: 0.25 }, [])
+    b.press(0, 0, true, 10.3)
+    expect(b.view(0).drops).toEqual([])
+    expect(saved.at(-1)).toEqual({ marks: [], rejected: [] })
+  })
+
+  test('saved marks show on the nearest beat of the grid they load with', () => {
+    b.setTrack(0, grid, [], { marks: [97.3], rejected: [] })
+    expect(b.view(0).drops).toEqual([{ sec: 97.5, marked: true }])
+  })
+
+  test('throwing out the armed drop cancels the build softly', () => {
+    b.press(0, 0, false, 30)
+    sent = []
+    b.press(0, 0, true, 64.2)
+    expect(sent).toEqual([{ type: 'buildOff', deck: 0, soft: true }])
+    expect(b.view(0).armed).toBeNull()
+    // A mark put down after is not armed by itself.
+    b.press(0, 0, true, 63)
+    expect(b.view(0).drops.map((f) => f.sec)).toEqual([63, 160])
+    expect(sent).toHaveLength(1)
+    expect(b.view(0).armed).toBeNull()
+  })
+
+  test('taking away the armed mark moves the build to a mark close after it', () => {
+    b.setTrack(0, grid, [64, 160], { marks: [64, 67], rejected: [] })
+    b.press(0, 2, false, 30)
+    sent = []
+    b.press(0, 0, true, 64.2)
+    expect(sent).toHaveLength(1)
+    expect(builds()[0]).toMatchObject({ recipe: BUILD_PADS[2], dropSec: 67, startSec: 51 })
+    expect(b.view(0).armed).toEqual({ pad: 2, startSec: 51, dropSec: 67 })
   })
 })
 

@@ -6,7 +6,7 @@ import { JOG_TICKS_PER_REV } from '../../src/controller/flx4'
 import type { DeckState, EngineCommand, EngineState } from '../../src/shared/types'
 
 function deck(over: Partial<DeckState> = {}): DeckState {
-  return { loaded: true, playing: false, positionSec: 10, durationSec: 300, cueSec: 0, rate: 1, scratching: false, looping: false, loopStartSec: 0, loopEndSec: 0, level: 0, ...over }
+  return { loaded: true, playing: false, positionSec: 10, durationSec: 300, cueSec: 0, rate: 1, scratching: false, looping: false, loopStartSec: 0, loopEndSec: 0, level: 0, keyLock: false, keyShift: 0, ...over }
 }
 function st(a: Partial<DeckState> = {}, b: Partial<DeckState> = {}): EngineState {
   return [deck(a), deck(b)]

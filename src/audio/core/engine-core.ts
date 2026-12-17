@@ -48,6 +48,8 @@ export class EngineCore {
       this.mixer.set(cmd.positions)
       return true
     }
+    // The sampler commands (and key lock / key shift below) are still to be built.
+    if (!('deck' in cmd)) return true
     const deck = this.decks[cmd.deck]
     if (deck === undefined) return true
     if (cmd.type === 'fx') {

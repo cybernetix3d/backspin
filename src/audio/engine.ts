@@ -49,7 +49,9 @@ const EMPTY_DECK = {
   looping: false,
   loopStartSec: 0,
   loopEndSec: 0,
-  level: 0
+  level: 0,
+  keyLock: false,
+  keyShift: 0
 }
 
 export interface EngineOptions {

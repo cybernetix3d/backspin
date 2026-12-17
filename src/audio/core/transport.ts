@@ -340,7 +340,9 @@ export class DeckTransport {
       scratching: this.scratching,
       looping: this.looping,
       loopStartSec: loaded ? this.loopStart / sr : 0,
-      loopEndSec: loaded ? this.loopEnd / sr : 0
+      loopEndSec: loaded ? this.loopEnd / sr : 0,
+      keyLock: false,
+      keyShift: 0
     }
   }
 

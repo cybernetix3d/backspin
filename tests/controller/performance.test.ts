@@ -6,7 +6,7 @@ import type { DeckState, EngineCommand, EngineState } from '../../src/shared/typ
 const none = Array<null>(8).fill(null)
 const deck = (over: Partial<DeckState> = {}): DeckState => ({
   loaded: true, playing: true, positionSec: 10, durationSec: 300, cueSec: 0, rate: 1,
-  scratching: false, looping: false, loopStartSec: 0, loopEndSec: 0, level: 0, ...over
+  scratching: false, looping: false, loopStartSec: 0, loopEndSec: 0, level: 0, keyLock: false, keyShift: 0, ...over
 })
 const st = (a: Partial<DeckState> = {}, b: Partial<DeckState> = {}): EngineState => [deck(a), deck(b)]
 

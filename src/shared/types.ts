@@ -61,6 +61,27 @@ export type EngineCommand =
   | { type: 'buildOff'; deck: DeckId; soft: boolean }
   /** Every knob, fader and headphone button at once. */
   | { type: 'mixer'; positions: MixerPositions }
+  /**
+   * Key lock (rekordbox's MASTER TEMPO): on, changing the rate changes the tempo but not
+   * the pitch. Off, pitch follows the rate as on a turntable.
+   */
+  | { type: 'keyLock'; deck: DeckId; on: boolean }
+  /** Moves the deck's key by whole semitones, -12 to 12, without changing the tempo. 0 = the track's own key. */
+  | { type: 'keyShift'; deck: DeckId; semitones: number }
+  /** Puts a sound into one of the 8 sampler slots (0-7), replacing what was there. */
+  | { type: 'sampleLoad'; slot: number; channels: Float32Array[]; sampleRate: number }
+  /** Empties a sampler slot. */
+  | { type: 'sampleClear'; slot: number }
+  /**
+   * Plays a sampler slot from its start, straight to the master (and the headphones when
+   * the sampler cue is on). Playing a slot that is already playing restarts it. With
+   * `grid`, it starts on that deck's next beat instead of at once (quantize), unless the
+   * beat is less than 30 ms away.
+   */
+  | { type: 'samplePlay'; slot: number; grid?: { deck: DeckId; firstBeatSec: number; beatSec: number } }
+  | { type: 'sampleStop'; slot: number }
+  /** The sampler's level into the master, 0 to 1. */
+  | { type: 'samplerVolume'; level: number }
 
 export interface DeckState {
   loaded: boolean
@@ -76,6 +97,10 @@ export interface DeckState {
   loopEndSec: number
   /** Loudest sample since the last report, after trim, EQ and filter. 1 = full level. */
   level: number
+  /** Key lock (master tempo) is on. */
+  keyLock: boolean
+  /** Semitones the key is moved by, -12 to 12. */
+  keyShift: number
 }
 
 export type EngineState = [DeckState, DeckState]
@@ -118,6 +143,8 @@ export type EngineEvent =
   | { type: 'state'; state: EngineState }
   | { type: 'output'; info: OutputInfo | null; reason: string }
   | { type: 'loadRefused'; deck: DeckId }
+  /** Which of the 8 sampler slots are loaded and which are sounding. Sent when either changes. */
+  | { type: 'sampler'; loaded: boolean[]; playing: boolean[] }
   /** The sound outputs there are, by name. */
   | { type: 'outputs'; names: string[] }
   /** A piece of the master mix, left and right interleaved. `last` comes once, after recording is stopped. */

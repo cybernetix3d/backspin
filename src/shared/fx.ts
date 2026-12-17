@@ -1,6 +1,19 @@
-export type FxKind = 'echo' | 'reverb' | 'flanger' | 'trans'
+/**
+ * 'roll' repeats the last `beats` of the track while held (beat roll, the track keeps going
+ * underneath and carries on where it would have been). 'brake' slows the deck to a stop
+ * over `beats` like a turntable switched off, and comes back in time when released. Both
+ * are pad effects only (PAD FX 2), so they are not in FX_KINDS, the Beat FX list.
+ */
+export type FxKind = 'echo' | 'reverb' | 'flanger' | 'trans' | 'roll' | 'brake'
 export const FX_KINDS: readonly FxKind[] = ['echo', 'reverb', 'flanger', 'trans']
-export const FX_NAMES: Record<FxKind, string> = { echo: 'Echo', reverb: 'Reverb', flanger: 'Flanger', trans: 'Trans' }
+export const FX_NAMES: Record<FxKind, string> = {
+  echo: 'Echo',
+  reverb: 'Reverb',
+  flanger: 'Flanger',
+  trans: 'Trans',
+  roll: 'Roll',
+  brake: 'Brake'
+}
 export const FX_BEATS: readonly number[] = [0.25, 0.5, 1, 2, 4]
 
 export interface FxSetting {

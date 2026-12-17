@@ -5,6 +5,7 @@ import type {
   ImportResult,
   LibraryChange,
   LibraryContents,
+  OwnGrid,
   RekordboxCues
 } from '../shared/library'
 
@@ -31,6 +32,36 @@ const api = {
       ipcRenderer.invoke('library:importRekordbox', path),
     rekordboxCues: (path: string): Promise<RekordboxCues | null> =>
       ipcRenderer.invoke('library:rekordboxCues', path),
+    ownGrid: (path: string): Promise<OwnGrid | null> => ipcRenderer.invoke('library:ownGrid', path),
+    /** Null forgets it. The key is left as it is unless given. False for locked tracks. */
+    setGrid: (path: string, grid: OwnGrid | null, key?: number | null): Promise<boolean> =>
+      ipcRenderer.invoke('library:setGrid', path, grid, key),
+    setLocked: (paths: string[], locked: boolean): Promise<void> =>
+      ipcRenderer.invoke('library:setLocked', paths, locked),
+    setPlayed: (path: string): Promise<void> => ipcRenderer.invoke('library:setPlayed', path),
+    clearPlayed: (): Promise<void> => ipcRenderer.invoke('library:clearPlayed'),
+    /** Out of the library. The files stay where they are. */
+    removeTracks: (paths: string[]): Promise<void> =>
+      ipcRenderer.invoke('library:removeTracks', paths),
+    /** Moves the files to the recycle bin. Returns how many went. */
+    trash: (paths: string[]): Promise<number> => ipcRenderer.invoke('library:trash', paths),
+    /** Shows the file in Explorer or Finder. */
+    show: (path: string): Promise<void> => ipcRenderer.invoke('library:show', path),
+    createPlaylist: (name: string, paths: string[] = []): Promise<number> =>
+      ipcRenderer.invoke('library:createPlaylist', name, paths),
+    renamePlaylist: (id: number, name: string): Promise<boolean> =>
+      ipcRenderer.invoke('library:renamePlaylist', id, name),
+    deletePlaylist: (id: number): Promise<boolean> =>
+      ipcRenderer.invoke('library:deletePlaylist', id),
+    addToPlaylist: (id: number, paths: string[]): Promise<number> =>
+      ipcRenderer.invoke('library:addToPlaylist', id, paths),
+    removeFromPlaylist: (id: number, paths: string[]): Promise<number> =>
+      ipcRenderer.invoke('library:removeFromPlaylist', id, paths),
+    /** Moves or adds tracks to just before `before`, or to the end for null. */
+    placeInPlaylist: (id: number, paths: string[], before: string | null): Promise<boolean> =>
+      ipcRenderer.invoke('library:placeInPlaylist', id, paths, before),
+    copyPlaylist: (id: number): Promise<number | null> =>
+      ipcRenderer.invoke('library:copyPlaylist', id),
     onChange: (cb: (change: LibraryChange) => void): void => {
       ipcRenderer.on('library:changed', (_event, change: LibraryChange) => cb(change))
     }

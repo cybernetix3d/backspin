@@ -14,7 +14,7 @@ import { basename, extname, join } from 'path'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import { parseFile } from 'music-metadata'
 import { parseKey } from '../shared/key'
-import type { Analysis, ImportResult } from '../shared/library'
+import type { Analysis, ImportResult, OwnGrid } from '../shared/library'
 import { parseRekordboxXml } from '../shared/rekordbox'
 import { AUDIO_EXTENSIONS } from '../shared/types'
 import icon from '../../resources/icon.png?asset'
@@ -60,6 +60,16 @@ async function readTags(path: string): Promise<Tags> {
     durationSec: format.duration,
     art: smallCover(common.picture?.[0]?.data)
   }
+}
+
+/** A grid sent by the window, or null if it is not one. */
+function ownGrid(v: unknown): OwnGrid | null {
+  if (typeof v !== 'object' || v === null) return null
+  const { bpm, firstBeatSec, firstBarSec } = v as Record<string, unknown>
+  const time = (t: unknown): number | null =>
+    typeof t === 'number' && Number.isFinite(t) ? t : null
+  if (typeof bpm !== 'number' || !(bpm > 0 && bpm < 1000)) return null
+  return { bpm, firstBeatSec: time(firstBeatSec), firstBarSec: time(firstBarSec) }
 }
 
 /** Opens the library and answers the window's requests about it. */
@@ -117,6 +127,69 @@ function startLibrary(): void {
   ipcMain.handle('library:rekordboxCues', (_event, path: unknown) =>
     library.rekordboxCues(String(path))
   )
+
+  // Tempo and beat grid set in Backspin, locking, and played marks.
+  ipcMain.handle('library:ownGrid', (_event, path: unknown) => library.ownGrid(String(path)))
+  ipcMain.handle('library:setGrid', (_event, path: unknown, grid: unknown, key: unknown) =>
+    library.setGrid(
+      String(path),
+      ownGrid(grid),
+      key === undefined ? undefined : typeof key === 'number' ? key : null
+    )
+  )
+  ipcMain.handle('library:setLocked', (_event, paths: unknown, locked: unknown) =>
+    library.setLocked(strings(paths), locked === true)
+  )
+  ipcMain.handle('library:setPlayed', (_event, path: unknown) =>
+    library.setPlayed(String(path), Date.now())
+  )
+  ipcMain.handle('library:clearPlayed', () => library.clearPlayed())
+
+  // Tracks: out of the library, into the recycle bin, or shown where they are.
+  ipcMain.handle('library:removeTracks', (_event, paths: unknown) =>
+    library.removeTracks(strings(paths), true)
+  )
+  ipcMain.handle('library:trash', async (_event, paths: unknown) => {
+    const done: string[] = []
+    for (const path of strings(paths)) {
+      if (!library.has(path)) continue
+      try {
+        await shell.trashItem(path)
+        done.push(path)
+      } catch (err) {
+        console.error('[library] could not move to the recycle bin:', err)
+      }
+    }
+    library.removeTracks(done, false)
+    return done.length
+  })
+  ipcMain.handle('library:show', (_event, path: unknown) => {
+    if (typeof path === 'string' && library.has(path)) shell.showItemInFolder(path)
+  })
+
+  // The user's own playlists. Imported ones cannot be changed.
+  const id = (v: unknown): number => (typeof v === 'number' ? v : -1)
+  ipcMain.handle('library:createPlaylist', (_event, name: unknown, paths: unknown) =>
+    library.createPlaylist(String(name), strings(paths))
+  )
+  ipcMain.handle('library:renamePlaylist', (_event, list: unknown, name: unknown) =>
+    library.renamePlaylist(id(list), String(name))
+  )
+  ipcMain.handle('library:deletePlaylist', (_event, list: unknown) =>
+    library.deletePlaylist(id(list))
+  )
+  ipcMain.handle('library:addToPlaylist', (_event, list: unknown, paths: unknown) =>
+    library.addToPlaylist(id(list), strings(paths))
+  )
+  ipcMain.handle('library:removeFromPlaylist', (_event, list: unknown, paths: unknown) =>
+    library.removeFromPlaylist(id(list), strings(paths))
+  )
+  ipcMain.handle(
+    'library:placeInPlaylist',
+    (_event, list: unknown, paths: unknown, before: unknown) =>
+      library.placeInPlaylist(id(list), strings(paths), typeof before === 'string' ? before : null)
+  )
+  ipcMain.handle('library:copyPlaylist', (_event, list: unknown) => library.copyPlaylist(id(list)))
   app.on('will-quit', () => library.close())
 }
 

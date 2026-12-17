@@ -13,6 +13,7 @@ import {
   type LibraryContents,
   type LibraryFolder,
   type LibraryTrack,
+  type OwnGrid,
   type Playlist,
   type RekordboxCues,
   type TrackStatus
@@ -48,9 +49,13 @@ const VERSION = 2
  * tempo and key win over Backspin's own, as they may have been corrected there.
  */
 const SELECT_TRACKS = `SELECT t.path, title, artist, album, genre, year, format,
-  COALESCE(rb.key, t.key) AS key, durationSec, COALESCE(rb.bpm, t.bpm) AS bpm,
-  addedAt, version, status, preview, art IS NOT NULL AS hasArt
-  FROM tracks t LEFT JOIN rb_tracks rb ON rb.path = t.path`
+  COALESCE(m.key, rb.key, t.key) AS key, durationSec, COALESCE(m.bpm, rb.bpm, t.bpm) AS bpm,
+  addedAt, version, status, preview, art IS NOT NULL AS hasArt,
+  COALESCE(m.locked, 0) AS locked, m.playedAt AS playedAt
+  FROM tracks t LEFT JOIN rb_tracks rb ON rb.path = t.path
+  LEFT JOIN track_marks m ON m.path = t.path`
+/** Where the user's own playlists come from, as opposed to imported ones. */
+const OWN = 'own'
 /** Kept when the tracks table is read again from the files (see VERSION). */
 const KEPT_SCHEMA = `
   CREATE TABLE IF NOT EXISTS files (path TEXT PRIMARY KEY);
@@ -74,6 +79,16 @@ const KEPT_SCHEMA = `
     path TEXT NOT NULL
   );
   CREATE INDEX IF NOT EXISTS playlist_tracks_by_playlist ON playlist_tracks (playlist, position);
+  CREATE TABLE IF NOT EXISTS track_marks (
+    path TEXT PRIMARY KEY,
+    locked INTEGER NOT NULL DEFAULT 0,
+    bpm REAL,
+    firstBeatSec REAL,
+    firstBarSec REAL,
+    key INTEGER,
+    playedAt REAL
+  );
+  CREATE TABLE IF NOT EXISTS hidden (path TEXT PRIMARY KEY);
 `
 const SCHEMA = `
   CREATE TABLE IF NOT EXISTS folders (path TEXT PRIMARY KEY);
@@ -114,7 +129,9 @@ function toTrack(row: Row): LibraryTrack {
     addedAt: Number(row.addedAt),
     version: String(row.version),
     status: row.status as TrackStatus,
-    preview: row.preview as Uint8Array | null
+    preview: row.preview as Uint8Array | null,
+    locked: row.locked === 1,
+    playedAt: row.playedAt === null || row.playedAt === undefined ? null : Number(row.playedAt)
   }
 }
 
@@ -131,6 +148,11 @@ async function found1(path: string): Promise<FoundFile | null> {
   } catch {
     return null
   }
+}
+
+/** A playlist's name, tidied. Never empty. */
+function playlistName(name: string): string {
+  return name.trim().slice(0, 200) || 'Untitled playlist'
 }
 
 export function isAudioPath(path: string): boolean {
@@ -193,6 +215,9 @@ export class Library {
       )
       if (!isFolder) continue
       this.db.prepare('INSERT OR IGNORE INTO folders (path) VALUES (?)').run(path)
+      // Adding a folder again brings back the tracks in it that were taken out of the library.
+      const unhide = this.db.prepare('DELETE FROM hidden WHERE path = ?')
+      for (const p of this.hiddenPaths()) if (isInside(p, path)) unhide.run(p)
       added.push(path)
     }
     if (added.length === 0) return
@@ -239,9 +264,293 @@ export class Library {
       )
       .run(a.status, a.bpm, a.key, a.preview, a.durationSec, path, version)
     if (Number(done.changes) === 0) return false
+    // A locked track that had no tempo yet keeps the first one found, whatever comes later.
+    this.db
+      .prepare(
+        'UPDATE track_marks SET bpm = COALESCE(bpm, ?), key = COALESCE(key, ?) WHERE path = ? AND locked = 1'
+      )
+      .run(a.bpm, a.key, path)
     const row = this.db.prepare(`${SELECT_TRACKS} WHERE t.path = ?`).get(path)
     if (row !== undefined) this.changed({ tracks: [toTrack(row)] })
     return true
+  }
+
+  /** True for files in the library, so the window can only act on those. */
+  has(path: string): boolean {
+    return this.db.prepare('SELECT 1 FROM tracks WHERE path = ?').get(path) !== undefined
+  }
+
+  // ---- tempo and beat grid set in Backspin ----
+
+  ownGrid(path: string): OwnGrid | null {
+    const row = this.db
+      .prepare('SELECT bpm, firstBeatSec, firstBarSec FROM track_marks WHERE path = ?')
+      .get(path)
+    if (row === undefined || row.bpm === null) return null
+    return {
+      bpm: Number(row.bpm),
+      firstBeatSec: row.firstBeatSec === null ? null : Number(row.firstBeatSec),
+      firstBarSec: row.firstBarSec === null ? null : Number(row.firstBarSec)
+    }
+  }
+
+  /**
+   * Keeps a tempo and grid worked out or set in Backspin, or forgets it for null. The key is
+   * changed too unless it is left out. Refused for locked tracks and ones not in the library.
+   */
+  setGrid(path: string, grid: OwnGrid | null, key?: number | null): boolean {
+    if (!this.has(path) || this.isLocked(path)) return false
+    this.mark(path)
+    this.db
+      .prepare('UPDATE track_marks SET bpm = ?, firstBeatSec = ?, firstBarSec = ? WHERE path = ?')
+      .run(grid?.bpm ?? null, grid?.firstBeatSec ?? null, grid?.firstBarSec ?? null, path)
+    if (key !== undefined) {
+      this.db.prepare('UPDATE track_marks SET key = ? WHERE path = ?').run(key, path)
+    }
+    this.emit([path])
+    return true
+  }
+
+  /**
+   * A locked track keeps the tempo and key it shows now, even if rekordbox or a newer version
+   * of Backspin would say otherwise. Unlocking lets them through again, unless they were set
+   * in Backspin.
+   */
+  setLocked(paths: string[], locked: boolean): void {
+    const known = paths.filter((p) => this.has(p))
+    const freeze = this.db.prepare(
+      `UPDATE track_marks SET locked = 1,
+         bpm = COALESCE(bpm, (SELECT COALESCE(rb.bpm, t.bpm) FROM tracks t
+           LEFT JOIN rb_tracks rb ON rb.path = t.path WHERE t.path = track_marks.path)),
+         key = COALESCE(key, (SELECT COALESCE(rb.key, t.key) FROM tracks t
+           LEFT JOIN rb_tracks rb ON rb.path = t.path WHERE t.path = track_marks.path))
+       WHERE path = ?`
+    )
+    const thaw = this.db.prepare(
+      `UPDATE track_marks SET locked = 0,
+         bpm = CASE WHEN firstBeatSec IS NULL THEN NULL ELSE bpm END,
+         key = CASE WHEN firstBeatSec IS NULL THEN NULL ELSE key END
+       WHERE path = ? AND locked = 1`
+    )
+    this.together(() => {
+      for (const p of known) {
+        this.mark(p)
+        ;(locked ? freeze : thaw).run(p)
+      }
+    })
+    this.emit(known)
+  }
+
+  private isLocked(path: string): boolean {
+    return (
+      this.db.prepare('SELECT 1 FROM track_marks WHERE path = ? AND locked = 1').get(path) !==
+      undefined
+    )
+  }
+
+  /** Makes sure the track has a row of marks. */
+  private mark(path: string): void {
+    this.db.prepare('INSERT OR IGNORE INTO track_marks (path) VALUES (?)').run(path)
+  }
+
+  // ---- played tracks ----
+
+  /** `at` is a time in ms. */
+  setPlayed(path: string, at: number): void {
+    if (!this.has(path)) return
+    this.mark(path)
+    this.db.prepare('UPDATE track_marks SET playedAt = ? WHERE path = ?').run(at, path)
+    this.emit([path])
+  }
+
+  clearPlayed(): void {
+    const paths = this.db
+      .prepare('SELECT path FROM track_marks WHERE playedAt IS NOT NULL')
+      .all()
+      .map((r) => String(r.path))
+    this.db.exec('UPDATE track_marks SET playedAt = NULL')
+    this.emit(paths)
+  }
+
+  // ---- taking tracks out ----
+
+  /**
+   * Takes tracks out of the library and the user's own playlists. The files are not touched.
+   * Hidden ones stay out when their folder is looked through again, until it is added again.
+   */
+  removeTracks(paths: string[], hide: boolean): void {
+    const known = paths.filter((p) => this.has(p))
+    if (known.length === 0) return
+    const hideOne = this.db.prepare('INSERT OR IGNORE INTO hidden (path) VALUES (?)')
+    const unlist = this.db.prepare(
+      `DELETE FROM playlist_tracks WHERE path = ?
+       AND playlist IN (SELECT id FROM playlists WHERE source = '${OWN}')`
+    )
+    const unfile = this.db.prepare('DELETE FROM files WHERE path = ?')
+    this.together(() => {
+      for (const p of known) {
+        if (hide) hideOne.run(p)
+        unlist.run(p)
+        unfile.run(p)
+      }
+    })
+    this.forget(known)
+    this.changed({ removed: known, playlists: this.playlists(), missing: this.missingTracks() })
+  }
+
+  private hiddenPaths(): string[] {
+    return this.db
+      .prepare('SELECT path FROM hidden')
+      .all()
+      .map((r) => String(r.path))
+  }
+
+  // ---- the user's own playlists ----
+
+  /** Adds a playlist after the others, with these tracks in it. Returns its id. */
+  createPlaylist(name: string, paths: string[] = []): number {
+    const position = Number(
+      this.db
+        .prepare(
+          `SELECT COALESCE(MAX(position) + 1, 0) AS next FROM playlists WHERE source = '${OWN}'`
+        )
+        .get()?.next ?? 0
+    )
+    const id = Number(
+      this.db
+        .prepare(
+          `INSERT INTO playlists (parent, position, name, folder, source) VALUES (NULL, ?, ?, 0, '${OWN}')`
+        )
+        .run(position, playlistName(name)).lastInsertRowid
+    )
+    this.addEntries(id, paths)
+    this.changed({ playlists: this.playlists() })
+    return id
+  }
+
+  /** Only the user's own playlists can be changed. */
+  renamePlaylist(id: number, name: string): boolean {
+    if (!this.isOwn(id)) return false
+    this.db.prepare('UPDATE playlists SET name = ? WHERE id = ?').run(playlistName(name), id)
+    this.changed({ playlists: this.playlists() })
+    return true
+  }
+
+  deletePlaylist(id: number): boolean {
+    if (!this.isOwn(id)) return false
+    this.together(() => {
+      this.db.prepare('DELETE FROM playlist_tracks WHERE playlist = ?').run(id)
+      this.db.prepare('DELETE FROM playlists WHERE id = ?').run(id)
+    })
+    this.changed({ playlists: this.playlists() })
+    return true
+  }
+
+  /** Adds tracks at the end, in the order given, leaving out ones already in it. Returns how many went in. */
+  addToPlaylist(id: number, paths: string[]): number {
+    if (!this.isOwn(id)) return 0
+    const added = this.addEntries(id, paths)
+    if (added > 0) this.changed({ playlists: this.playlists() })
+    return added
+  }
+
+  /** Takes every entry of these tracks out of the playlist. The rest keep their order. */
+  removeFromPlaylist(id: number, paths: string[]): number {
+    if (!this.isOwn(id)) return 0
+    const del = this.db.prepare('DELETE FROM playlist_tracks WHERE playlist = ? AND path = ?')
+    let removed = 0
+    this.together(() => {
+      for (const p of paths) removed += Number(del.run(id, p).changes)
+    })
+    if (removed > 0) this.changed({ playlists: this.playlists() })
+    return removed
+  }
+
+  /**
+   * Puts tracks in the playlist just before `before`, or at the end for null: moved if they
+   * are in it already, added if not. Each track ends up in it once.
+   */
+  placeInPlaylist(id: number, paths: string[], before: string | null): boolean {
+    if (!this.isOwn(id) || paths.length === 0) return false
+    const moving = [...new Set(paths)]
+    const going = new Set(moving)
+    // Dropped on itself: nothing moves.
+    if (before !== null && going.has(before)) return false
+    const rest = this.db
+      .prepare('SELECT path FROM playlist_tracks WHERE playlist = ? ORDER BY position')
+      .all(id)
+      .map((r) => String(r.path))
+      .filter((p) => !going.has(p))
+    const at = before === null ? -1 : rest.indexOf(before)
+    const order =
+      at < 0 ? [...rest, ...moving] : [...rest.slice(0, at), ...moving, ...rest.slice(at)]
+    const put = this.db.prepare(
+      'INSERT INTO playlist_tracks (playlist, position, path) VALUES (?, ?, ?)'
+    )
+    this.together(() => {
+      this.db.prepare('DELETE FROM playlist_tracks WHERE playlist = ?').run(id)
+      order.forEach((p, i) => put.run(id, i, p))
+    })
+    this.changed({ playlists: this.playlists() })
+    return true
+  }
+
+  /** A playlist of the user's own with the same name and tracks. Null for folders. */
+  copyPlaylist(id: number): number | null {
+    const from = this.playlists().find((p) => p.id === id)
+    if (from === undefined || from.folder) return null
+    return this.createPlaylist(from.name, from.tracks)
+  }
+
+  private isOwn(id: number): boolean {
+    return (
+      this.db
+        .prepare(`SELECT 1 FROM playlists WHERE id = ? AND source = '${OWN}' AND folder = 0`)
+        .get(id) !== undefined
+    )
+  }
+
+  private addEntries(id: number, paths: string[]): number {
+    const there = new Set(
+      this.db
+        .prepare('SELECT path FROM playlist_tracks WHERE playlist = ?')
+        .all(id)
+        .map((r) => String(r.path))
+    )
+    let position = Number(
+      this.db
+        .prepare(
+          'SELECT COALESCE(MAX(position) + 1, 0) AS next FROM playlist_tracks WHERE playlist = ?'
+        )
+        .get(id)?.next ?? 0
+    )
+    const put = this.db.prepare(
+      'INSERT INTO playlist_tracks (playlist, position, path) VALUES (?, ?, ?)'
+    )
+    let added = 0
+    this.together(() => {
+      for (const p of paths) {
+        if (there.has(p)) continue
+        there.add(p)
+        put.run(id, position++, p)
+        added++
+      }
+    })
+    return added
+  }
+
+  /** Tells the window what these tracks look like now. */
+  private emit(paths: string[]): void {
+    const tracks = this.select(paths)
+    if (tracks.length > 0) this.changed({ tracks })
+  }
+
+  private select(paths: string[]): LibraryTrack[] {
+    const one = this.db.prepare(`${SELECT_TRACKS} WHERE t.path = ?`)
+    return paths.flatMap((p) => {
+      const row = one.get(p)
+      return row === undefined ? [] : [toTrack(row)]
+    })
   }
 
   close(): void {
@@ -299,13 +608,14 @@ export class Library {
         .map((r) => [String(r.path), String(r.version)])
     )
     const here = new Set(files.map((f) => f.path))
+    const hidden = new Set(this.hiddenPaths())
     const gone = [...known.keys()].filter(
       (p) => isInside(p, root) && !here.has(p) && !unread.some((u) => isInside(p, u))
     )
     this.forget(gone)
     if (gone.length > 0) this.changed({ removed: gone })
 
-    const fresh = files.filter((f) => known.get(f.path) !== f.version)
+    const fresh = files.filter((f) => known.get(f.path) !== f.version && !hidden.has(f.path))
     await this.store(fresh, () => this.hasFolder(root))
   }
 
@@ -334,7 +644,9 @@ export class Library {
           addedAt: f.addedAt,
           version: f.version,
           status: 'new',
-          preview: null
+          preview: null,
+          locked: false,
+          playedAt: null
         }
       })
       const put = this.db.prepare(
@@ -360,7 +672,8 @@ export class Library {
           )
         )
       })
-      this.changed({ tracks })
+      // Marks kept about these files, such as a lock, still apply.
+      this.changed({ tracks: this.select(tracks.map((t) => t.path)) })
     }
   }
 
@@ -383,7 +696,9 @@ export class Library {
     )
     const found: FoundFile[] = []
     const gone: string[] = []
+    const hidden = new Set(this.hiddenPaths())
     for (const path of this.looseFiles()) {
+      if (hidden.has(path)) continue
       const file = await found1(path)
       if (file === null) {
         if (known.has(path)) gone.push(path)
@@ -493,14 +808,16 @@ export class Library {
       else list.push(String(r.path))
     }
     const rows = this.db
-      .prepare('SELECT id, parent, name, folder, source FROM playlists ORDER BY position')
+      .prepare(
+        `SELECT id, parent, name, folder, source FROM playlists ORDER BY source = '${OWN}' DESC, position`
+      )
       .all()
       .map((r): Playlist => ({
         id: Number(r.id),
         parent: r.parent === null ? null : Number(r.parent),
         name: String(r.name),
         folder: r.folder === 1,
-        source: r.source === 'own' ? 'own' : 'rekordbox',
+        source: r.source === OWN ? 'own' : 'rekordbox',
         tracks: entries.get(Number(r.id)) ?? []
       }))
     // Parents first, each one's children in order after it.
@@ -519,7 +836,8 @@ export class Library {
   private missingTracks(): LibraryTrack[] {
     return this.db
       .prepare(
-        'SELECT rb.info FROM rb_tracks rb LEFT JOIN tracks t ON t.path = rb.path WHERE t.path IS NULL'
+        `SELECT rb.info FROM rb_tracks rb LEFT JOIN tracks t ON t.path = rb.path
+         WHERE t.path IS NULL AND rb.path NOT IN (SELECT path FROM hidden)`
       )
       .all()
       .map((r) => {
@@ -539,7 +857,9 @@ export class Library {
           addedAt: 0,
           version: '',
           status: 'missing' as const,
-          preview: null
+          preview: null,
+          locked: false,
+          playedAt: null
         }
       })
   }

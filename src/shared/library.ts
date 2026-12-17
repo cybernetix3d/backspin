@@ -35,6 +35,21 @@ export interface LibraryTrack {
   status: TrackStatus
   /** A tiny waveform: PREVIEW_POINTS of bass, then of mids, then of highs, each 0 to 255. */
   preview: Uint8Array | null
+  /** Its tempo, beat grid and key are kept as they are: nothing analyses it again. */
+  locked: boolean
+  /** When it was last heard through the master for at least half its length, in ms. */
+  playedAt: number | null
+}
+
+/**
+ * A tempo and beat grid set in Backspin: worked out again from the right-click menu, typed or
+ * tapped in. It wins over rekordbox's and the library's own. `firstBeatSec` is null when only
+ * the tempo is known, as when a track is locked before its grid was ever set.
+ */
+export interface OwnGrid {
+  bpm: number
+  firstBeatSec: number | null
+  firstBarSec: number | null
 }
 
 export interface LibraryFolder {

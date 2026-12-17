@@ -19,6 +19,8 @@ import { Browse } from './browse'
 import { Layout } from './layout'
 import { savedDrops, saveDrops } from './dropStore'
 import { LibraryStore } from './library'
+import { hearing, PlayedCounter } from './played'
+import { withOwnGrid } from './tempo'
 
 const CONTROLLER_NAME = 'FLX4'
 const ZOOM_SAMPLES_PER_BUCKET = 256
@@ -30,9 +32,14 @@ const HOT_CUES_KEY = 'hot-cues:'
 /** How far the beat grid was moved by hand for a file, in beats, within one 16-beat phrase. */
 const GRID_SHIFT_KEY = 'grid-shift:'
 
-function savedGridShift(path: string): number {
+export function savedGridShift(path: string): number {
   const beats = Number(localStorage.getItem(GRID_SHIFT_KEY + path))
   return Number.isFinite(beats) ? beats : 0
+}
+
+/** Drops a hand move of the grid, as when the library works the grid out again. */
+export function forgetGridShift(path: string): void {
+  localStorage.removeItem(GRID_SHIFT_KEY + path)
 }
 
 const NO_HOT_CUES: HotCues = Array<null>(PADS).fill(null)
@@ -250,6 +257,17 @@ export class Session {
     })
     const session = new Session(engine)
     await session.library.start()
+    // Tracks heard through the master for half their length are marked as played.
+    const played = new PlayedCounter((path) => session.library.markPlayed(path))
+    engine.subscribe((s) =>
+      played.update(
+        hearing(
+          s,
+          session.mixer.positions,
+          session.view.decks.map((d) => d.track?.path ?? null)
+        )
+      )
+    )
     engine.onOutput((info) => session.patch({ output: info, outputKnown: true }))
     engine.onDropouts((count) => session.patch({ dropouts: count }))
     engine.onLoadRefused((deck) => {
@@ -366,6 +384,7 @@ export class Session {
 
     // What rekordbox knew about the track, if it was imported. Asked for while the file is read.
     const fromRekordbox = window.api.library.rekordboxCues(path).catch(() => null)
+    const ownGrid = window.api.library.ownGrid(path).catch(() => null)
     let bytes: ArrayBuffer
     try {
       bytes = await window.api.readFile(path)
@@ -385,7 +404,7 @@ export class Session {
     } catch {
       return fail(NOTICES.unreadable)
     }
-    const rb = await fromRekordbox
+    const [rb, own] = await Promise.all([fromRekordbox, ownGrid])
     if (token !== this.loadToken[deck]) return // a newer load took over
     if (this.refuseIfPlaying(deck)) {
       this.patchDeck(deck, { loading: false })
@@ -399,11 +418,13 @@ export class Session {
       channels: peaks.channels,
       sampleRate: decoded.sampleRate
     })
-    // rekordbox's grid wins: it may have been corrected there.
-    const found =
+    // rekordbox's grid wins: it may have been corrected there. One set in Backspin wins over both.
+    const found = withOwnGrid(
+      own,
       rb !== null && rb.bpm !== null && rb.firstBeatSec !== null
         ? { bpm: rb.bpm, firstBeatSec: rb.firstBeatSec, firstBarSec: rb.firstBarSec ?? undefined }
         : peaks.grid
+    )
     // A grid moved by hand stays moved.
     const shift = found === null ? 0 : savedGridShift(path)
     const grid = found === null || shift === 0 ? found : shiftGrid(found, shift)

@@ -25,6 +25,8 @@ const track = (over: Partial<LibraryTrack>): LibraryTrack => ({
   version: '1',
   status: 'ready',
   preview: null,
+  locked: false,
+  playedAt: null,
   ...over
 })
 

@@ -12,14 +12,20 @@ export const QUIET_RATIO = 1 / 3
 export const AFTER_BARS = 8
 /** How many bars of quiet must come before a drop. */
 export const BEFORE_BARS = 4
-/** Drops closer together than this are one drop. */
+/** Drops closer together than this are one drop, give or take a bar. */
 export const MIN_GAP_BARS = 32
+/**
+ * Near a beat that passes, a beat may be the drop with only this share of the loud level after it:
+ * the first beat of a drop is often a little softer than the rest.
+ */
+export const NEAR_LOUD = 0.9
 
 /**
- * Where the bass comes back in, in seconds, earliest first. Each is a beat with a quiet stretch of
- * BEFORE_BARS before it and a loud stretch of AFTER_BARS after it, both inside the track. A beat or
- * two early often passes too, so of the beats that pass within BEFORE_BARS of the first, the one
- * where the bass steps up most from the beat before to the beat after is the drop.
+ * Where the bass comes back in, in seconds, earliest first. A drop is found where a beat has a quiet
+ * stretch of BEFORE_BARS before it and a loud stretch of AFTER_BARS after it, both inside the track.
+ * That beat may be a beat or two early or late, so the drop is the beat from a bar before it to
+ * BEFORE_BARS after it where the bass steps up most from the beat before to the beat after, among
+ * those with a quiet stretch before and nearly loud bass after. Drops are MIN_GAP_BARS apart, less a bar.
  * `low` is the bass level of the track in buckets of `secPerBucket` seconds.
  */
 export function findDrops(low: Float32Array, secPerBucket: number, grid: BeatGrid, durationSec: number): number[] {
@@ -45,32 +51,38 @@ export function findDrops(low: Float32Array, secPerBucket: number, grid: BeatGri
   const sorted = [...bars].sort((a, b) => a - b)
   const loud = sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * LOUD_PERCENTILE))]
 
-  /** Loud bass after the beat, a quiet stretch before it, and both windows inside the track. */
-  const passes = (t: number): boolean => {
+  /**
+   * At least `share` of the loud level of bass after the beat, a quiet stretch before it, and both
+   * stretches inside the track.
+   */
+  const passes = (t: number, share: number): boolean => {
     if (t - BEFORE_BARS * bar < -1e-6 || t + AFTER_BARS * bar > durationSec + 1e-6) return false
     const after = average(t, t + AFTER_BARS * bar)
-    if (after < loud * (1 - 1e-9)) return false
+    if (after < loud * share * (1 - 1e-9)) return false
     return average(t - BEFORE_BARS * bar, t) < after * QUIET_RATIO
   }
   /** How much the bass goes up from the beat before to the beat after. */
   const step = (t: number): number => average(t, t + beat) - average(t - beat, t)
 
   const drops: number[] = []
+  /** Far enough after the last drop. A bar short is allowed: one a beat late must not push the next. */
+  const clear = (t: number): boolean => {
+    const last = drops[drops.length - 1]
+    return last === undefined || t - last >= (MIN_GAP_BARS - 1) * bar - 1e-6
+  }
   const first = Math.ceil((BEFORE_BARS * bar - grid.firstBeatSec) / beat - 1e-9)
   for (let k = first; ; k++) {
     const t = grid.firstBeatSec + k * beat
     if (t + AFTER_BARS * bar > durationSec + 1e-6) break
-    const last = drops[drops.length - 1]
-    if (last !== undefined && t - last < MIN_GAP_BARS * bar - 1e-6) continue
-    if (!passes(t)) continue
-    // The first beat that passes may be early: the drop is the biggest step up close after it.
-    let best = t
-    for (let j = k + 1; ; j++) {
+    if (!clear(t) || !passes(t, 1)) continue
+    // The first beat that passes may be a beat or two off: the drop is the biggest step up near it.
+    let best: number | null = null
+    for (let j = k - BEATS_PER_BAR; j <= k + BEFORE_BARS * BEATS_PER_BAR; j++) {
       const u = grid.firstBeatSec + j * beat
-      if (u - t > BEFORE_BARS * bar + 1e-6) break
-      if (passes(u) && step(u) > step(best)) best = u
+      if (!clear(u) || !passes(u, NEAR_LOUD)) continue
+      if (best === null || step(u) > step(best)) best = u
     }
-    drops.push(best)
+    drops.push(best ?? t)
   }
   return drops
 }

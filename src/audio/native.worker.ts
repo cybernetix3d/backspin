@@ -53,6 +53,7 @@ core.onRecorded = (samples, sampleRate, last): void =>
   postMessage({ type: 'recorded', samples, sampleRate, last } satisfies EngineEvent, [
     samples.buffer as ArrayBuffer
   ])
+core.onSampler = (loaded, playing): void => post({ type: 'sampler', loaded, playing })
 const buf = new Float32Array(BLOCK_FRAMES * OUT_CHANNELS)
 let output: OutputInfo | null = null
 /** Once the controller has carried the sound, never fall back to the PC speakers mid-session. */

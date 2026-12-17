@@ -81,6 +81,7 @@ interface PlaybackStats {
 
 type RecordedListener = (samples: Float32Array, sampleRate: number, last: boolean) => void
 type OutputListener = (info: OutputInfo | null, reason: string) => void
+type SamplerListener = (sampler: { loaded: boolean[]; playing: boolean[] }) => void
 
 /**
  * The page's handle on the sound engine. The engine itself runs on its own
@@ -94,11 +95,17 @@ export class Engine {
   output: OutputInfo | null = null
   /** Times the sound has dropped out on the current output. */
   dropouts = 0
+  /** Which of the 8 sampler slots are loaded, and which are sounding (or waiting for their beat). */
+  sampler: { loaded: boolean[]; playing: boolean[] } = {
+    loaded: new Array<boolean>(8).fill(false),
+    playing: new Array<boolean>(8).fill(false)
+  }
 
   private readonly stateListeners = new Set<(s: EngineState) => void>()
   private readonly outputListeners = new Set<OutputListener>()
   private readonly refusedListeners = new Set<(deck: DeckId) => void>()
   private readonly dropoutListeners = new Set<(count: number) => void>()
+  private readonly samplerListeners = new Set<SamplerListener>()
   private recorded: RecordedListener = () => {}
   private post: (req: EngineRequest, transfer?: Transferable[]) => void = () => {}
   /** Answers the outputs list: the native path asks its thread, the browser path asks Chromium. */
@@ -316,6 +323,9 @@ export class Engine {
       for (const done of waiting) done(ev.names)
     } else if (ev.type === 'loadRefused') {
       for (const cb of this.refusedListeners) cb(ev.deck)
+    } else if (ev.type === 'sampler') {
+      this.sampler = { loaded: ev.loaded, playing: ev.playing }
+      for (const cb of this.samplerListeners) cb(this.sampler)
     }
   }
 
@@ -363,6 +373,13 @@ export class Engine {
   onDropouts(cb: (count: number) => void): () => void {
     this.dropoutListeners.add(cb)
     return () => this.dropoutListeners.delete(cb)
+  }
+
+  /** Called with the sampler's slots now and whenever they change. */
+  onSampler(cb: SamplerListener): () => void {
+    this.samplerListeners.add(cb)
+    cb(this.sampler)
+    return () => this.samplerListeners.delete(cb)
   }
 
   onLoadRefused(cb: (deck: DeckId) => void): () => void {

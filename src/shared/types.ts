@@ -1,3 +1,4 @@
+import type { BuildRecipe } from './build'
 import type { FxSetting } from './fx'
 import type { MixerPositions } from './mixer'
 
@@ -47,6 +48,17 @@ export type EngineCommand =
   | { type: 'loop'; deck: DeckId; startSec: number; endSec: number }
   | { type: 'loopOff'; deck: DeckId }
   | { type: 'fx'; deck: DeckId; fx: FxSetting }
+  /** Run a build-up from `startSec` to the drop at `dropSec`, shaped by the recipe and following the track's beat grid. */
+  | {
+      type: 'build'
+      deck: DeckId
+      recipe: BuildRecipe
+      startSec: number
+      dropSec: number
+      grid: { firstBeatSec: number; bpm: number }
+    }
+  /** Stop a build-up; `soft` lets the echo and reverb ring out instead of cutting them. */
+  | { type: 'buildOff'; deck: DeckId; soft: boolean }
   /** Every knob, fader and headphone button at once. */
   | { type: 'mixer'; positions: MixerPositions }
 

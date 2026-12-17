@@ -9,6 +9,11 @@ const HISTORY_SEC = 4
 const DEFAULT_BPM = 120
 /** A grid line this close (as a share of the roll) counts as reached, so rounding never loses a beat. */
 const NEAR = 1e-6
+/** How fast the deck may move through a block and still be playing, not jumping. */
+const FASTEST = 4
+const SLOWEST = 0.25
+/** How quickly the riser's hiss goes when the deck stops, and comes back when it plays. */
+const HISS_FADE_SEC = 0.02
 
 /** A state-variable filter for one side. Tune it once a block; it stays smooth when retuned. */
 class Filter {
@@ -86,6 +91,14 @@ export class DeckBuild {
   private softGain = 1
   /** Whether the build has made sound since it last waited. */
   private sounding = false
+  /** The build that is set, and one to set once the build being heard has faded out. */
+  private current: BuildCommand | null = null
+  private pending: BuildCommand | null = null
+  /** How far through the build the last block was, kept while fading out after a jump. */
+  private progress = 0
+  /** How fast the deck was last seen playing, for the echo's time. */
+  private speed = 1
+  private hissGain = 0
 
   private echo: Echo
   private reverb: Reverb
@@ -135,10 +148,19 @@ export class DeckBuild {
     return this.recipe !== null && this.stopping === null
   }
 
-  /** Sets a build, replacing any already set. */
+  /** Sets a build, replacing any already set. One being heard fades out first, in 2.5 ms. */
   start(cmd: BuildCommand): void {
+    if (this.recipe !== null && this.sounding) {
+      this.pending = cmd
+      if (this.stopping !== 'cut') this.cut()
+    } else this.set(cmd)
+  }
+
+  private set(cmd: BuildCommand): void {
     this.forget()
     this.stopping = null
+    this.pending = null
+    this.current = cmd
     const { startSec, dropSec, grid } = cmd
     if (!Number.isFinite(startSec) || !Number.isFinite(dropSec)) {
       this.recipe = null
@@ -153,6 +175,7 @@ export class DeckBuild {
 
   /** `soft` backs away over a beat; otherwise the build goes silent at once. */
   off(soft: boolean): void {
+    this.pending = null
     if (!this.recipe || this.stopping === 'cut') return
     if (!this.sounding) {
       this.recipe = null
@@ -166,26 +189,36 @@ export class DeckBuild {
     }
   }
 
-  /** `fromSec` and `toSec` are the deck's track position before and after the block. True in the block that reaches the drop. */
+  /** `fromSec` and `toSec` are the deck's track position before and after the block. True in the block that plays into the drop. */
   run(l: Float32Array, r: Float32Array, fromSec: number, toSec: number): boolean {
     const n = Math.min(l.length, r.length)
     if (n === 0 || !Number.isFinite(fromSec) || !Number.isFinite(toSec)) return false
     if (toSec > fromSec) this.remember(l, r, n, fromSec, toSec)
     const recipe = this.recipe
     if (!recipe) return false
+    const { rate } = this
     const span = toSec - fromSec
-    if (Math.max(fromSec, toSec) < this.startSec) {
-      // Before the start: no sound and nothing kept, so a jump back simply waits again.
-      if (this.stopping) {
+    const speed = (Math.abs(span) * rate) / n
+    // Moved like playing: not still, and not a jump or a loop going round.
+    const playing = speed > 0 && speed <= FASTEST
+    if (playing) this.speed = Math.max(SLOWEST, speed)
+    const reach = Math.max(fromSec, toSec)
+    if (!this.sounding && (reach < this.startSec || reach >= this.dropSec)) {
+      // Not heard yet. Before the start it waits; past the drop (a jump) it is over, silently.
+      if (this.stopping !== null || reach >= this.dropSec) {
         this.recipe = null
         this.stopping = null
       }
-      if (this.sounding) this.forget()
       return false
+    }
+    if (reach < this.startSec && this.stopping !== 'cut') {
+      // Jumped back before the start while heard: fade out in 2.5 ms, then wait for the start again.
+      if (this.stopping === null) this.pending = this.current
+      this.cut()
     }
 
     let dropAt = -1
-    if (this.stopping !== 'cut' && Math.max(fromSec, toSec) >= this.dropSec) {
+    if (this.stopping !== 'cut' && reach >= this.dropSec) {
       for (let i = 0; i < n; i++) {
         if (fromSec + (span * i) / n >= this.dropSec) {
           dropAt = i
@@ -193,12 +226,14 @@ export class DeckBuild {
         }
       }
     }
+    // Only a drop played into is reported, so a jump past it leaves the deck's own effects alone.
+    const playedInto = playing && span > 0 && fromSec < this.dropSec
 
     if (this.dryL.length < n) {
       this.dryL = new Float32Array(n)
       this.dryR = new Float32Array(n)
     }
-    const { dryL, dryR, rate } = this
+    const { dryL, dryR } = this
     for (let i = 0; i < n; i++) {
       dryL[i] = l[i]
       dryR[i] = r[i]
@@ -206,7 +241,9 @@ export class DeckBuild {
 
     const lanes = recipe.lanes
     const length = Math.max(1e-6, this.dropSec - this.startSec)
-    const progress = (fromSec + span / 2 - this.startSec) / length
+    // While cutting, the build sounds as it last did, wherever the deck has jumped to.
+    if (this.stopping !== 'cut') this.progress = (fromSec + span / 2 - this.startSec) / length
+    const progress = this.progress
     if (lanes.roll) {
       const step = 1 / Math.ceil(rate * CUT_SEC)
       for (let i = 0; i < n; i++) {
@@ -232,8 +269,7 @@ export class DeckBuild {
         r[i] = this.highR.high
       }
     }
-    const speed = Math.min(4, Math.max(0.25, (Math.abs(span) * rate) / n))
-    const beatSec = 60 / this.bpm / speed
+    const beatSec = 60 / this.bpm / this.speed
     if (lanes.echo) {
       const beats = laneAt('echoBeats', lanes.echoBeats, progress)
       this.echo.run(
@@ -250,21 +286,26 @@ export class DeckBuild {
       const hz = 1000 * Math.pow(8, laneAt('noisePitch', lanes.noisePitch, progress))
       this.noiseL.tune(hz, rate, 1)
       this.noiseR.tune(hz, rate, 1)
+      // A still deck is silent, so the hiss goes too, and comes back when it plays.
+      const fade = 1 / (rate * HISS_FADE_SEC)
+      const target = span === 0 ? 0 : 1
       for (let i = 0; i < n; i++) {
+        this.hissGain += Math.max(-fade, Math.min(fade, target - this.hissGain))
         this.noiseL.step(this.hiss())
         this.noiseR.step(this.hiss())
-        l[i] += this.noiseL.band * level
-        r[i] += this.noiseR.band * level
+        l[i] += this.noiseL.band * level * this.hissGain
+        r[i] += this.noiseR.band * level * this.hissGain
       }
     }
 
     // How much of the build is heard, sample by sample: it starts on its first sample, cuts on the drop's.
     const cut = Math.ceil(rate * CUT_SEC)
-    const softStep = Math.abs(span) / n / (60 / this.bpm)
+    // A soft off takes a beat of the track, or a beat of real time when the deck is still.
+    const softStep = (span === 0 ? 1 / rate : Math.abs(span) / n) / (60 / this.bpm)
     let fired = false
     for (let i = 0; i < n; i++) {
       if (i === dropAt) {
-        fired = this.stopping === null
+        fired = this.stopping === null && playedInto
         this.cut()
       }
       let gain: number
@@ -292,7 +333,9 @@ export class DeckBuild {
     if (gone) {
       this.recipe = null
       this.stopping = null
-      this.forget()
+      // A build asked for while this one was heard, or this one again after a jump back.
+      if (this.pending !== null) this.set(this.pending)
+      else this.forget()
     } else this.sounding = true
     return fired
   }
@@ -317,6 +360,7 @@ export class DeckBuild {
     this.rollMix = 1
     this.softGain = 1
     this.cutDone = 0
+    this.hissGain = 0
     this.sounding = false
   }
 

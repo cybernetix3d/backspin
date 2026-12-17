@@ -253,6 +253,13 @@ export class Session {
       const track = session.previous[deck]
       session.patchDeck(deck, { track })
       session.perf.trackLoaded(deck, track?.grid ?? null, session.previousCues[deck])
+      // The build pads go back to that track's drops and marks too.
+      session.perf.builds.setTrack(
+        deck,
+        track?.grid ?? null,
+        track === null ? [] : dropsIn(track.zoom, track.sampleRate, track.durationSec, track.grid),
+        track === null ? { marks: [], rejected: [] } : savedDrops(localStorage, track.path)
+      )
       session.notify(deck, NOTICES.playing)
     })
     await session.connectController(controllerName)

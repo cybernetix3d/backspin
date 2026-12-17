@@ -11,7 +11,7 @@ export interface DropFlag {
   marked: boolean
 }
 
-/** What is kept for a track: the DJ's own drop marks and the found drops they threw out. */
+/** What is kept for a track: the DJ's own drop marks (where they were put) and the found drops they threw out. */
 export interface SavedDrops {
   marks: number[]
   rejected: number[]
@@ -39,6 +39,8 @@ const newDeck = (): DeckBuild => ({
 const DECKS: readonly DeckId[] = [0, 1]
 /** A found drop this close to a mark, in bars, is the same drop. */
 const MARK_BARS = 4
+/** Two drops this close, in seconds, are the same one. */
+const SAME_SEC = 1e-6
 
 const barSec = (grid: BeatGrid): number => (BEATS_PER_BAR * 60) / grid.bpm
 const sorted = (xs: number[]): number[] => xs.slice().sort((a, b) => a - b)
@@ -65,35 +67,45 @@ export class BuildControl {
     d.rejected = saved.rejected.slice()
   }
 
-  /** The drops were found again, after the beat grid was moved. Marks go to the nearest beat of the new grid. */
+  /**
+   * The drops were found again, after the beat grid was moved. Marks are kept where they were
+   * put and show on the nearest beat of the new grid, so shifting there and back puts them back.
+   */
   setFound(deck: DeckId, grid: BeatGrid | null, found: number[]): void {
     const d = this.own[deck]
-    // The drop it aims at may no longer sit on a beat.
-    if (d.armed !== null) this.send({ type: 'buildOff', deck, soft: true })
-    d.armed = null
-    d.building = false
     d.grid = grid
     d.found = sorted(found)
-    if (grid !== null) {
-      d.marks = sorted([...new Set(d.marks.map((sec) => this.nearestBeat(grid, sec)))])
+    // The drop it aims at may no longer be a drop, or sit on a beat.
+    if (d.armed !== null && !this.isFlag(d, d.armed.dropSec)) {
+      this.send({ type: 'buildOff', deck, soft: true })
+      d.armed = null
+      d.building = false
     }
-    this.onSaved(deck, this.saved(d))
   }
 
   press(deck: DeckId, pad: number, shift: boolean, positionSec: number): void {
     const d = this.own[deck]
     if (shift) return this.mark(deck, positionSec)
-    const recipe = BUILD_PADS[pad]
-    if (recipe === undefined) return
+    if (BUILD_PADS[pad] === undefined) return
     if (d.armed?.pad === pad) {
       this.send({ type: 'buildOff', deck, soft: true })
       d.armed = null
       d.building = false
       return
     }
+    // Just after the drop the engine has cut, but may not have said so yet: build to the next one.
+    const armedSec = d.armed !== null && d.armed.dropSec > positionSec ? d.armed.dropSec : null
+    const dropSec = armedSec ?? this.nextDrop(d, positionSec)
+    if (d.grid === null || dropSec === null) return this.onNoDrop(deck)
+    this.arm(deck, pad, dropSec, positionSec)
+  }
+
+  /** Sends the build for `pad` aimed at the drop at `dropSec`. Needs a grid. */
+  private arm(deck: DeckId, pad: number, dropSec: number, positionSec: number): void {
+    const d = this.own[deck]
     const grid = d.grid
-    const dropSec = d.armed?.dropSec ?? this.nextDrop(d, positionSec)
-    if (grid === null || dropSec === null) return this.onNoDrop(deck)
+    const recipe = BUILD_PADS[pad]
+    if (grid === null || recipe === undefined) return
     const startSec = dropSec - (recipe.bars * BEATS_PER_BAR * 60) / grid.bpm
     this.send({
       type: 'build', deck, recipe, startSec, dropSec,
@@ -121,20 +133,32 @@ export class BuildControl {
     return { drops: this.flags(d), armed: d.armed, building: d.building }
   }
 
-  /** The DJ's marks, and the found drops that are not thrown out and not near a mark. */
+  /** The DJ's marks on the nearest beat, and the found drops that are not thrown out and not near a mark. */
   private flags(d: DeckBuild): DropFlag[] {
     const near = d.grid === null ? 0 : MARK_BARS * barSec(d.grid)
     // Found again after a grid shift, a thrown-out drop may sit a few beats away: still thrown out.
     const same = d.grid === null ? 0 : barSec(d.grid)
+    const marks = this.shownMarks(d)
     const kept = d.found.filter(
       (sec) =>
         !d.rejected.some((r) => Math.abs(r - sec) <= same) &&
-        !d.marks.some((m) => Math.abs(m - sec) < near)
+        !marks.some((m) => Math.abs(m - sec) < near)
     )
     return [
-      ...d.marks.map((sec) => ({ sec, marked: true })),
+      ...marks.map((sec) => ({ sec, marked: true })),
       ...kept.map((sec) => ({ sec, marked: false }))
     ].sort((a, b) => a.sec - b.sec)
+  }
+
+  /** Where the marks show: each on the nearest beat of the grid as it is now, once. */
+  private shownMarks(d: DeckBuild): number[] {
+    const grid = d.grid
+    if (grid === null) return d.marks
+    return [...new Set(d.marks.map((sec) => this.nearestBeat(grid, sec)))]
+  }
+
+  private isFlag(d: DeckBuild, sec: number): boolean {
+    return this.flags(d).some((f) => Math.abs(f.sec - sec) < SAME_SEC)
   }
 
   /** The first drop at least half a bar ahead. */
@@ -154,11 +178,33 @@ export class BuildControl {
     if (flag === undefined) {
       d.marks = sorted([...d.marks, this.nearestBeat(grid, positionSec)])
     } else if (flag.marked) {
-      d.marks = d.marks.filter((m) => m !== flag.sec)
+      d.marks = d.marks.filter((m) => Math.abs(this.nearestBeat(grid, m) - flag.sec) >= SAME_SEC)
     } else {
       d.rejected.push(flag.sec)
     }
     this.onSaved(deck, this.saved(d))
+    if (d.armed !== null && !this.isFlag(d, d.armed.dropSec)) this.reaim(deck, positionSec)
+  }
+
+  /**
+   * The drop the armed build aims at was taken away. Build to another drop close to it
+   * (within a mark's reach, and far enough ahead), or back the build away.
+   */
+  private reaim(deck: DeckId, positionSec: number): void {
+    const d = this.own[deck]
+    const armed = d.armed
+    if (armed === null || d.grid === null) return
+    const bar = barSec(d.grid)
+    let best: number | null = null
+    for (const f of this.flags(d)) {
+      const away = Math.abs(f.sec - armed.dropSec)
+      if (away >= MARK_BARS * bar || f.sec < positionSec + bar / 2) continue
+      if (best === null || away < Math.abs(best - armed.dropSec)) best = f.sec
+    }
+    if (best !== null) return this.arm(deck, armed.pad, best, positionSec)
+    this.send({ type: 'buildOff', deck, soft: true })
+    d.armed = null
+    d.building = false
   }
 
   /** Drops sit on beats, not bars: the grid's bar lines may be a beat or two off the music. */

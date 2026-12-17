@@ -144,6 +144,15 @@ function startLibrary(): void {
     library.setPlayed(String(path), Date.now())
   )
   ipcMain.handle('library:clearPlayed', () => library.clearPlayed())
+  ipcMain.handle('library:setTags', (_event, paths: unknown, tags: unknown) => {
+    const t = (typeof tags === 'object' && tags !== null ? tags : {}) as Record<string, unknown>
+    library.setTags(strings(paths), {
+      ...(typeof t.rating === 'number' ? { rating: t.rating } : {}),
+      ...(t.colour === null || typeof t.colour === 'number'
+        ? { colour: t.colour as number | null }
+        : {})
+    })
+  })
 
   // Tracks: out of the library, into the recycle bin, or shown where they are.
   ipcMain.handle('library:removeTracks', (_event, paths: unknown) =>

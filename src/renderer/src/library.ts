@@ -19,9 +19,11 @@ import {
   type LibraryTrack,
   type Playlist,
   type Sort,
-  type SortKey
+  type SortKey,
+  type TrackTags
 } from '../../shared/library'
 import { PLAYED_SHOWN_MS } from './played'
+import { NO_FILTER, trackPasses, type Reference, type TrackFilter } from './trackFilter'
 import { foldGrid, respaceGrid, toOwnGrid, withOwnGrid, type BpmRange } from './tempo'
 
 const SORT_KEY = 'library-sort'
@@ -42,7 +44,8 @@ const SORT_KEYS: SortKey[] = [
   'year',
   'format',
   'durationSec',
-  'addedAt'
+  'addedAt',
+  'rating'
 ]
 
 /** A line in the playlist list: a playlist, or a folder of them that can be opened. */
@@ -98,6 +101,10 @@ export interface LibraryView {
   anyPlayed: boolean
   /** What is being done, or was just done, to tracks from the right-click menu. */
   note: string | null
+  /** Narrows the list down to what mixes. See trackFilter.ts. */
+  filter: TrackFilter
+  /** The deck the filters match against, or null with both empty. */
+  reference: Reference | null
 }
 
 function savedSort(): Sort {
@@ -132,7 +139,9 @@ export class LibraryStore {
     waiting: 0,
     playedSince: 0,
     anyPlayed: false,
-    note: null
+    note: null,
+    filter: NO_FILTER,
+    reference: null
   }
   /** Counts choices made by key or knob, so the list knows to scroll to them. */
   moves = 0
@@ -197,6 +206,21 @@ export class LibraryStore {
   search(query: string): void {
     this.update({ query })
   }
+  setFilter(part: Partial<TrackFilter>): void {
+    this.update({ filter: { ...this.view.filter, ...part } })
+  }
+  clearFilter(): void {
+    this.update({ filter: NO_FILTER })
+  }
+  /** The deck to match. Works the list out again only when a filter uses what changed. */
+  setReference(reference: Reference | null): void {
+    const was = this.view.reference
+    if (was?.deck === reference?.deck && was?.key === reference?.key && was?.bpm === reference?.bpm)
+      return
+    const { filter } = this.view
+    if (filter.keyMatch || filter.nearPct !== null) this.update({ reference })
+    else this.view = { ...this.view, reference }
+  }
   openFolder(folder: string | null): void {
     this.update({ folder, playlist: null })
   }
@@ -217,7 +241,9 @@ export class LibraryStore {
     const { sort, playlist, inOrder } = this.view
     // In a playlist the first click on a column sorts by it as it was last sorted.
     const keep = playlist !== null && inOrder && sort.key === key
-    const next = keep ? sort : { key, down: sort.key === key ? !sort.down : key === 'addedAt' }
+    // Newest and most stars first; everything else from the top.
+    const firstDown = key === 'addedAt' || key === 'rating'
+    const next = keep ? sort : { key, down: sort.key === key ? !sort.down : firstDown }
     localStorage.setItem(SORT_KEY, JSON.stringify(next))
     this.sorted = null
     this.update({ sort: next, inOrder: false })
@@ -301,7 +327,10 @@ export class LibraryStore {
   private update(part: Partial<LibraryView> = {}): void {
     const next = { ...this.view, ...part }
     const all = (this.sorted ??= sortTracks([...this.tracks.values()], next.sort))
-    const matches = matcher(next.query)
+    const searched = matcher(next.query)
+    const passes = trackPasses(next.filter, next.reference)
+    const matches = (t: LibraryTrack): boolean =>
+      passes(t) && searched(this.texts.get(t.path) ?? '')
     const { folder } = next
     const list = this.lists.find((p) => p.id === next.playlist && !p.folder)
     if (list === undefined) next.playlist = null
@@ -317,14 +346,9 @@ export class LibraryStore {
         numbers.set(path, numbers.size + 1)
         inList.push(t)
       }
-      rows = (next.inOrder ? inList : sortTracks(inList, next.sort)).filter((t) =>
-        matches(this.texts.get(t.path) ?? '')
-      )
+      rows = (next.inOrder ? inList : sortTracks(inList, next.sort)).filter(matches)
     } else {
-      rows = all.filter(
-        (t) =>
-          (folder === null || isInside(t.path, folder)) && matches(this.texts.get(t.path) ?? '')
-      )
+      rows = all.filter((t) => (folder === null || isInside(t.path, folder)) && matches(t))
     }
     let waiting = 0
     for (const t of all) if (t.status === 'new' && !this.skipped.has(t.path + t.version)) waiting++
@@ -457,6 +481,10 @@ export class LibraryStore {
   }
   removeFromPlaylist(id: number, paths: string[]): void {
     void window.api.library.removeFromPlaylist(id, paths)
+  }
+  /** Stars and a colour tag; what is left out stays as it is. */
+  tag(paths: string[], tags: TrackTags): void {
+    void window.api.library.setTags(paths, tags)
   }
   lock(paths: string[], locked: boolean): void {
     void window.api.library.setLocked(paths, locked)

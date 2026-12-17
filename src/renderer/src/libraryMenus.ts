@@ -4,7 +4,7 @@ import type { DialogSpec } from './LibraryDialog'
 import type { PlaylistRow } from './library'
 import { forgetGridShift, savedGridShift, type Session } from './session'
 import { BPM_RANGES, MAX_BPM, MIN_BPM, parseBpm } from './tempo'
-import { fileName } from '../../shared/library'
+import { fileName, TRACK_COLOURS } from '../../shared/library'
 import type { DeckId } from '../../shared/types'
 
 /** Asks a question in a dialog. Null means it was cancelled. */
@@ -115,6 +115,44 @@ export function trackMenu(session: Session, ask: Ask, paths: string[]): MenuEntr
                 const bpm = tapped === null ? null : parseBpm(tapped)
                 if (bpm !== null) regrid(() => library.setBpm(paths, bpm))
               }
+            )
+        }
+      ]
+    },
+    {
+      label: 'Rating',
+      disabled: here.length === 0,
+      submenu: [5, 4, 3, 2, 1, 0].map((n) => ({
+        label: n === 0 ? 'No stars' : '★'.repeat(n) + '☆'.repeat(5 - n),
+        current: here.length > 0 && here.every((t) => t.rating === n),
+        onSelect: () =>
+          library.tag(
+            here.map((t) => t.path),
+            { rating: n }
+          )
+      }))
+    },
+    {
+      label: 'Colour',
+      disabled: here.length === 0,
+      submenu: [
+        ...TRACK_COLOURS.map((c, i) => ({
+          label: c.name,
+          swatch: c.hex,
+          current: here.length > 0 && here.every((t) => t.colour === i),
+          onSelect: () =>
+            library.tag(
+              here.map((t) => t.path),
+              { colour: i }
+            )
+        })),
+        'separator' as const,
+        {
+          label: 'No colour',
+          onSelect: () =>
+            library.tag(
+              here.map((t) => t.path),
+              { colour: null }
             )
         }
       ]

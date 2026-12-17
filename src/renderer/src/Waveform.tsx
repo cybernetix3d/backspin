@@ -62,8 +62,10 @@ export function ZoomWave({ session, deck, track }: Props): React.JSX.Element {
     const grid = track?.grid ?? null
     let bar = ''
     if (grid !== null) {
+      // Before the first bar it counts up through bar 0, as a lead-in.
       const n = Math.floor((pos - barStart(grid)) / (60 / grid.bpm) + 1e-6)
-      if (n >= 0) bar = `${Math.floor(n / BEATS_PER_BAR) + 1}.${(n % BEATS_PER_BAR) + 1}`
+      const inBar = ((n % BEATS_PER_BAR) + BEATS_PER_BAR) % BEATS_PER_BAR
+      bar = `${Math.floor(n / BEATS_PER_BAR) + 1}.${inBar + 1}`
     }
     if (bar !== was.bar && barRef.current !== null) barRef.current.textContent = was.bar = bar
     if (

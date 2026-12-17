@@ -145,7 +145,11 @@ function MenuList(props: ListProps): React.JSX.Element {
               e.onSelect?.()
             }}
           >
+            {e.swatch === undefined ? null : (
+              <b className="swatch" aria-hidden="true" style={{ background: e.swatch }} />
+            )}
             <span>{e.label}</span>
+            {e.current === true ? <i aria-label="(set now)">✓</i> : null}
             {e.submenu === undefined ? null : <i aria-hidden="true">▸</i>}
           </button>
         )

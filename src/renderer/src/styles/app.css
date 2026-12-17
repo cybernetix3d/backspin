@@ -989,7 +989,8 @@ body {
 .list {
   container-type: inline-size;
   display: grid;
-  grid-template-rows: auto minmax(0, 1fr);
+  /* The search row, the filters when shown, then the list taking the rest. */
+  grid-template-rows: auto auto minmax(0, 1fr);
   min-width: 0;
   min-height: 0;
 }
@@ -1040,7 +1041,7 @@ body {
   display: grid;
   grid-template-columns:
     38px minmax(0, 1.5fr) minmax(0, 2.6fr) minmax(0, 1.6fr)
-    104px 78px 62px minmax(0, 1.1fr) minmax(0, 1.2fr) 54px 96px 102px;
+    104px 78px 92px 62px minmax(0, 1.1fr) minmax(0, 1.2fr) 54px 96px 102px;
   align-items: center;
   height: 36px;
   border-radius: var(--r-s);
@@ -1056,7 +1057,7 @@ body {
   .row {
     grid-template-columns:
       38px minmax(0, 1.4fr) minmax(0, 2.6fr) minmax(0, 1.6fr)
-      104px 78px 62px minmax(0, 1fr) 102px;
+      104px 78px 92px 62px minmax(0, 1fr) 102px;
   }
   .row > .extra {
     display: none;
@@ -1066,13 +1067,13 @@ body {
 .table.numbered .row {
   grid-template-columns:
     40px 38px minmax(0, 1.5fr) minmax(0, 2.6fr) minmax(0, 1.6fr)
-    104px 78px 62px minmax(0, 1.1fr) minmax(0, 1.2fr) 54px 96px 102px;
+    104px 78px 92px 62px minmax(0, 1.1fr) minmax(0, 1.2fr) 54px 96px 102px;
 }
 @container (max-width: 1050px) {
   .table.numbered .row {
     grid-template-columns:
       40px 38px minmax(0, 1.4fr) minmax(0, 2.6fr) minmax(0, 1.6fr)
-      104px 78px 62px minmax(0, 1fr) 102px;
+      104px 78px 92px 62px minmax(0, 1fr) 102px;
   }
 }
 /* In a rekordbox playlist, but the file is not on this computer */
@@ -1416,4 +1417,154 @@ body {
 }
 .drag .hit {
   fill: transparent;
+}
+
+/* ---------- library filters, stars and colour tags ---------- */
+.list > .table:nth-child(2) {
+  grid-row: 3;
+}
+.filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  padding: 2px 14px 8px;
+}
+.filter-group {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+.filter-label {
+  margin-right: 2px;
+  color: var(--text-faint);
+  font: 700 11px/1 var(--display);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+.filters .chip-key {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  height: 26px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: none;
+  color: var(--text-dim);
+  font: 500 13px/24px var(--body);
+  cursor: pointer;
+}
+.filters .chip-key small {
+  color: var(--text-faint);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.filters .chip-key:hover {
+  color: var(--text);
+  background: var(--raised);
+}
+.filters .chip-key.on {
+  border-color: color-mix(in srgb, var(--c) 60%, transparent);
+  background: color-mix(in srgb, var(--c) 16%, transparent);
+  color: var(--c);
+}
+.filters .chip-key.on small {
+  color: color-mix(in srgb, var(--c) 70%, var(--text));
+}
+.filters input {
+  width: 58px;
+  height: 26px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 6px;
+  background: var(--housing);
+  color: var(--text);
+  font: 500 13px/1 var(--body);
+  font-variant-numeric: tabular-nums;
+}
+.filters input:disabled {
+  opacity: 0.6;
+}
+.filters input:focus-visible,
+.filters button:focus-visible,
+.stars button:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: 1px;
+}
+.filters .dash {
+  color: var(--text-faint);
+}
+.filters .star,
+.stars button {
+  padding: 0 1px;
+  border: 0;
+  background: none;
+  color: var(--key-edge);
+  font-size: 15px;
+  line-height: 1;
+  cursor: pointer;
+}
+.filters .star.on,
+.stars button.on {
+  color: var(--accent);
+}
+.filters .star:hover,
+.stars button:hover:not(:disabled) {
+  color: color-mix(in srgb, var(--accent) 70%, var(--text));
+}
+.filters .swatch-key {
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 2px solid transparent;
+  border-radius: 50%;
+  background-color: var(--tag);
+  background-clip: content-box;
+  box-shadow: inset 0 0 0 2px var(--floor);
+  opacity: 0.45;
+  cursor: pointer;
+}
+.filters .swatch-key:hover {
+  opacity: 0.8;
+}
+.filters .swatch-key.on {
+  border-color: var(--text);
+  opacity: 1;
+}
+.filters .clear {
+  margin-left: auto;
+  border: 0;
+  background: none;
+  color: var(--text-dim);
+  font: 500 13px/1 var(--body);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.filters .clear:hover {
+  color: var(--text);
+}
+.stars {
+  display: flex;
+  align-items: center;
+}
+.stars button:disabled {
+  cursor: default;
+}
+/* A colour tag: a small dot before the title, not an edge stripe. */
+.tag-dot {
+  flex: none;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--tag);
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.5);
+}
+.context-menu .swatch {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
 }

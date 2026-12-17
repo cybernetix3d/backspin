@@ -107,3 +107,22 @@ describe('rekordbox XML', () => {
     expect(() => parseRekordboxXml('<html></html>', false)).toThrow()
   })
 })
+
+describe('stars and colour tags', () => {
+  test('reads stars as rekordbox writes them', async () => {
+    const { rekordboxRating } = await import('../../src/shared/rekordbox')
+    expect([0, 51, 102, 153, 204, 255].map((n) => rekordboxRating(String(n)))).toEqual([
+      0, 1, 2, 3, 4, 5
+    ])
+    expect(rekordboxRating(undefined)).toBe(0)
+  })
+  test('reads a colour tag as the nearest of the eight', async () => {
+    const { rekordboxColour } = await import('../../src/shared/rekordbox')
+    expect(rekordboxColour('0xFF007F')).toBe(0)
+    expect(rekordboxColour('0x25FDE9')).toBe(5)
+    expect(rekordboxColour('0x660099')).toBe(7)
+    expect(rekordboxColour('0xFE0101')).toBe(1)
+    expect(rekordboxColour('')).toBeNull()
+    expect(rekordboxColour('red')).toBeNull()
+  })
+})

@@ -6,7 +6,8 @@ import type {
   LibraryChange,
   LibraryContents,
   OwnGrid,
-  RekordboxCues
+  RekordboxCues,
+  TrackTags
 } from '../shared/library'
 
 const api = {
@@ -39,6 +40,9 @@ const api = {
     setLocked: (paths: string[], locked: boolean): Promise<void> =>
       ipcRenderer.invoke('library:setLocked', paths, locked),
     setPlayed: (path: string): Promise<void> => ipcRenderer.invoke('library:setPlayed', path),
+    /** Stars and a colour tag; what is left out stays as it is. */
+    setTags: (paths: string[], tags: TrackTags): Promise<void> =>
+      ipcRenderer.invoke('library:setTags', paths, tags),
     clearPlayed: (): Promise<void> => ipcRenderer.invoke('library:clearPlayed'),
     /** Out of the library. The files stay where they are. */
     removeTracks: (paths: string[]): Promise<void> =>

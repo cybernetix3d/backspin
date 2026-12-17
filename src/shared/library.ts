@@ -39,6 +39,28 @@ export interface LibraryTrack {
   locked: boolean
   /** When it was last heard through the master for at least half its length, in ms. */
   playedAt: number | null
+  /** Stars, 0 to 5. From rekordbox until set in Backspin. */
+  rating: number
+  /** A colour tag: an index into TRACK_COLOURS, or null for none. */
+  colour: number | null
+}
+
+/** The colour tags, as in rekordbox, in its order. */
+export const TRACK_COLOURS = [
+  { name: 'Pink', hex: '#ff007f' },
+  { name: 'Red', hex: '#ff0000' },
+  { name: 'Orange', hex: '#ffa500' },
+  { name: 'Yellow', hex: '#ffff00' },
+  { name: 'Green', hex: '#00ff00' },
+  { name: 'Aqua', hex: '#25fde9' },
+  { name: 'Blue', hex: '#0000ff' },
+  { name: 'Purple', hex: '#660099' }
+] as const
+
+/** A rating and colour tag to set; anything left out stays as it is. */
+export interface TrackTags {
+  rating?: number
+  colour?: number | null
 }
 
 /**
@@ -129,6 +151,7 @@ export type SortKey =
   | 'format'
   | 'durationSec'
   | 'addedAt'
+  | 'rating'
 export interface Sort {
   key: SortKey
   down: boolean

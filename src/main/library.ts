@@ -16,7 +16,9 @@ import {
   type OwnGrid,
   type Playlist,
   type RekordboxCues,
-  type TrackStatus
+  type TrackStatus,
+  type TrackTags,
+  TRACK_COLOURS
 } from '../shared/library'
 import type { RekordboxLibrary, RekordboxPlaylist, RekordboxTrack } from '../shared/rekordbox'
 import { AUDIO_EXTENSIONS } from '../shared/types'
@@ -51,7 +53,9 @@ const VERSION = 2
 const SELECT_TRACKS = `SELECT t.path, title, artist, album, genre, year, format,
   COALESCE(m.key, rb.key, t.key) AS key, durationSec, COALESCE(m.bpm, rb.bpm, t.bpm) AS bpm,
   addedAt, version, status, preview, art IS NOT NULL AS hasArt,
-  COALESCE(m.locked, 0) AS locked, m.playedAt AS playedAt
+  COALESCE(m.locked, 0) AS locked, m.playedAt AS playedAt,
+  COALESCE(m.rating, json_extract(rb.info, '$.rating'), 0) AS rating,
+  NULLIF(COALESCE(m.colour, json_extract(rb.info, '$.colour'), -1), -1) AS colour
   FROM tracks t LEFT JOIN rb_tracks rb ON rb.path = t.path
   LEFT JOIN track_marks m ON m.path = t.path`
 /** Where the user's own playlists come from, as opposed to imported ones. */
@@ -131,7 +135,9 @@ function toTrack(row: Row): LibraryTrack {
     status: row.status as TrackStatus,
     preview: row.preview as Uint8Array | null,
     locked: row.locked === 1,
-    playedAt: row.playedAt === null || row.playedAt === undefined ? null : Number(row.playedAt)
+    playedAt: row.playedAt === null || row.playedAt === undefined ? null : Number(row.playedAt),
+    rating: Number(row.rating ?? 0),
+    colour: row.colour === null || row.colour === undefined ? null : Number(row.colour)
   }
 }
 
@@ -178,6 +184,13 @@ export class Library {
       this.db.exec(`DROP TABLE IF EXISTS tracks; PRAGMA user_version = ${VERSION};`)
     this.db.exec(SCHEMA)
     this.db.exec(KEPT_SCHEMA)
+    // Added after the first libraries were made. A colour of -1 is "none, set in Backspin".
+    const marks = this.db
+      .prepare('PRAGMA table_info(track_marks)')
+      .all()
+      .map((r) => r.name)
+    if (!marks.includes('rating')) this.db.exec('ALTER TABLE track_marks ADD COLUMN rating INTEGER')
+    if (!marks.includes('colour')) this.db.exec('ALTER TABLE track_marks ADD COLUMN colour INTEGER')
   }
 
   contents(): LibraryContents {
@@ -336,6 +349,35 @@ export class Library {
       for (const p of known) {
         this.mark(p)
         ;(locked ? freeze : thaw).run(p)
+      }
+    })
+    this.emit(known)
+  }
+
+  /** Sets stars and a colour tag. They win over rekordbox's from then on. */
+  setTags(paths: string[], tags: TrackTags): void {
+    const known = paths.filter((p) => this.has(p))
+    const rating =
+      typeof tags.rating === 'number' && Number.isFinite(tags.rating)
+        ? Math.max(0, Math.min(5, Math.round(tags.rating)))
+        : undefined
+    const colour =
+      tags.colour === null
+        ? -1
+        : typeof tags.colour === 'number' &&
+            Number.isInteger(tags.colour) &&
+            tags.colour >= 0 &&
+            tags.colour < TRACK_COLOURS.length
+          ? tags.colour
+          : undefined
+    if (rating === undefined && colour === undefined) return
+    const setRating = this.db.prepare('UPDATE track_marks SET rating = ? WHERE path = ?')
+    const setColour = this.db.prepare('UPDATE track_marks SET colour = ? WHERE path = ?')
+    this.together(() => {
+      for (const p of known) {
+        this.mark(p)
+        if (rating !== undefined) setRating.run(rating, p)
+        if (colour !== undefined) setColour.run(colour, p)
       }
     })
     this.emit(known)
@@ -646,7 +688,9 @@ export class Library {
           status: 'new',
           preview: null,
           locked: false,
-          playedAt: null
+          playedAt: null,
+          rating: 0,
+          colour: null
         }
       })
       const put = this.db.prepare(
@@ -859,7 +903,9 @@ export class Library {
           status: 'missing' as const,
           preview: null,
           locked: false,
-          playedAt: null
+          playedAt: null,
+          rating: 0,
+          colour: null
         }
       })
   }

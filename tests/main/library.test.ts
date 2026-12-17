@@ -194,6 +194,8 @@ describe('rekordbox import', () => {
     firstBeatSec: 0.2,
     firstBarSec: 1.2,
     tempoChanges: false,
+    rating: 0,
+    colour: null,
     hotCues: [
       { sec: 12, color: '#ff0000', name: 'Intro' },
       null,
@@ -414,7 +416,9 @@ describe('tempo set in Backspin, and locking', () => {
           tempoChanges: false,
           hotCues: [],
           memoryCues: [],
-          format: 'MP3'
+          format: 'MP3',
+          rating: 0,
+          colour: null
         }
       ],
       playlists: []
@@ -469,5 +473,56 @@ describe('played marks and taking tracks out', () => {
     expect(names(l)).toEqual(['two'])
     await l.add([music])
     expect(names(l)).toEqual(['one', 'two'])
+  })
+})
+
+describe('stars and colour tags', () => {
+  test("rekordbox's come in, Backspin's win, and a re-import does not undo them", async () => {
+    const l = make()
+    await l.add([music])
+    const one = join(music, 'one.mp3')
+    const two = join(music, 'House', 'two.FLAC')
+    const rb = (
+      rating: number,
+      colour: number | null
+    ): Parameters<typeof l.importRekordbox>[0] => ({
+      tracks: [
+        {
+          path: one,
+          title: 'one',
+          artist: '',
+          album: '',
+          genre: '',
+          year: null,
+          key: null,
+          durationSec: null,
+          bpm: null,
+          firstBeatSec: null,
+          firstBarSec: null,
+          tempoChanges: false,
+          hotCues: [],
+          memoryCues: [],
+          format: '',
+          rating,
+          colour
+        }
+      ],
+      playlists: []
+    })
+    await l.importRekordbox(rb(4, 2))
+    const tags = (p: string): unknown => {
+      const t = l.contents().tracks.find((x) => x.path === p)
+      return { rating: t?.rating, colour: t?.colour }
+    }
+    expect(tags(one)).toEqual({ rating: 4, colour: 2 })
+    expect(tags(two)).toEqual({ rating: 0, colour: null })
+    l.setTags([one, two], { rating: 2 })
+    expect(tags(one)).toEqual({ rating: 2, colour: 2 })
+    l.setTags([one], { colour: null })
+    expect(tags(one)).toEqual({ rating: 2, colour: null })
+    await l.importRekordbox(rb(5, 6))
+    expect(tags(one)).toEqual({ rating: 2, colour: null })
+    l.setTags([two], { rating: 99, colour: 42 })
+    expect(tags(two)).toEqual({ rating: 5, colour: null })
   })
 })

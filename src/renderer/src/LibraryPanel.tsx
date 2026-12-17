@@ -4,9 +4,16 @@ import type { MenuEntry, Point } from './menuPlace'
 import { LibraryDialog, type DialogSpec } from './LibraryDialog'
 import type { PlaylistRow } from './library'
 import { newPlaylist, playlistMenu, trackMenu } from './libraryMenus'
-import { deckKeys, mixesWith, type DeckKey } from './deckKeys'
+import { deckKeys, filterReference, mixesWith, type DeckKey } from './deckKeys'
+import { LibraryFilters } from './LibraryFilters'
+import { filtersOn } from './trackFilter'
 import { KeyChip } from './KeyChip'
-import { PREVIEW_POINTS, type LibraryTrack, type SortKey } from '../../shared/library'
+import {
+  PREVIEW_POINTS,
+  TRACK_COLOURS,
+  type LibraryTrack,
+  type SortKey
+} from '../../shared/library'
 import type { DeckId } from '../../shared/types'
 import { drawBands } from './bandsDraw'
 import { Cover } from './Cover'
@@ -28,6 +35,7 @@ const COLUMNS: { key: SortKey | null; label: string; kind?: 'num' | 'extra' | 'n
   { key: 'artist', label: 'Artist' },
   { key: 'bpm', label: 'BPM', kind: 'num' },
   { key: 'key', label: 'Key' },
+  { key: 'rating', label: 'Rating' },
   { key: 'durationSec', label: 'Length', kind: 'num' },
   { key: 'genre', label: 'Genre' },
   { key: 'album', label: 'Album', kind: 'extra' },
@@ -264,8 +272,13 @@ function TrackList({ session, onMenu }: { session: Session; onMenu: OpenMenu }):
   const picked = new Set(view.picked)
   // Keys on the decks right now, to mark the tracks that mix well with them.
   const [keysText, setKeysText] = useState('[]')
-  useFrame(() => setKeysText(JSON.stringify(deckKeys(session))))
+  useFrame(() => {
+    setKeysText(JSON.stringify(deckKeys(session)))
+    library.setReference(filterReference(session))
+  })
   const wanted = JSON.parse(keysText) as DeckKey[]
+  const [filtering, setFiltering] = useState(false)
+  const filterCount = filtersOn(view.filter)
 
   useEffect(() => {
     const el = scroller.current
@@ -345,6 +358,16 @@ function TrackList({ session, onMenu }: { session: Session; onMenu: OpenMenu }):
             ev.currentTarget.blur()
           }}
         />
+        <button
+          type="button"
+          className={`hw small${filterCount > 0 ? ' on c-grid' : ''}`}
+          aria-expanded={filtering || filterCount > 0}
+          title="Narrow the list to what mixes: key, tempo, stars, colour"
+          onClick={() => setFiltering(!filtering)}
+        >
+          {filterCount > 0 ? <span className="led" /> : null}
+          Filter{filterCount > 0 ? ` ${filterCount}` : ''}
+        </button>
         <span className="count">
           {rows.length === 1 ? '1 track' : `${rows.length.toLocaleString()} tracks`}
         </span>
@@ -354,6 +377,7 @@ function TrackList({ session, onMenu }: { session: Session; onMenu: OpenMenu }):
           </span>
         )}
       </div>
+      {filtering || filterCount > 0 ? <LibraryFilters session={session} view={view} /> : null}
 
       <div
         className={`table${view.numbers === null ? '' : ' numbered'}`}
@@ -412,11 +436,13 @@ function TrackList({ session, onMenu }: { session: Session; onMenu: OpenMenu }):
                 ? 'This playlist is empty.'
                 : view.folders.length === 0 && view.playlist === null
                   ? 'Add a music folder, or drop one here, and its tracks show up in this list.'
-                  : view.query !== ''
-                    ? 'Nothing matches that search.'
-                    : view.scanning
-                      ? 'Looking for music.'
-                      : 'No MP3, FLAC, WAV or M4A files here.'}
+                  : filterCount > 0
+                    ? 'Nothing passes the filters.'
+                    : view.query !== ''
+                      ? 'Nothing matches that search.'
+                      : view.scanning
+                        ? 'Looking for music.'
+                        : 'No MP3, FLAC, WAV or M4A files here.'}
               {view.folders.length === 0 ? (
                 <button type="button" onClick={() => void window.api.library.pickFolder()}>
                   Add a music folder
@@ -553,6 +579,13 @@ function TrackRow(props: {
             {LETTER[d]}
           </b>
         ))}
+        {track.colour === null ? null : (
+          <i
+            className="tag-dot"
+            style={{ '--tag': TRACK_COLOURS[track.colour].hex } as React.CSSProperties}
+            title={`Colour: ${TRACK_COLOURS[track.colour].name}`}
+          />
+        )}
         <span>{track.title}</span>
         {played ? <em className="sr-only">Played</em> : null}
         {missing ? <em className="gone">Not found</em> : null}
@@ -577,6 +610,7 @@ function TrackRow(props: {
       <span role="cell" className="key">
         <KeyChip keyNum={track.key} decks={mixes} />
       </span>
+      <Stars track={track} session={session} />
       <span role="cell" className="num dim">
         {lengthText(track.durationSec)}
       </span>
@@ -612,6 +646,32 @@ function LockMark(): React.JSX.Element {
       />
       <rect x="1" y="5" width="8" height="6.5" rx="1.2" fill="currentColor" />
     </svg>
+  )
+}
+
+/** Stars, set with a click: clicking the number already set takes them away. */
+function Stars({ track, session }: { track: LibraryTrack; session: Session }): React.JSX.Element {
+  const missing = track.status === 'missing'
+  return (
+    <span role="cell" className="stars" aria-label={`${track.rating} of 5 stars`}>
+      {[1, 2, 3, 4, 5].map((n) => (
+        <button
+          type="button"
+          key={n}
+          tabIndex={-1}
+          disabled={missing}
+          className={n <= track.rating ? 'on' : undefined}
+          aria-label={`${n} star${n === 1 ? '' : 's'}`}
+          onClick={(ev) => {
+            ev.stopPropagation()
+            session.library.tag([track.path], { rating: track.rating === n ? 0 : n })
+          }}
+          onDoubleClick={(ev) => ev.stopPropagation()}
+        >
+          ★
+        </button>
+      ))}
+    </span>
   )
 }
 

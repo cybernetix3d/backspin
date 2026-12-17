@@ -8,6 +8,10 @@ export interface MenuAction {
   danger?: boolean
   /** Opens a menu of its own to the side. */
   submenu?: MenuEntry[]
+  /** A colour shown before the label, for colour tags. */
+  swatch?: string
+  /** Marks the one that is set now. */
+  current?: boolean
 }
 export type MenuEntry = MenuAction | 'separator'
 

@@ -6,9 +6,8 @@ import type { DeckTrack, Session } from './session'
 import { cssVar, fitCanvas, livePosition, useFrame } from './useFrame'
 import { barStart, BEATS_PER_BAR, BEATS_PER_PHRASE } from '../../audio/beatgrid'
 import { hotCueVar } from './palette'
+import { useScrub, zoomSpan } from './scrub'
 
-/** Seconds of playing time shown across the scrolling waveform. */
-const ZOOM_SECONDS = 8
 const cueFont = "'Hanken Grotesk', sans-serif"
 
 interface Props {
@@ -23,6 +22,7 @@ export function ZoomWave({ session, deck, track }: Props): React.JSX.Element {
   const colors = useRef({ loop: '', ink: '', text: '', bar: '', cues: [] as string[] })
   const letter = deck === 0 ? 'a' : 'b'
   const { dropping, dropProps } = useDeckDrop(session, deck)
+  const scrubProps = useScrub(session.engine, deck)
 
   useEffect(() => {
     colors.current = {
@@ -72,7 +72,7 @@ export function ZoomWave({ session, deck, track }: Props): React.JSX.Element {
     const bucketsPerSec = track.sampleRate / zoom.samplesPerBucket
     // The width always shows the same playing time, so a faster track is squeezed
     // and a slower one stretched: beats on the two decks line up when tempos match.
-    const span = ZOOM_SECONDS * Math.min(4, Math.max(0.25, s.rate))
+    const span = zoomSpan(s.rate)
     const pxPerSec = w / span
     const t0 = pos - span / 2
     const first = Math.max(0, Math.floor(t0 * bucketsPerSec))
@@ -154,7 +154,14 @@ export function ZoomWave({ session, deck, track }: Props): React.JSX.Element {
   })
 
   return (
-    <div className={`wave ${letter}${dropping ? ' dropping' : ''}`} {...dropProps}>
+    <div
+      className={`wave ${letter}${dropping ? ' dropping' : ''}${track !== null ? ' scrub' : ''}`}
+      title={
+        track !== null ? 'Drag to move through the track, like the top of the jog wheel' : undefined
+      }
+      {...dropProps}
+      {...scrubProps}
+    >
       <canvas ref={canvasRef} aria-hidden="true" />
       {track === null ? <p className="wave-empty">Deck {letter.toUpperCase()} is empty</p> : null}
       {track !== null ? <div className="playhead" /> : null}

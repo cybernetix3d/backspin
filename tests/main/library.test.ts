@@ -194,6 +194,8 @@ describe('rekordbox import', () => {
     firstBeatSec: 0.2,
     firstBarSec: 1.2,
     tempoChanges: false,
+    rating: 0,
+    colour: null,
     hotCues: [
       { sec: 12, color: '#ff0000', name: 'Intro' },
       null,
@@ -279,5 +281,248 @@ describe('rekordbox import', () => {
     const again = make()
     expect(again.contents().playlists.map((p) => p.name)).toEqual(['New'])
     expect(again.rekordboxCues(one)?.bpm).toBe(100)
+  })
+})
+
+describe('own playlists', () => {
+  const lists = (l: Library): { name: string; source: string; tracks: string[] }[] =>
+    l.contents().playlists.map(({ name, source, tracks }) => ({ name, source, tracks }))
+
+  test('are made, filled in order, renamed and deleted, and survive restarting', async () => {
+    const l = make()
+    await l.add([music])
+    const one = join(music, 'one.mp3')
+    const two = join(music, 'House', 'two.FLAC')
+    const id = l.createPlaylist('  Warm up  ', [two])
+    expect(l.addToPlaylist(id, [one, two])).toBe(1)
+    const other = l.createPlaylist('')
+    expect(lists(l)).toEqual([
+      { name: 'Warm up', source: 'own', tracks: [two, one] },
+      { name: 'Untitled playlist', source: 'own', tracks: [] }
+    ])
+    expect(l.renamePlaylist(id, 'Opening')).toBe(true)
+    expect(l.removeFromPlaylist(id, [two])).toBe(1)
+    expect(l.addToPlaylist(id, [two])).toBe(1)
+    expect(l.deletePlaylist(other)).toBe(true)
+    l.close()
+    open.splice(open.indexOf(l), 1)
+    const again = make()
+    expect(lists(again)).toEqual([{ name: 'Opening', source: 'own', tracks: [one, two] }])
+    expect(changes.some((c) => c.playlists !== undefined)).toBe(true)
+  })
+
+  test('tracks dragged inside a playlist move there; new ones go in at that spot', async () => {
+    const l = make()
+    await l.add([music])
+    const [a, b, c, d] = ['a', 'b', 'c', 'd'].map((x) => join(music, `${x}.mp3`))
+    const id = l.createPlaylist('Set', [a, b, c])
+    const order = (): string[] => l.contents().playlists.find((p) => p.id === id)?.tracks ?? []
+    expect(l.placeInPlaylist(id, [c], a)).toBe(true)
+    expect(order()).toEqual([c, a, b])
+    expect(l.placeInPlaylist(id, [c, a], null)).toBe(true)
+    expect(order()).toEqual([b, c, a])
+    l.placeInPlaylist(id, [d], c)
+    expect(order()).toEqual([b, d, c, a])
+    // Dropped on itself: nothing changes.
+    expect(l.placeInPlaylist(id, [d], d)).toBe(false)
+    expect(order()).toEqual([b, d, c, a])
+    l.close()
+    open.splice(open.indexOf(l), 1)
+    expect(make().contents().playlists[0].tracks).toEqual([b, d, c, a])
+  })
+
+  test('come before imported ones, which cannot be changed but can be copied', async () => {
+    const l = make()
+    await l.add([music])
+    const one = join(music, 'one.mp3')
+    await l.importRekordbox({
+      tracks: [],
+      playlists: [{ name: 'Imported', folder: false, children: [], tracks: [one] }]
+    })
+    const mine = l.createPlaylist('Mine')
+    const imported = l.contents().playlists.find((p) => p.name === 'Imported')?.id ?? -1
+    expect(l.renamePlaylist(imported, 'No')).toBe(false)
+    expect(l.addToPlaylist(imported, [one])).toBe(0)
+    expect(l.removeFromPlaylist(imported, [one])).toBe(0)
+    expect(l.deletePlaylist(imported)).toBe(false)
+    expect(l.placeInPlaylist(imported, [one], null)).toBe(false)
+    const copy = l.copyPlaylist(imported)
+    expect(copy).not.toBeNull()
+    expect(lists(l)).toEqual([
+      { name: 'Mine', source: 'own', tracks: [] },
+      { name: 'Imported', source: 'own', tracks: [one] },
+      { name: 'Imported', source: 'rekordbox', tracks: [one] }
+    ])
+    // A new import replaces only the imported ones.
+    await l.importRekordbox({ tracks: [], playlists: [] })
+    expect(lists(l).map((p) => p.name)).toEqual(['Mine', 'Imported'])
+    expect(l.contents().playlists.map((p) => p.id)).toEqual([mine, copy])
+  })
+})
+
+describe('tempo set in Backspin, and locking', () => {
+  test('a grid set in Backspin wins over the one found and rekordbox one', async () => {
+    const l = make()
+    await l.add([music])
+    const one = join(music, 'one.mp3')
+    const t = l.contents().tracks.find((x) => x.path === one)
+    l.saveAnalysis(one, t?.version ?? '', ready)
+    expect(l.setGrid(one, { bpm: 64, firstBeatSec: 0.5, firstBarSec: 0.5 }, 5)).toBe(true)
+    expect(l.contents().tracks.find((x) => x.path === one)).toMatchObject({ bpm: 64, key: 5 })
+    expect(l.ownGrid(one)).toEqual({ bpm: 64, firstBeatSec: 0.5, firstBarSec: 0.5 })
+    // Forgetting it goes back to what was found. The key set stays until changed.
+    l.setGrid(one, null)
+    expect(l.ownGrid(one)).toBeNull()
+    expect(l.contents().tracks.find((x) => x.path === one)).toMatchObject({ bpm: 128, key: 5 })
+    expect(l.setGrid(join(music, 'nope.mp3'), { bpm: 1, firstBeatSec: 0, firstBarSec: 0 })).toBe(
+      false
+    )
+  })
+
+  test('a locked track is never analysed again, not even after the file or rekordbox changes', async () => {
+    const l = make()
+    await l.add([music])
+    const one = join(music, 'one.mp3')
+    const old = l.contents().tracks.find((x) => x.path === one)
+    l.saveAnalysis(one, old?.version ?? '', ready)
+    l.setLocked([one], true)
+    const locked = (): unknown => l.contents().tracks.find((x) => x.path === one)
+    expect(locked()).toMatchObject({ locked: true, bpm: 128, key: 21 })
+    // Re-analysis is refused.
+    expect(l.setGrid(one, { bpm: 90, firstBeatSec: 0, firstBarSec: 0 })).toBe(false)
+    // A changed file is read again, but keeps its tempo and key.
+    await writeFile(one, 'a longer file')
+    await utimes(one, new Date(), new Date(Date.now() + 5000))
+    await l.scan()
+    const changed = l.contents().tracks.find((x) => x.path === one)
+    expect(changed).toMatchObject({ locked: true, bpm: 128, key: 21 })
+    l.saveAnalysis(one, changed?.version ?? '', { ...ready, bpm: 140, key: 2 })
+    expect(locked()).toMatchObject({ bpm: 128, key: 21 })
+    // So does a rekordbox import that says otherwise.
+    await l.importRekordbox({
+      tracks: [
+        {
+          path: one,
+          title: 'one',
+          artist: '',
+          album: '',
+          genre: '',
+          year: null,
+          key: 9,
+          durationSec: 300,
+          bpm: 100,
+          firstBeatSec: 0,
+          firstBarSec: 0,
+          tempoChanges: false,
+          hotCues: [],
+          memoryCues: [],
+          format: 'MP3',
+          rating: 0,
+          colour: null
+        }
+      ],
+      playlists: []
+    })
+    expect(locked()).toMatchObject({ bpm: 128, key: 21 })
+    // Unlocked, rekordbox's tempo shows again and re-analysis is allowed.
+    l.setLocked([one], false)
+    expect(locked()).toMatchObject({ locked: false, bpm: 100, key: 9 })
+    expect(l.setGrid(one, { bpm: 90, firstBeatSec: 0, firstBarSec: 0 })).toBe(true)
+  })
+
+  test('a lock survives a new version of what the library keeps', async () => {
+    const l = make()
+    await l.add([music])
+    const one = join(music, 'one.mp3')
+    l.setGrid(one, { bpm: 126, firstBeatSec: 0.1, firstBarSec: 0.1 })
+    l.setLocked([one], true)
+    l.close()
+    open.splice(open.indexOf(l), 1)
+    const db = new DatabaseSync(join(dir, 'library.db'))
+    db.exec('PRAGMA user_version = 1')
+    db.close()
+    const again = make()
+    await again.scan()
+    expect(again.contents().tracks.find((x) => x.path === one)).toMatchObject({
+      locked: true,
+      bpm: 126
+    })
+  })
+})
+
+describe('played marks and taking tracks out', () => {
+  test('played times are kept until cleared', async () => {
+    const l = make()
+    await l.add([music])
+    const one = join(music, 'one.mp3')
+    l.setPlayed(one, 1234)
+    expect(l.contents().tracks.find((x) => x.path === one)?.playedAt).toBe(1234)
+    l.clearPlayed()
+    expect(l.contents().tracks.every((x) => x.playedAt === null)).toBe(true)
+  })
+
+  test('a track taken out stays out until its folder is added again', async () => {
+    const l = make()
+    await l.add([music])
+    const one = join(music, 'one.mp3')
+    const id = l.createPlaylist('Set', [one])
+    l.removeTracks([one], true)
+    expect(names(l)).toEqual(['two'])
+    expect(l.contents().playlists.find((p) => p.id === id)?.tracks).toEqual([])
+    await l.scan()
+    expect(names(l)).toEqual(['two'])
+    await l.add([music])
+    expect(names(l)).toEqual(['one', 'two'])
+  })
+})
+
+describe('stars and colour tags', () => {
+  test("rekordbox's come in, Backspin's win, and a re-import does not undo them", async () => {
+    const l = make()
+    await l.add([music])
+    const one = join(music, 'one.mp3')
+    const two = join(music, 'House', 'two.FLAC')
+    const rb = (
+      rating: number,
+      colour: number | null
+    ): Parameters<typeof l.importRekordbox>[0] => ({
+      tracks: [
+        {
+          path: one,
+          title: 'one',
+          artist: '',
+          album: '',
+          genre: '',
+          year: null,
+          key: null,
+          durationSec: null,
+          bpm: null,
+          firstBeatSec: null,
+          firstBarSec: null,
+          tempoChanges: false,
+          hotCues: [],
+          memoryCues: [],
+          format: '',
+          rating,
+          colour
+        }
+      ],
+      playlists: []
+    })
+    await l.importRekordbox(rb(4, 2))
+    const tags = (p: string): unknown => {
+      const t = l.contents().tracks.find((x) => x.path === p)
+      return { rating: t?.rating, colour: t?.colour }
+    }
+    expect(tags(one)).toEqual({ rating: 4, colour: 2 })
+    expect(tags(two)).toEqual({ rating: 0, colour: null })
+    l.setTags([one, two], { rating: 2 })
+    expect(tags(one)).toEqual({ rating: 2, colour: 2 })
+    l.setTags([one], { colour: null })
+    expect(tags(one)).toEqual({ rating: 2, colour: null })
+    await l.importRekordbox(rb(5, 6))
+    expect(tags(one)).toEqual({ rating: 2, colour: null })
+    l.setTags([two], { rating: 99, colour: 42 })
+    expect(tags(two)).toEqual({ rating: 5, colour: null })
   })
 })

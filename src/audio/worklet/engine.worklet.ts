@@ -21,6 +21,7 @@ class EngineProcessor extends AudioWorkletProcessor {
         { type: 'recorded', samples, sampleRate: rate, last } satisfies EngineEvent,
         [samples.buffer as ArrayBuffer]
       )
+    this.core.onSampler = (loaded, playing): void => this.send({ type: 'sampler', loaded, playing })
     this.port.onmessage = (ev: MessageEvent<EngineRequest>): void => {
       const m = ev.data
       if (m.type === 'record') this.core.record(m.on)

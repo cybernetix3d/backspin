@@ -29,3 +29,10 @@ export function headphoneMixText(pos: number): string {
   if (pos > 0.995) return 'Master'
   return `${percent(1 - pos)} cue`
 }
+
+/** Pitch as the decks show it: +1.2%, -0.4%, or ±0.0% at the track's own tempo. */
+export function pitchText(rate: number): string {
+  const percent = (rate - 1) * 100
+  const sign = percent > 0.004 ? '+' : percent < -0.004 ? '-' : '±'
+  return `${sign}${Math.abs(percent).toFixed(1)}%`
+}

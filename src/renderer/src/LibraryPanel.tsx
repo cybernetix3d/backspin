@@ -1,11 +1,23 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
-import { deckKeys, mixesWith, type DeckKey } from './deckKeys'
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { ContextMenu } from './ContextMenu'
+import type { MenuEntry, Point } from './menuPlace'
+import { LibraryDialog, type DialogSpec } from './LibraryDialog'
+import type { PlaylistRow } from './library'
+import { newPlaylist, playlistMenu, trackMenu } from './libraryMenus'
+import { deckKeys, filterReference, mixesWith, type DeckKey } from './deckKeys'
+import { LibraryFilters } from './LibraryFilters'
+import { filtersOn } from './trackFilter'
 import { KeyChip } from './KeyChip'
-import { PREVIEW_POINTS, type LibraryTrack, type SortKey } from '../../shared/library'
+import {
+  PREVIEW_POINTS,
+  TRACK_COLOURS,
+  type LibraryTrack,
+  type SortKey
+} from '../../shared/library'
 import type { DeckId } from '../../shared/types'
 import { drawBands } from './bandsDraw'
 import { Cover } from './Cover'
-import { TRACK_MIME } from './drop'
+import { TRACK_MIME, TRACKS_MIME } from './drop'
 import { addedText, lengthText } from './libraryText'
 import type { Session } from './session'
 import { fitCanvas, useFrame } from './useFrame'
@@ -23,6 +35,7 @@ const COLUMNS: { key: SortKey | null; label: string; kind?: 'num' | 'extra' | 'n
   { key: 'artist', label: 'Artist' },
   { key: 'bpm', label: 'BPM', kind: 'num' },
   { key: 'key', label: 'Key' },
+  { key: 'rating', label: 'Rating' },
   { key: 'durationSec', label: 'Length', kind: 'num' },
   { key: 'genre', label: 'Genre' },
   { key: 'album', label: 'Album', kind: 'extra' },
@@ -31,10 +44,106 @@ const COLUMNS: { key: SortKey | null; label: string; kind?: 'num' | 'extra' | 'n
   { key: 'addedAt', label: 'Added', kind: 'num' }
 ]
 
+/** Opens the right-click menu for a track at a point on the screen. */
+type OpenMenu = (path: string, at: Point) => void
+
 export function LibraryPanel({ session }: { session: Session }): React.JSX.Element {
   const { library } = session
   const view = useSyncExternalStore(library.subscribe, library.getView)
   const [dropping, setDropping] = useState(false)
+  /** The playlist tracks are being dragged over. */
+  const [dropList, setDropList] = useState<number | null>(null)
+  const [menu, setMenu] = useState<{ at: Point; entries: MenuEntry[]; label: string } | null>(null)
+  const [dialog, setDialog] = useState<{
+    spec: DialogSpec
+    done: (answer: string | null) => void
+  } | null>(null)
+  const closeMenu = useCallback(() => setMenu(null), [])
+  const ask = useCallback(
+    (spec: DialogSpec) =>
+      new Promise<string | null>((resolve) =>
+        setDialog({
+          spec,
+          done: (answer) => {
+            setDialog(null)
+            resolve(answer)
+          }
+        })
+      ),
+    []
+  )
+  const openTrackMenu = useCallback<OpenMenu>(
+    (path, at) => {
+      const paths = library.selection(path)
+      const title = library.track(path)?.title ?? ''
+      setMenu({
+        at,
+        entries: trackMenu(session, ask, paths),
+        label: paths.length === 1 ? title : `${paths.length} tracks`
+      })
+    },
+    [library, session, ask]
+  )
+  const openPlaylistMenu = (row: PlaylistRow, at: Point): void => {
+    const entries = playlistMenu(session, ask, row)
+    if (entries !== null) setMenu({ at, entries, label: row.name })
+  }
+  const own = view.playlists.filter((p) => p.own)
+  const imported = view.playlists.filter((p) => !p.own)
+
+  const playlistButton = (p: PlaylistRow): React.JSX.Element => (
+    <button
+      type="button"
+      key={p.id}
+      className={`${p.folder ? 'list-folder' : ''}${dropList === p.id ? ' drop-here' : ''}`}
+      aria-current={view.playlist === p.id}
+      aria-expanded={p.folder ? p.open : undefined}
+      title={p.name}
+      style={{ paddingLeft: 10 + p.depth * 14 }}
+      onClick={() => library.openPlaylist(p.id)}
+      onContextMenu={(ev) => {
+        ev.preventDefault()
+        openPlaylistMenu(p, { x: ev.clientX, y: ev.clientY })
+      }}
+      onKeyDown={(ev) => {
+        if (ev.key !== 'ContextMenu' && !(ev.shiftKey && ev.key === 'F10')) return
+        ev.preventDefault()
+        ev.stopPropagation()
+        const r = ev.currentTarget.getBoundingClientRect()
+        openPlaylistMenu(p, { x: r.left + 24, y: r.bottom })
+      }}
+      // Tracks dragged from the list go into the user's own playlists.
+      onDragOver={(ev) => {
+        if (!p.own || p.folder || !ev.dataTransfer.types.includes(TRACKS_MIME)) return
+        ev.preventDefault()
+        ev.dataTransfer.dropEffect = 'copy'
+        setDropList(p.id)
+      }}
+      onDragLeave={() => setDropList((was) => (was === p.id ? null : was))}
+      onDrop={(ev) => {
+        if (!p.own || p.folder || !ev.dataTransfer.types.includes(TRACKS_MIME)) return
+        ev.preventDefault()
+        ev.stopPropagation()
+        setDropList(null)
+        try {
+          const paths: unknown = JSON.parse(ev.dataTransfer.getData(TRACKS_MIME))
+          if (Array.isArray(paths))
+            void library.addToPlaylist(
+              p.id,
+              paths.filter((x): x is string => typeof x === 'string')
+            )
+        } catch {
+          // Not a list of tracks: ignore it
+        }
+      }}
+    >
+      <b>
+        {p.folder ? <i aria-hidden="true">{p.open ? '▾ ' : '▸ '}</i> : null}
+        {p.name}
+      </b>
+      {p.folder ? null : <span>{p.count.toLocaleString()}</span>}
+    </button>
+  )
 
   const onDrop = (ev: React.DragEvent): void => {
     ev.preventDefault()
@@ -110,26 +219,24 @@ export function LibraryPanel({ session }: { session: Session }): React.JSX.Eleme
             Check for new music
           </button>
         ) : null}
-
-        <h3>Playlists</h3>
-        {view.playlists.map((p) => (
+        {view.anyPlayed ? (
           <button
             type="button"
-            key={p.id}
-            className={p.folder ? 'list-folder' : undefined}
-            aria-current={view.playlist === p.id}
-            aria-expanded={p.folder ? p.open : undefined}
-            title={p.name}
-            style={{ paddingLeft: 10 + p.depth * 14 }}
-            onClick={() => library.openPlaylist(p.id)}
+            className="add"
+            title="Tracks played through the master in the last 12 hours show in blue"
+            onClick={() => library.clearPlayed()}
           >
-            <b>
-              {p.folder ? <i aria-hidden="true">{p.open ? '▾ ' : '▸ '}</i> : null}
-              {p.name}
-            </b>
-            {p.folder ? null : <span>{p.count.toLocaleString()}</span>}
+            Clear played marks
           </button>
-        ))}
+        ) : null}
+
+        <h3>Playlists</h3>
+        {own.map(playlistButton)}
+        <button type="button" className="add" onClick={() => void newPlaylist(session, ask)}>
+          New playlist
+        </button>
+        {imported.length > 0 ? <h3>From rekordbox</h3> : null}
+        {imported.map(playlistButton)}
         <button
           type="button"
           className="add"
@@ -145,12 +252,16 @@ export function LibraryPanel({ session }: { session: Session }): React.JSX.Eleme
           </p>
         )}
       </nav>
-      <TrackList session={session} />
+      <TrackList session={session} onMenu={openTrackMenu} />
+      {menu === null ? null : (
+        <ContextMenu at={menu.at} entries={menu.entries} label={menu.label} onClose={closeMenu} />
+      )}
+      {dialog === null ? null : <LibraryDialog spec={dialog.spec} onDone={dialog.done} />}
     </section>
   )
 }
 
-function TrackList({ session }: { session: Session }): React.JSX.Element {
+function TrackList({ session, onMenu }: { session: Session; onMenu: OpenMenu }): React.JSX.Element {
   const { library } = session
   const view = useSyncExternalStore(library.subscribe, library.getView)
   const { decks } = useSyncExternalStore(session.subscribe, session.getView)
@@ -158,10 +269,16 @@ function TrackList({ session }: { session: Session }): React.JSX.Element {
   const scroller = useRef<HTMLDivElement>(null)
   const [win, setWin] = useState({ top: 0, height: 600 })
   const { rows, chosen } = view
+  const picked = new Set(view.picked)
   // Keys on the decks right now, to mark the tracks that mix well with them.
   const [keysText, setKeysText] = useState('[]')
-  useFrame(() => setKeysText(JSON.stringify(deckKeys(session))))
+  useFrame(() => {
+    setKeysText(JSON.stringify(deckKeys(session)))
+    library.setReference(filterReference(session))
+  })
   const wanted = JSON.parse(keysText) as DeckKey[]
+  const [filtering, setFiltering] = useState(false)
+  const filterCount = filtersOn(view.filter)
 
   useEffect(() => {
     const el = scroller.current
@@ -199,6 +316,16 @@ function TrackList({ session }: { session: Session }): React.JSX.Element {
         return
       }
       if (ev.metaKey || ev.ctrlKey || ev.altKey) return
+      // The menu key, or Shift+F10, opens the right-click menu of the chosen track.
+      if (ev.key === 'ContextMenu' || (ev.shiftKey && ev.key === 'F10')) {
+        const { chosen } = library.view
+        if (chosen === null) return
+        ev.preventDefault()
+        const row = scroller.current?.querySelector('.row.chosen') ?? scroller.current
+        const r = row?.getBoundingClientRect()
+        onMenu(chosen, { x: (r?.left ?? 0) + 40, y: r?.bottom ?? 0 })
+        return
+      }
       const page = Math.max(1, Math.floor((scroller.current?.clientHeight ?? 0) / ROW_H) - 1)
       const step = { ArrowDown: 1, ArrowUp: -1, PageDown: page, PageUp: -page }[ev.key]
       if (step !== undefined) {
@@ -210,7 +337,7 @@ function TrackList({ session }: { session: Session }): React.JSX.Element {
     }
     addEventListener('keydown', onKey)
     return () => removeEventListener('keydown', onKey)
-  }, [library, session])
+  }, [library, session, onMenu])
 
   const first = Math.max(0, Math.floor(win.top / ROW_H) - SPARE_ROWS)
   const last = Math.min(rows.length, Math.ceil((win.top + win.height) / ROW_H) + SPARE_ROWS)
@@ -231,10 +358,26 @@ function TrackList({ session }: { session: Session }): React.JSX.Element {
             ev.currentTarget.blur()
           }}
         />
+        <button
+          type="button"
+          className={`hw small${filterCount > 0 ? ' on c-grid' : ''}`}
+          aria-expanded={filtering || filterCount > 0}
+          title="Narrow the list to what mixes: key, tempo, stars, colour"
+          onClick={() => setFiltering(!filtering)}
+        >
+          {filterCount > 0 ? <span className="led" /> : null}
+          Filter{filterCount > 0 ? ` ${filterCount}` : ''}
+        </button>
         <span className="count">
           {rows.length === 1 ? '1 track' : `${rows.length.toLocaleString()} tracks`}
         </span>
+        {view.note === null ? null : (
+          <span className="job" role="status">
+            {view.note}
+          </span>
+        )}
       </div>
+      {filtering || filterCount > 0 ? <LibraryFilters session={session} view={view} /> : null}
 
       <div
         className={`table${view.numbers === null ? '' : ' numbered'}`}
@@ -293,11 +436,13 @@ function TrackList({ session }: { session: Session }): React.JSX.Element {
                 ? 'This playlist is empty.'
                 : view.folders.length === 0 && view.playlist === null
                   ? 'Add a music folder, or drop one here, and its tracks show up in this list.'
-                  : view.query !== ''
-                    ? 'Nothing matches that search.'
-                    : view.scanning
-                      ? 'Looking for music.'
-                      : 'No MP3, FLAC, WAV or M4A files here.'}
+                  : filterCount > 0
+                    ? 'Nothing passes the filters.'
+                    : view.query !== ''
+                      ? 'Nothing matches that search.'
+                      : view.scanning
+                        ? 'Looking for music.'
+                        : 'No MP3, FLAC, WAV or M4A files here.'}
               {view.folders.length === 0 ? (
                 <button type="button" onClick={() => void window.api.library.pickFolder()}>
                   Add a music folder
@@ -314,6 +459,14 @@ function TrackList({ session }: { session: Session }): React.JSX.Element {
                   index={first + i}
                   number={view.numbers?.get(t.path) ?? null}
                   chosen={t.path === chosen}
+                  picked={picked.has(t.path)}
+                  played={t.playedAt !== null && t.playedAt >= view.playedSince}
+                  onMenu={onMenu}
+                  reorder={
+                    view.playlistOwn && view.inOrder && view.playlist !== null
+                      ? { list: view.playlist, next: rows[first + i + 1]?.path ?? null }
+                      : null
+                  }
                   mixes={mixesWith(t.key, wanted)}
                   onDecks={([0, 1] as DeckId[]).filter((d) => decks[d].track?.path === t.path)}
                 />
@@ -333,24 +486,76 @@ function TrackRow(props: {
   /** Its place in the open playlist, or null outside playlists. */
   number: number | null
   chosen: boolean
+  /** One of several tracks picked with Ctrl or Shift. */
+  picked: boolean
+  /** Heard through the master lately. */
+  played: boolean
+  onMenu: OpenMenu
+  /** In one of the user's own playlists, in its own order: tracks dropped here move here. */
+  reorder: { list: number; next: string | null } | null
   /** The decks its key goes with. */
   mixes: DeckId[]
   onDecks: DeckId[]
 }): React.JSX.Element {
-  const { track, session, index, number, chosen, mixes, onDecks } = props
+  const { track, session, index, number, chosen, picked, played, onMenu, reorder, mixes, onDecks } =
+    props
+  const { library } = session
   const missing = track.status === 'missing'
+  /** Where dragged tracks would go: above or below this row. */
+  const [dropAt, setDropAt] = useState<'above' | 'below' | null>(null)
+  const half = (ev: React.DragEvent<HTMLElement>): 'above' | 'below' => {
+    const r = ev.currentTarget.getBoundingClientRect()
+    return ev.clientY < r.top + r.height / 2 ? 'above' : 'below'
+  }
   return (
     <div
-      className={`row${chosen ? ' chosen' : ''}${missing ? ' missing' : ''}`}
+      className={`row${chosen ? ' chosen' : ''}${picked ? ' picked' : ''}${missing ? ' missing' : ''}${played ? ' played' : ''}${dropAt === null ? '' : ` drop-${dropAt}`}`}
       role="row"
       aria-rowindex={index + 1}
-      aria-selected={chosen}
+      aria-selected={chosen || picked}
       draggable
       onDragStart={(ev) => {
+        // A deck takes the one dragged; a playlist takes every picked track.
         ev.dataTransfer.setData(TRACK_MIME, track.path)
-        ev.dataTransfer.effectAllowed = 'copy'
+        ev.dataTransfer.setData(TRACKS_MIME, JSON.stringify(library.selection(track.path)))
+        ev.dataTransfer.effectAllowed = 'copyMove'
       }}
-      onClick={() => session.library.choose(track.path)}
+      onDragOver={(ev) => {
+        if (reorder === null || !ev.dataTransfer.types.includes(TRACKS_MIME)) return
+        ev.preventDefault()
+        ev.dataTransfer.dropEffect = 'move'
+        setDropAt(half(ev))
+      }}
+      onDragLeave={() => setDropAt(null)}
+      onDragEnd={() => setDropAt(null)}
+      onDrop={(ev) => {
+        setDropAt(null)
+        if (reorder === null || !ev.dataTransfer.types.includes(TRACKS_MIME)) return
+        ev.preventDefault()
+        ev.stopPropagation()
+        try {
+          const paths: unknown = JSON.parse(ev.dataTransfer.getData(TRACKS_MIME))
+          if (!Array.isArray(paths)) return
+          library.placeInPlaylist(
+            reorder.list,
+            paths.filter((x): x is string => typeof x === 'string'),
+            half(ev) === 'above' ? track.path : reorder.next
+          )
+        } catch {
+          // Not a list of tracks: ignore it
+        }
+      }}
+      onClick={(ev) =>
+        library.choose(
+          track.path,
+          ev.ctrlKey || ev.metaKey ? 'toggle' : ev.shiftKey ? 'range' : 'one'
+        )
+      }
+      onContextMenu={(ev) => {
+        ev.preventDefault()
+        if (!library.view.picked.includes(track.path)) library.choose(track.path)
+        onMenu(track.path, { x: ev.clientX, y: ev.clientY })
+      }}
       onDoubleClick={() => !missing && session.loadToFreeDeck(track.path)}
     >
       {number === null ? null : (
@@ -374,7 +579,15 @@ function TrackRow(props: {
             {LETTER[d]}
           </b>
         ))}
+        {track.colour === null ? null : (
+          <i
+            className="tag-dot"
+            style={{ '--tag': TRACK_COLOURS[track.colour].hex } as React.CSSProperties}
+            title={`Colour: ${TRACK_COLOURS[track.colour].name}`}
+          />
+        )}
         <span>{track.title}</span>
+        {played ? <em className="sr-only">Played</em> : null}
         {missing ? <em className="gone">Not found</em> : null}
         <span className="load-to" onDoubleClick={(ev) => ev.stopPropagation()}>
           {([0, 1] as DeckId[]).map((d) => (
@@ -397,6 +610,7 @@ function TrackRow(props: {
       <span role="cell" className="key">
         <KeyChip keyNum={track.key} decks={mixes} />
       </span>
+      <Stars track={track} session={session} />
       <span role="cell" className="num dim">
         {lengthText(track.durationSec)}
       </span>
@@ -419,6 +633,48 @@ function TrackRow(props: {
   )
 }
 
+/** A small padlock: the track's tempo and grid are locked. */
+function LockMark(): React.JSX.Element {
+  return (
+    <svg className="lock-mark" viewBox="0 0 10 12" aria-label="Analysis locked" role="img">
+      <title>Analysis locked</title>
+      <path
+        d="M2.5 5V3.5a2.5 2.5 0 0 1 5 0V5"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.4"
+      />
+      <rect x="1" y="5" width="8" height="6.5" rx="1.2" fill="currentColor" />
+    </svg>
+  )
+}
+
+/** Stars, set with a click: clicking the number already set takes them away. */
+function Stars({ track, session }: { track: LibraryTrack; session: Session }): React.JSX.Element {
+  const missing = track.status === 'missing'
+  return (
+    <span role="cell" className="stars" aria-label={`${track.rating} of 5 stars`}>
+      {[1, 2, 3, 4, 5].map((n) => (
+        <button
+          type="button"
+          key={n}
+          tabIndex={-1}
+          disabled={missing}
+          className={n <= track.rating ? 'on' : undefined}
+          aria-label={`${n} star${n === 1 ? '' : 's'}`}
+          onClick={(ev) => {
+            ev.stopPropagation()
+            session.library.tag([track.path], { rating: track.rating === n ? 0 : n })
+          }}
+          onDoubleClick={(ev) => ev.stopPropagation()}
+        >
+          ★
+        </button>
+      ))}
+    </span>
+  )
+}
+
 function Bpm({ track }: { track: LibraryTrack }): React.JSX.Element {
   const text = {
     new: 'Waiting',
@@ -432,6 +688,7 @@ function Bpm({ track }: { track: LibraryTrack }): React.JSX.Element {
       role="cell"
       className={`num${track.bpm !== null ? ' bpm' : track.status === 'new' || track.status === 'ready' ? ' dim' : ' problem'}`}
     >
+      {track.locked ? <LockMark /> : null}
       {text}
     </span>
   )

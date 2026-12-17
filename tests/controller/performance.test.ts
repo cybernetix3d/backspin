@@ -6,7 +6,7 @@ import type { DeckState, EngineCommand, EngineState } from '../../src/shared/typ
 const none = Array<null>(8).fill(null)
 const deck = (over: Partial<DeckState> = {}): DeckState => ({
   loaded: true, playing: true, positionSec: 10, durationSec: 300, cueSec: 0, rate: 1,
-  scratching: false, looping: false, loopStartSec: 0, loopEndSec: 0, level: 0, ...over
+  scratching: false, looping: false, loopStartSec: 0, loopEndSec: 0, level: 0, keyLock: false, keyShift: 0, ...over
 })
 const st = (a: Partial<DeckState> = {}, b: Partial<DeckState> = {}): EngineState => [deck(a), deck(b)]
 
@@ -178,5 +178,158 @@ describe('build pads', () => {
     p.builds.setTrack(0, { bpm: 120, firstBeatSec: 0 }, [64], { marks: [], rejected: [] })
     p.pad(0, 'build', 0, true)
     expect(last('build', 0)).toMatchObject({ type: 'build', dropSec: 64 })
+  })
+})
+
+describe('the SHIFT pad modes', () => {
+  test('PAD FX 2 holds a roll while the pad is held, then lets go', () => {
+    p.pad(0, 'padfx2', 1, true)
+    expect(last('fx', 0).fx).toMatchObject({ kind: 'roll', beats: 0.25 })
+    p.pad(0, 'padfx2', 1, false)
+    expect(last('fx', 0).fx.kind).toBeNull()
+  })
+
+  test('KEY SHIFT pads move the key, the lit pad or SHIFT puts it back', () => {
+    p.pad(0, 'keyshift', 2, true)
+    expect(last('keyShift', 0).semitones).toBe(3)
+    p.pad(0, 'keyshift', 2, false)
+    p.pad(0, 'keyshift', 2, true)
+    expect(last('keyShift', 0).semitones).toBe(0)
+    p.pad(0, 'keyshift', 5, true)
+    expect(p.decks[0].keyShift).toBe(-2)
+    p.pad(0, 'keyshift', 0, true, true)
+    expect(p.decks[0].keyShift).toBe(0)
+  })
+
+  test('a new track puts the key back, key lock stays', () => {
+    p.toggleKeyLock(0)
+    p.setKeyShift(0, 2)
+    p.trackLoaded(0, { bpm: 120, firstBeatSec: 0 }, none)
+    expect(p.decks[0].keyShift).toBe(0)
+    expect(p.decks[0].keyLock).toBe(true)
+    expect(last('keyLock', 0).on).toBe(true)
+  })
+
+  test('SAMPLER pads play their slot on the next beat of a playing deck, SHIFT stops it', () => {
+    p.pad(0, 'sampler', 3, true)
+    expect(sent.at(-1)).toEqual({
+      type: 'samplePlay',
+      slot: 3,
+      grid: { deck: 0, firstBeatSec: 0, beatSec: 0.5 }
+    })
+    p.pad(0, 'sampler', 3, true, true)
+    expect(sent.at(-1)).toEqual({ type: 'sampleStop', slot: 3 })
+  })
+
+  test('a stopped deck plays samples at once', () => {
+    p.onState(st({ playing: false }))
+    p.pad(0, 'sampler', 0, true)
+    expect(sent.at(-1)).toEqual({ type: 'samplePlay', slot: 0 })
+  })
+})
+
+describe('typing a BPM', () => {
+  test('plays at it, widening the range and moving the fader to match', () => {
+    expect(p.setBpm(0, 132)).toBe(0)
+    expect(last('setRate', 0).rate).toBeCloseTo(1.1, 9)
+    expect(p.decks[0].range).toBe(0.1)
+    expect(p.decks[0].fader01).toBeCloseTo(1, 9)
+    p.setBpm(0, 102)
+    expect(p.decks[0].range).toBe(0.16)
+    expect(p.bpm(0)).toBeCloseTo(102, 9)
+  })
+
+  test('on a deck following the master, sets the master and the follower keeps up', () => {
+    p.toggleSync(1)
+    expect(p.setBpm(1, 125)).toBe(0)
+    expect(p.bpm(0)).toBeCloseTo(125, 9)
+    expect(last('setRate', 1).rate).toBeCloseTo(125 / 126, 9)
+  })
+
+  test('does nothing without a beat grid', () => {
+    p.trackLoaded(0, null, none)
+    expect(p.setBpm(0, 125)).toBeNull()
+  })
+})
+
+describe('the on-screen SHIFT key', () => {
+  test('stays on for the next pad, then lets go', () => {
+    p.trackLoaded(0, { bpm: 120, firstBeatSec: 0 }, [{ sec: 4, color: null, name: '' }, ...none.slice(1)])
+    p.toggleShiftLatch(0)
+    expect(p.decks[0].shift).toBe(true)
+    p.pad(0, 'hotcue', 0, true)
+    expect(p.decks[0].hotCues[0]).toBeNull() // SHIFT and a hot cue pad clears it
+    expect(p.decks[0].shift).toBe(false)
+  })
+
+  test('a second click turns it off, and SHIFT held on the controller still counts', () => {
+    p.toggleShiftLatch(0)
+    p.toggleShiftLatch(0)
+    expect(p.decks[0].shift).toBe(false)
+    p.setShift(0, true)
+    p.setPadMode(0, 'build')
+    expect(p.decks[0].shift).toBe(true)
+  })
+})
+
+describe('memory cues', () => {
+  test('MEMORY marks the beat while playing, and saves a playing loop', () => {
+    const saved: number[] = []
+    p.onMemoryCues = (_, cues) => saved.push(cues.length)
+    p.onState(st({ positionSec: 10.1 }))
+    expect(p.addMemoryCue(0)).toBe(0)
+    expect(p.decks[0].memoryCues[0]).toEqual({ sec: 10, endSec: null, name: '' })
+    expect(p.addMemoryCue(0)).toBe(-1) // already there
+    p.onState(st({ looping: true, loopStartSec: 4, loopEndSec: 6 }))
+    expect(p.addMemoryCue(0)).toBe(0) // sorted in before the first
+    expect(p.decks[0].memoryCues[0]).toEqual({ sec: 4, endSec: 6, name: '' })
+    expect(saved).toEqual([1, 2])
+  })
+
+  test('CALL goes to the one before or after; stopped it moves the cue point', () => {
+    p.setMemoryCues(0, [
+      { sec: 30, endSec: null, name: '' },
+      { sec: 8, endSec: null, name: '' }
+    ])
+    p.onState(st({ playing: false, positionSec: 10 }))
+    p.callMemoryCue(0, 1)
+    expect(sent.at(-1)).toEqual({ type: 'setCue', deck: 0, seconds: 30 })
+    p.callMemoryCue(0, -1)
+    expect(sent.at(-1)).toEqual({ type: 'setCue', deck: 0, seconds: 8 })
+  })
+
+  test('playing, it jumps in time; a saved loop loops', () => {
+    p.setMemoryCues(0, [{ sec: 16, endSec: 18, name: 'Break' }])
+    p.goToMemoryCue(0, 0)
+    expect(last('hotCue', 0)).toMatchObject({ seconds: 16, grid: { firstBeatSec: 0, beatSec: 0.5 } })
+    expect(last('loop', 0)).toMatchObject({ startSec: 16, endSec: 18 })
+  })
+
+  test('name and delete', () => {
+    p.setMemoryCues(0, [{ sec: 16, endSec: null, name: '' }])
+    p.renameMemoryCue(0, 0, '  Drop ')
+    expect(p.decks[0].memoryCues[0].name).toBe('Drop')
+    p.removeMemoryCue(0, 0)
+    expect(p.decks[0].memoryCues).toEqual([])
+  })
+})
+
+describe('quantize', () => {
+  test('off, cues and loops happen exactly where pressed, and jumps do not wait for the beat', () => {
+    p.quantize = false
+    p.onState(st({ positionSec: 10.13 }))
+    p.pad(0, 'hotcue', 0, true)
+    expect(p.decks[0].hotCues[0]?.sec).toBe(10.13)
+    p.pad(0, 'hotcue', 0, false)
+    p.pad(0, 'hotcue', 0, true)
+    expect(last('hotCue', 0).grid).toBeUndefined()
+    p.pad(0, 'sampler', 0, true)
+    expect(sent.at(-1)).toEqual({ type: 'samplePlay', slot: 0 })
+  })
+
+  test('on, the same press lands on the beat', () => {
+    p.onState(st({ positionSec: 10.13 }))
+    p.pad(0, 'hotcue', 0, true)
+    expect(p.decks[0].hotCues[0]?.sec).toBe(10)
   })
 })

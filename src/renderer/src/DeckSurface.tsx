@@ -1,26 +1,41 @@
 // One deck of the FLX4, drawn in three parts that are panels of their own: the transport
 // (cue, play, loop, tempo), the pads, and the jog wheel. Each keeps the hardware's look.
 import { useRef, useState } from 'react'
-import { JUMP_BEATS, LOOP_BEATS, PAD_FX, type PadMode } from '../../controller/performance'
+import {
+  JUMP_BEATS,
+  KEY_SHIFTS,
+  LOOP_BEATS,
+  MODE_KEYS,
+  PAD_FX,
+  PAD_FX2,
+  type PadMode
+} from '../../controller/performance'
 import { beatsText, FX_NAMES } from '../../shared/fx'
 import { buildName } from './buildText'
 import type { DeckId } from '../../shared/types'
 import { dragClass, dragProps } from './drag'
 import { hotCueVar, MODE_VAR, tint } from './palette'
+import { pitchText } from './mixerValues'
+import { TRACK_MIME } from './drop'
 import { Press } from './Press'
 import { keyLabel, padLayout, tempoLayout, transportLayout } from './panelFit'
 import { useBox } from './useBox'
 import type { Session } from './session'
 import { formatTime, livePosition, useFrame } from './useFrame'
 
-/** Each pad mode, its name on the key, and the short name used when the key is narrow. */
-const MODES: [PadMode, string, string][] = [
-  ['hotcue', 'HOT CUE', 'CUE'],
-  ['padfx', 'PAD FX', 'FX'],
-  ['beatjump', 'BEAT JUMP', 'JUMP'],
-  ['beatloop', 'BEAT LOOP', 'LOOP'],
-  ['build', 'BUILD', 'BUILD']
-]
+/** Each pad mode's name on its key, and the short name used when the key is narrow. */
+const MODE_NAMES: Record<PadMode, [string, string]> = {
+  hotcue: ['HOT CUE', 'CUE'],
+  padfx: ['PAD FX', 'FX'],
+  beatjump: ['BEAT JUMP', 'JUMP'],
+  sampler: ['SAMPLER', 'SMPL'],
+  build: ['BUILD', 'BUILD'],
+  padfx2: ['PAD FX 2', 'FX 2'],
+  beatloop: ['BEAT LOOP', 'LOOP'],
+  keyshift: ['KEY SHIFT', 'KEY']
+}
+/** Under this height a mode key has room for one line only, so its SHIFT mode is not shown. */
+const TWO_LINE_KEY = 27
 /** Long hot cue names are cut to fit on a pad. */
 const shorten = (name: string): string => (name.length > 8 ? `${name.slice(0, 7)}…` : name)
 /** The mode buttons share the width of the four pad columns. */
@@ -54,6 +69,9 @@ function useDeckRedraw(session: Session, deck: DeckId): void {
         d.synced,
         d.padMode,
         d.shift,
+        d.keyShift,
+        d.keyLock,
+        session.sampler.version,
         d.loopIn,
         JSON.stringify(build.armed),
         build.building,
@@ -65,6 +83,34 @@ function useDeckRedraw(session: Session, deck: DeckId): void {
       ].join('|')
     )
   })
+}
+
+/**
+ * In SAMPLER mode a library track dropped on a pad goes into that pad's slot, instead of
+ * loading the deck as a drop elsewhere on the panel does.
+ */
+function samplerDrop(session: Session): React.SVGAttributes<SVGSVGElement> {
+  const slotAt = (ev: React.DragEvent): number => {
+    const part = (ev.target as Element).closest('[data-part^="slot"]')?.getAttribute('data-part')
+    return part === null || part === undefined ? -1 : Number(part.slice(4))
+  }
+  return {
+    onDragOver: (ev) => {
+      if (slotAt(ev) < 0) return
+      ev.preventDefault()
+      ev.stopPropagation()
+    },
+    onDrop: (ev) => {
+      const slot = slotAt(ev)
+      if (slot < 0) return
+      ev.preventDefault()
+      ev.stopPropagation()
+      const path = ev.dataTransfer.getData(TRACK_MIME)
+      if (path === '') return
+      const name = session.library.track(path)?.title || path.replace(/^.*[\\/]/, '')
+      void session.sampler.load(slot, path, name)
+    }
+  }
 }
 
 /** The deck's 8 pads and the mode buttons above them. */
@@ -141,7 +187,39 @@ export function DeckPads({ session, deck }: Part): React.JSX.Element {
         color
       }
     }
-    const fx = PAD_FX[i]
+    if (d.padMode === 'keyshift') {
+      const n = KEY_SHIFTS[i]
+      const on = d.keyShift === n
+      return {
+        text: n > 0 ? `+${n}` : String(n),
+        on,
+        name: on
+          ? `Key moved ${n} semitones. Press again to put it back`
+          : `Move the key ${n} semitones. SHIFT and a pad puts it back`,
+        look: on ? 'lit' : 'tint',
+        color
+      }
+    }
+    if (d.padMode === 'sampler') {
+      const slot = session.sampler.slots[i]
+      const playing = session.sampler.playing[i]
+      return slot === null
+        ? {
+            text: String(i + 1),
+            on: false,
+            name: `Sampler slot ${i + 1} is empty: drag a track from the library onto it`,
+            look: 'empty',
+            color
+          }
+        : {
+            text: shorten(slot),
+            on: playing,
+            name: `Play ${slot}. SHIFT and the pad stops it. Drop another track here to replace it`,
+            look: playing ? 'lit' : 'tint',
+            color
+          }
+    }
+    const fx = (d.padMode === 'padfx2' ? PAD_FX2 : PAD_FX)[i]
     const text = `${FX_NAMES[fx.kind]}${fx.kind === 'reverb' ? '' : ` ${beatsText(fx.beats)}`}`
     const on = d.heldPads.has(i)
     return { text, on, name: `Hold for ${text}`, look: on ? 'lit' : 'tint', color }
@@ -156,29 +234,46 @@ export function DeckPads({ session, deck }: Part): React.JSX.Element {
       ref={frame}
       viewBox={`0 0 ${box.w} ${box.h}`}
       aria-label="Pads"
+      {...(d.padMode === 'sampler' ? samplerDrop(session) : {})}
     >
-      {MODES.map(([mode, label, short], i) => {
-        const fit = keyLabel(label, short, L.modeW, L.modeFont)
+      {MODE_KEYS.map(([main, alt], i) => {
+        // As on the FLX4: SHIFT held shows and picks the mode under each key.
+        const shown = d.shift || d.padMode === alt ? alt : main
+        const other = shown === main ? alt : main
+        const two = L.modeH >= TWO_LINE_KEY
+        const fit = keyLabel(...MODE_NAMES[shown], L.modeW, two ? L.modeFont * 0.92 : L.modeFont)
+        const small = keyLabel(...MODE_NAMES[other], L.modeW, L.modeFont * 0.62)
+        const mid = L.modeH / 2 + (two ? -small.font * 0.45 : 0)
         return (
           <Press
-            key={mode}
-            label={`${label} pads`}
-            className="mode"
+            key={main}
+            label={`${MODE_NAMES[main][0]} pads. With SHIFT held, or shift-click: ${MODE_NAMES[alt][0]}`}
+            className={`mode${two ? ' two' : ''}`}
             x={L.left + i * (L.modeW + 6)}
             y={L.top}
-            style={tint(MODE_VAR[mode])}
-            on={d.padMode === mode}
-            onDown={() => perf.setPadMode(deck, mode)}
+            style={tint(MODE_VAR[shown])}
+            on={d.padMode === main || d.padMode === alt}
+            onDown={(shift) => perf.setPadMode(deck, shift || d.shift ? alt : main)}
           >
             <rect width={L.modeW} height={L.modeH} rx={Math.min(5, L.modeH / 4)} />
             <text
               className="inside"
               x={L.modeW / 2}
-              y={L.modeH / 2 + fit.font * 0.36}
+              y={mid + fit.font * 0.36}
               style={{ fontSize: fit.font }}
             >
               {fit.text}
             </text>
+            {two ? (
+              <text
+                className="inside alt"
+                x={L.modeW / 2}
+                y={mid + fit.font * 0.36 + small.font + 3}
+                style={{ fontSize: small.font }}
+              >
+                {small.text}
+              </text>
+            ) : null}
           </Press>
         )
       })}
@@ -195,7 +290,11 @@ export function DeckPads({ session, deck }: Part): React.JSX.Element {
             on={p.on}
             onDown={(shift) => perf.pad(deck, d.padMode, i, true, shift || d.shift)}
             onUp={() => perf.pad(deck, d.padMode, i, false)}
-            onClear={() => d.padMode === 'hotcue' && perf.clearHotCue(deck, i)}
+            onClear={() => {
+              if (d.padMode === 'hotcue') perf.clearHotCue(deck, i)
+              else if (d.padMode === 'sampler') session.sampler.clear(i)
+            }}
+            part={d.padMode === 'sampler' ? `slot${i}` : undefined}
           >
             <rect width={L.padW} height={L.padH} rx={L.radius} />
             <text
@@ -350,16 +449,23 @@ export function DeckTransport({ session, deck }: Part): React.JSX.Element {
           </Press>
         )
       })}
-      <g
+      <Press
+        label={
+          d.shift
+            ? 'Shift is on for the next pad or mode key. Click to turn it off'
+            : 'Shift: click, then a pad or mode key. Holding Shift on the keyboard works too'
+        }
         className={`shift${d.shift ? ' on' : ''}`}
-        transform={`translate(${shiftAt.x} ${shiftAt.y})`}
+        x={shiftAt.x}
+        y={shiftAt.y}
+        on={d.shift}
+        onDown={() => perf.toggleShiftLatch(deck)}
       >
-        <title>Shift, held on the controller</title>
         <rect width={K.w} height={K.h} rx={4} />
         <text x={K.w / 2} y={K.h / 2 + K.font * 0.36} style={{ fontSize: K.font }}>
           SHIFT
         </text>
-      </g>
+      </Press>
 
       <g
         className={`jog${touched ? ' touched' : ''}`}
@@ -389,13 +495,6 @@ export function DeckTransport({ session, deck }: Part): React.JSX.Element {
       </g>
     </svg>
   )
-}
-
-/** Pitch as the decks show it: +1.2%, -0.4%, or ±0.0% at the track's own tempo. */
-function pitchText(rate: number): string {
-  const percent = (rate - 1) * 100
-  const sign = percent > 0.004 ? '+' : percent < -0.004 ? '-' : '±'
-  return `${sign}${Math.abs(percent).toFixed(1)}%`
 }
 
 /**

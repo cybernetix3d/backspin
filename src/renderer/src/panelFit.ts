@@ -2,7 +2,7 @@
 // they grow and spread out as a panel is made bigger.
 
 /** The mode keys above the pads: hot cue, pad FX, beat jump, beat loop and build. */
-const MODE_COUNT = 5
+const MODE_COUNT = 4
 
 export interface PadLayout {
   gap: number
@@ -35,7 +35,7 @@ export function padLayout(w: number, h: number): PadLayout {
   const height = modeH + gap + 2 * padH + gap
   const left = (w - width) / 2
   const top = (h - height) / 2
-  const modeW = (width - 4 * 6) / MODE_COUNT
+  const modeW = (width - (MODE_COUNT - 1) * 6) / MODE_COUNT
   return {
     gap,
     left,

@@ -3,6 +3,7 @@
 import { decodeTrack, MAX_TRACK_SECONDS } from '../../audio/decode'
 import PeaksWorker from '../../audio/peaks.worker?worker'
 import type { PeaksReply, PeaksRequest } from '../../audio/peaks.worker'
+import type { BeatGrid } from '../../audio/beatgrid'
 import {
   folderRows,
   isInside,
@@ -18,13 +19,21 @@ import {
   type LibraryTrack,
   type Playlist,
   type Sort,
-  type SortKey
+  type SortKey,
+  type TrackTags
 } from '../../shared/library'
+import { PLAYED_SHOWN_MS } from './played'
+import { NO_FILTER, trackPasses, type Reference, type TrackFilter } from './trackFilter'
+import { foldGrid, respaceGrid, toOwnGrid, withOwnGrid, type BpmRange } from './tempo'
 
 const SORT_KEY = 'library-sort'
 const ANALYSIS_RATE = 44100
 /** A short rest between tracks, so analysis never hogs the computer. */
 const ANALYSIS_REST_MS = 150
+/** How long a note about something done stays up. */
+const NOTE_MS = 5000
+/** Played marks are looked at again this often, so old ones fade on their own. */
+const PLAYED_CHECK_MS = 60 * 1000
 const SORT_KEYS: SortKey[] = [
   'title',
   'artist',
@@ -35,7 +44,8 @@ const SORT_KEYS: SortKey[] = [
   'year',
   'format',
   'durationSec',
-  'addedAt'
+  'addedAt',
+  'rating'
 ]
 
 /** A line in the playlist list: a playlist, or a folder of them that can be opened. */
@@ -46,6 +56,16 @@ export interface PlaylistRow {
   folder: boolean
   open: boolean
   count: number
+  /** One of the user's own, which can be changed. */
+  own: boolean
+}
+
+/** What analysis found in a file. */
+interface Study {
+  analysis: Analysis
+  grid: BeatGrid | null
+  /** Worked out from the sound, whatever the tags say. Null when not clear or not asked for. */
+  key: number | null
 }
 
 export interface LibraryView {
@@ -56,6 +76,8 @@ export interface LibraryView {
   folder: string | null
   /** The playlist being looked at, or null. Then `folder` is null too. */
   playlist: number | null
+  /** The open playlist is one of the user's own. */
+  playlistOwn: boolean
   /** In a playlist: true while it is in its own order, before a column is clicked. */
   inOrder: boolean
   /** Each row's place in the playlist, from 1, when a playlist is open. */
@@ -68,9 +90,21 @@ export interface LibraryView {
   /** What the list shows, in order. */
   rows: LibraryTrack[]
   chosen: string | null
+  /** Tracks picked with Ctrl or Shift, in list order. Always includes `chosen`. */
+  picked: string[]
   scanning: boolean
   /** Tracks still waiting for analysis. */
   waiting: number
+  /** Tracks played after this time (in ms) are shown as played. */
+  playedSince: number
+  /** Some track in the library is shown as played. */
+  anyPlayed: boolean
+  /** What is being done, or was just done, to tracks from the right-click menu. */
+  note: string | null
+  /** Narrows the list down to what mixes. See trackFilter.ts. */
+  filter: TrackFilter
+  /** The deck the filters match against, or null with both empty. */
+  reference: Reference | null
 }
 
 function savedSort(): Sort {
@@ -91,6 +125,7 @@ export class LibraryStore {
     total: 0,
     folder: null,
     playlist: null,
+    playlistOwn: false,
     inOrder: true,
     numbers: null,
     importing: false,
@@ -99,8 +134,14 @@ export class LibraryStore {
     sort: savedSort(),
     rows: [],
     chosen: null,
+    picked: [],
     scanning: false,
-    waiting: 0
+    waiting: 0,
+    playedSince: 0,
+    anyPlayed: false,
+    note: null,
+    filter: NO_FILTER,
+    reference: null
   }
   /** Counts choices made by key or knob, so the list knows to scroll to them. */
   moves = 0
@@ -118,6 +159,14 @@ export class LibraryStore {
   private redraw = 0
   private worker: Worker | null = null
   private analysing = false
+  /** Jobs from the right-click menu running now. */
+  private jobs = 0
+  /** Waits its turn for the analysis worker, which does one track at a time. */
+  private turn: Promise<unknown> = Promise.resolve()
+  private using = 0
+  /** Where a Shift-click range starts. */
+  private anchor: string | null = null
+  private noteTimer = 0
   /** Path and version of files that could not be opened this time. Tried again the next time the app starts. */
   private readonly skipped = new Set<string>()
 
@@ -129,6 +178,7 @@ export class LibraryStore {
     const { folders, tracks, playlists, missing } = await window.api.library.contents()
     this.apply({ folders, tracks, playlists, missing })
     void window.api.library.scan()
+    window.setInterval(() => this.update(), PLAYED_CHECK_MS)
   }
 
   get isEmpty(): boolean {
@@ -156,6 +206,21 @@ export class LibraryStore {
   search(query: string): void {
     this.update({ query })
   }
+  setFilter(part: Partial<TrackFilter>): void {
+    this.update({ filter: { ...this.view.filter, ...part } })
+  }
+  clearFilter(): void {
+    this.update({ filter: NO_FILTER })
+  }
+  /** The deck to match. Works the list out again only when a filter uses what changed. */
+  setReference(reference: Reference | null): void {
+    const was = this.view.reference
+    if (was?.deck === reference?.deck && was?.key === reference?.key && was?.bpm === reference?.bpm)
+      return
+    const { filter } = this.view
+    if (filter.keyMatch || filter.nearPct !== null) this.update({ reference })
+    else this.view = { ...this.view, reference }
+  }
   openFolder(folder: string | null): void {
     this.update({ folder, playlist: null })
   }
@@ -176,7 +241,9 @@ export class LibraryStore {
     const { sort, playlist, inOrder } = this.view
     // In a playlist the first click on a column sorts by it as it was last sorted.
     const keep = playlist !== null && inOrder && sort.key === key
-    const next = keep ? sort : { key, down: sort.key === key ? !sort.down : key === 'addedAt' }
+    // Newest and most stars first; everything else from the top.
+    const firstDown = key === 'addedAt' || key === 'rating'
+    const next = keep ? sort : { key, down: sort.key === key ? !sort.down : firstDown }
     localStorage.setItem(SORT_KEY, JSON.stringify(next))
     this.sorted = null
     this.update({ sort: next, inOrder: false })
@@ -202,8 +269,32 @@ export class LibraryStore {
     }
     this.patch({ importing: false, importNote: note })
   }
-  choose(path: string): void {
-    this.patch({ chosen: path })
+  /**
+   * Chooses a track. A toggle adds or takes it out of the picked tracks (Ctrl-click);
+   * a range picks every track from the last one chosen (Shift-click).
+   */
+  choose(path: string, how: 'one' | 'toggle' | 'range' = 'one'): void {
+    const { rows, picked } = this.view
+    if (how === 'toggle') {
+      const next = picked.includes(path) ? picked.filter((p) => p !== path) : [...picked, path]
+      this.anchor = path
+      const order = new Map(rows.map((t, i) => [t.path, i]))
+      next.sort((a, b) => (order.get(a) ?? 0) - (order.get(b) ?? 0))
+      return this.patch({ chosen: next.length > 0 ? path : null, picked: next })
+    }
+    const from = rows.findIndex((t) => t.path === this.anchor)
+    const to = rows.findIndex((t) => t.path === path)
+    if (how === 'range' && from >= 0 && to >= 0) {
+      const range = rows.slice(Math.min(from, to), Math.max(from, to) + 1).map((t) => t.path)
+      return this.patch({ chosen: path, picked: range })
+    }
+    this.anchor = path
+    this.patch({ chosen: path, picked: [path] })
+  }
+  /** What a right-click on this track acts on: every picked track if it is one of them. */
+  selection(path: string): string[] {
+    const { picked } = this.view
+    return picked.includes(path) ? picked : [path]
   }
   /** Moves the choice down the list, or up for a negative number. */
   move(steps: number): void {
@@ -217,7 +308,8 @@ export class LibraryStore {
           : rows.length - 1
         : Math.min(rows.length - 1, Math.max(0, at + steps))
     this.moves++
-    this.patch({ chosen: rows[to].path })
+    this.anchor = rows[to].path
+    this.patch({ chosen: rows[to].path, picked: [rows[to].path] })
   }
 
   subscribe = (cb: () => void): (() => void) => {
@@ -235,7 +327,10 @@ export class LibraryStore {
   private update(part: Partial<LibraryView> = {}): void {
     const next = { ...this.view, ...part }
     const all = (this.sorted ??= sortTracks([...this.tracks.values()], next.sort))
-    const matches = matcher(next.query)
+    const searched = matcher(next.query)
+    const passes = trackPasses(next.filter, next.reference)
+    const matches = (t: LibraryTrack): boolean =>
+      passes(t) && searched(this.texts.get(t.path) ?? '')
     const { folder } = next
     const list = this.lists.find((p) => p.id === next.playlist && !p.folder)
     if (list === undefined) next.playlist = null
@@ -251,27 +346,28 @@ export class LibraryStore {
         numbers.set(path, numbers.size + 1)
         inList.push(t)
       }
-      rows = (next.inOrder ? inList : sortTracks(inList, next.sort)).filter((t) =>
-        matches(this.texts.get(t.path) ?? '')
-      )
+      rows = (next.inOrder ? inList : sortTracks(inList, next.sort)).filter(matches)
     } else {
-      rows = all.filter(
-        (t) =>
-          (folder === null || isInside(t.path, folder)) && matches(this.texts.get(t.path) ?? '')
-      )
+      rows = all.filter((t) => (folder === null || isInside(t.path, folder)) && matches(t))
     }
     let waiting = 0
     for (const t of all) if (t.status === 'new' && !this.skipped.has(t.path + t.version)) waiting++
+    const shown = new Set(rows.map((t) => t.path))
+    const playedSince = Date.now() - PLAYED_SHOWN_MS
     this.patch({
       ...part,
       rows,
       waiting,
       playlist: next.playlist,
+      playlistOwn: list?.source === 'own',
       numbers,
       total: all.length,
       folders: folderRows(this.roots, all, folder),
       playlists: this.playlistRows(),
-      chosen: rows.some((t) => t.path === next.chosen) ? next.chosen : null
+      chosen: next.chosen !== null && shown.has(next.chosen) ? next.chosen : null,
+      picked: next.picked.filter((p) => shown.has(p)),
+      playedSince,
+      anyPlayed: all.some((t) => t.playedAt !== null && t.playedAt >= playedSince)
     })
   }
 
@@ -285,7 +381,15 @@ export class LibraryStore {
         const count = p.folder
           ? this.lists.filter((c) => c.parent === p.id).length
           : new Set(p.tracks).size
-        rows.push({ id: p.id, name: p.name, depth, folder: p.folder, open, count })
+        rows.push({
+          id: p.id,
+          name: p.name,
+          depth,
+          folder: p.folder,
+          open,
+          count,
+          own: p.source === 'own'
+        })
         if (p.folder && open) add(p.id, depth + 1)
       }
     }
@@ -333,6 +437,160 @@ export class LibraryStore {
     this.covers.delete(path)
   }
 
+  // ---- the right-click menu and the playlist list ----
+
+  markPlayed(path: string): void {
+    void window.api.library.setPlayed(path)
+  }
+  clearPlayed(): void {
+    void window.api.library.clearPlayed()
+  }
+  /** Returns the new playlist's id. */
+  async createPlaylist(name: string, paths: string[] = [], open = false): Promise<number> {
+    const id = await window.api.library.createPlaylist(name, paths)
+    // The new list has come through apply() by now: changes are sent before the answer.
+    if (open) this.update({ playlist: id, folder: null, inOrder: true })
+    else if (paths.length > 0) this.say(`Added ${plural(paths.length, 'track')} to ${name.trim()}`)
+    return id
+  }
+  renamePlaylist(id: number, name: string): void {
+    void window.api.library.renamePlaylist(id, name)
+  }
+  deletePlaylist(id: number): void {
+    void window.api.library.deletePlaylist(id)
+  }
+  async copyPlaylist(id: number): Promise<void> {
+    const copy = await window.api.library.copyPlaylist(id)
+    if (copy !== null) this.say('Copied to your playlists')
+  }
+  async addToPlaylist(id: number, paths: string[]): Promise<void> {
+    const name = this.lists.find((p) => p.id === id)?.name ?? 'the playlist'
+    const added = await window.api.library.addToPlaylist(id, paths)
+    this.say(
+      added === 0
+        ? `Already in ${name}`
+        : `Added ${plural(added, 'track')} to ${name}` +
+            (added < paths.length
+              ? `. ${plural(paths.length - added, 'was', 'were')} in it already`
+              : '')
+    )
+  }
+  /** Drag and drop inside a playlist: the tracks go just before `before`, or to the end. */
+  placeInPlaylist(id: number, paths: string[], before: string | null): void {
+    void window.api.library.placeInPlaylist(id, paths, before)
+  }
+  removeFromPlaylist(id: number, paths: string[]): void {
+    void window.api.library.removeFromPlaylist(id, paths)
+  }
+  /** Stars and a colour tag; what is left out stays as it is. */
+  tag(paths: string[], tags: TrackTags): void {
+    void window.api.library.setTags(paths, tags)
+  }
+  lock(paths: string[], locked: boolean): void {
+    void window.api.library.setLocked(paths, locked)
+  }
+  removeTracks(paths: string[]): void {
+    void window.api.library.removeTracks(paths)
+  }
+  async trash(paths: string[]): Promise<void> {
+    const gone = await window.api.library.trash(paths).catch(() => 0)
+    this.say(
+      gone === paths.length
+        ? `Moved ${plural(gone, 'file')} to the recycle bin`
+        : `Could not move ${plural(paths.length - gone, 'file')} to the recycle bin`
+    )
+  }
+
+  /**
+   * Works out tempo, grid and key again, with the tempo pushed into `range` if one is given.
+   * Locked tracks are left alone. Returns the tracks that changed.
+   */
+  async reanalyse(paths: string[], range: BpmRange | null): Promise<string[]> {
+    const done: string[] = []
+    await this.job(paths, 'Analysing', async (t) => {
+      const found = await this.study(t, true)
+      if (found === null) return false
+      await window.api.library.saveAnalysis(t.path, t.version, found.analysis).catch(() => false)
+      const grid = found.grid === null || range === null ? found.grid : foldGrid(found.grid, range)
+      const ok = await window.api.library
+        .setGrid(t.path, grid === null ? null : toOwnGrid(grid), found.key ?? undefined)
+        .catch(() => false)
+      if (ok) done.push(t.path)
+      return ok
+    })
+    return done
+  }
+
+  /** Sets the tempo, keeping each track's first beat where it is. Returns the tracks that changed. */
+  async setBpm(paths: string[], bpm: number): Promise<string[]> {
+    const done: string[] = []
+    await this.job(paths, 'Setting the BPM of', async (t) => {
+      const grid = (await this.currentGrid(t)) ?? { bpm, firstBeatSec: 0 }
+      const ok = await window.api.library
+        .setGrid(t.path, toOwnGrid(respaceGrid(grid, bpm)))
+        .catch(() => false)
+      if (ok) done.push(t.path)
+      return ok
+    })
+    return done
+  }
+
+  /** The grid a deck would use now, before any hand move. Null when it has none. */
+  private async currentGrid(t: LibraryTrack): Promise<BeatGrid | null> {
+    const own = await window.api.library.ownGrid(t.path).catch(() => null)
+    if (own !== null && own.firstBeatSec !== null) return withOwnGrid(own, null)
+    const rb = await window.api.library.rekordboxCues(t.path).catch(() => null)
+    if (rb !== null && rb.bpm !== null && rb.firstBeatSec !== null) {
+      return withOwnGrid(own, {
+        bpm: rb.bpm,
+        firstBeatSec: rb.firstBeatSec,
+        firstBarSec: rb.firstBarSec ?? undefined
+      })
+    }
+    return withOwnGrid(own, (await this.study(t, false))?.grid ?? null)
+  }
+
+  /** Runs `work` on each track that can be analysed, one after another, saying how far it has got. */
+  private async job(
+    paths: string[],
+    doing: string,
+    work: (t: LibraryTrack) => Promise<boolean>
+  ): Promise<void> {
+    const tracks = paths
+      .map((p) => this.tracks.get(p))
+      .filter((t): t is LibraryTrack => t !== undefined && !t.locked)
+    const skipped = paths.length - tracks.length
+    this.jobs++
+    let failed = 0
+    try {
+      for (const [i, t] of tracks.entries()) {
+        this.say(
+          tracks.length === 1 ? `${doing} ${t.title}` : `${doing} ${i + 1} of ${tracks.length}`,
+          true
+        )
+        while (this.busy()) await rest()
+        if (!(await work(t))) failed++
+      }
+    } finally {
+      this.jobs--
+      this.release()
+    }
+    const parts = [
+      failed === 0 ? 'Done' : `${plural(failed, 'track')} could not be read`,
+      skipped > 0
+        ? `${plural(skipped, 'locked track')} left as ${skipped === 1 ? 'it was' : 'they were'}`
+        : ''
+    ]
+    this.say(parts.filter(Boolean).join('. '))
+  }
+
+  /** Shows a short note. One that says what is going on stays until the next. */
+  private say(note: string, going = false): void {
+    window.clearTimeout(this.noteTimer)
+    this.patch({ note })
+    if (!going) this.noteTimer = window.setTimeout(() => this.patch({ note: null }), NOTE_MS)
+  }
+
   // ---- background analysis, one track at a time ----
 
   private next(): LibraryTrack | undefined {
@@ -361,34 +619,69 @@ export class LibraryStore {
       await rest()
     }
     this.analysing = false
-    this.worker?.terminate()
-    this.worker = null
+    this.release()
     this.update()
   }
 
   /** Null when the file could not be opened at all. */
-  private async analyseOne({ path, durationSec, key }: LibraryTrack): Promise<Analysis | null> {
+  private async analyseOne(track: LibraryTrack): Promise<Analysis | null> {
+    return (await this.study(track, track.key === null))?.analysis ?? null
+  }
+
+  /** Null when the file could not be opened at all. */
+  private async study(
+    { path, durationSec, key }: LibraryTrack,
+    wantKey: boolean
+  ): Promise<Study | null> {
     // Unpacking hours of audio only to refuse it would freeze the screen for a moment.
     if (durationSec !== null && durationSec > MAX_TRACK_SECONDS) {
-      return { status: 'too-long', durationSec, bpm: null, key: null, preview: null }
+      return {
+        analysis: { status: 'too-long', durationSec, bpm: null, key: null, preview: null },
+        grid: null,
+        key: null
+      }
     }
     const bytes = await window.api.readFile(path).catch(() => null)
     if (bytes === null) return null
     const failed = { durationSec: null, bpm: null, key: null, preview: null }
     const decoded = await decodeTrack(new OfflineAudioContext(2, 1, ANALYSIS_RATE), bytes)
-    if (!decoded.ok) return { ...failed, status: decoded.reason }
-    const peaks = await this.peaks(decoded.channels, key === null).catch(() => null)
-    if (peaks === null) return { ...failed, status: 'unreadable' }
+    if (!decoded.ok)
+      return { analysis: { ...failed, status: decoded.reason }, grid: null, key: null }
+    const peaks = await this.peaks(decoded.channels, wantKey).catch(() => null)
+    if (peaks === null)
+      return { analysis: { ...failed, status: 'unreadable' }, grid: null, key: null }
     return {
-      status: 'ready',
-      durationSec: decoded.durationSec,
-      bpm: peaks.grid?.bpm ?? null,
-      key: key ?? peaks.key,
-      preview: makePreview(peaks.overview)
+      analysis: {
+        status: 'ready',
+        durationSec: decoded.durationSec,
+        bpm: peaks.grid?.bpm ?? null,
+        key: key ?? peaks.key,
+        preview: makePreview(peaks.overview)
+      },
+      grid: peaks.grid,
+      key: peaks.key
     }
   }
 
+  /** The worker does one track at a time, for background analysis and the menu alike. */
   private peaks(channels: Float32Array[], wantKey: boolean): Promise<PeaksReply> {
+    this.using++
+    const run = this.turn.then(() => this.peaksNow(channels, wantKey))
+    this.turn = run.catch(() => undefined)
+    return run.finally(() => {
+      this.using--
+      this.release()
+    })
+  }
+
+  /** Lets the worker go when nothing needs it. */
+  private release(): void {
+    if (this.analysing || this.jobs > 0 || this.using > 0) return
+    this.worker?.terminate()
+    this.worker = null
+  }
+
+  private peaksNow(channels: Float32Array[], wantKey: boolean): Promise<PeaksReply> {
     const worker = (this.worker ??= new PeaksWorker())
     return new Promise((resolve, reject) => {
       worker.onmessage = (ev: MessageEvent<PeaksReply>): void => resolve(ev.data)
@@ -417,5 +710,5 @@ function rest(): Promise<void> {
   return new Promise((r) => setTimeout(r, ANALYSIS_REST_MS))
 }
 
-const plural = (n: number, word: string): string =>
-  `${n.toLocaleString()} ${word}${n === 1 ? '' : 's'}`
+const plural = (n: number, word: string, many = `${word}s`): string =>
+  `${n.toLocaleString()} ${n === 1 ? word : many}`

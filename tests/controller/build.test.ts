@@ -8,7 +8,7 @@ const grid = { bpm: 120, firstBeatSec: 0 }
 const none: SavedDrops = { marks: [], rejected: [] }
 const deck = (positionSec: number): DeckState => ({
   loaded: true, playing: true, positionSec, durationSec: 300, cueSec: 0, rate: 1,
-  scratching: false, looping: false, loopStartSec: 0, loopEndSec: 0, level: 0
+  scratching: false, looping: false, loopStartSec: 0, loopEndSec: 0, level: 0, keyLock: false, keyShift: 0
 })
 
 let sent: EngineCommand[]

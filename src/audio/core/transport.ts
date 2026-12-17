@@ -1,11 +1,27 @@
 import type { DeckState, EngineCommand } from '../../shared/types'
+import { Stretcher } from './stretch'
 
 /** Starts, stops and jumps are smoothed over this long so they never click. */
 const RAMP_SECONDS = 0.005
 /** A jog movement is spread over this long so scratching is smooth, not stepped. */
 const SCRATCH_SPREAD_SECONDS = 0.008
 
-type TransportCommand = Exclude<EngineCommand, { type: 'load' | 'mixer' | 'fx' | 'build' | 'buildOff' }>
+type TransportCommand = Exclude<
+  EngineCommand,
+  {
+    type:
+      | 'load'
+      | 'mixer'
+      | 'fx'
+      | 'build'
+      | 'buildOff'
+      | 'sampleLoad'
+      | 'sampleClear'
+      | 'samplePlay'
+      | 'sampleStop'
+      | 'samplerVolume'
+  }
+>
 
 /**
  * One deck's playback: where it is in the track, how fast it moves, and the
@@ -42,6 +58,16 @@ export class DeckTransport {
   private scratchPending = 0
   private scratchRemain = 0
 
+  /** Key lock (master tempo): the rate changes the tempo only. */
+  private keyLock = false
+  /** Semitones, and the same as a speed ratio. */
+  private keyShift = 0
+  private shiftRatio = 1
+  /** Tempo and pitch apart: used for key lock and key shift, never while scratching. */
+  private readonly stretch: Stretcher
+  /** 0 = plain resampling, 1 = through the stretcher, cross-faded between when switching. */
+  private stretchMix = 0
+
   /** Gain of the main read position, ramped between 0 and 1. */
   private gain = 0
   private lastL = 0
@@ -52,6 +78,7 @@ export class DeckTransport {
   private tailGain = 0
 
   constructor(outputSampleRate: number) {
+    this.stretch = new Stretcher(outputSampleRate, outputSampleRate)
     this.setOutputRate(outputSampleRate)
   }
 
@@ -62,6 +89,8 @@ export class DeckTransport {
     this.rampStep = 1 / (RAMP_SECONDS * outputSampleRate)
     this.scratchSpreadFrames = Math.max(1, Math.round(SCRATCH_SPREAD_SECONDS * outputSampleRate))
     if (this.srcRate > 0) this.ratio = this.srcRate / outputSampleRate
+    this.stretch.setRates(outputSampleRate, this.srcRate)
+    this.stretch.reset(this.pos)
   }
 
   /** Returns false, changing nothing, if the deck is playing (load lock). */
@@ -73,6 +102,7 @@ export class DeckTransport {
     this.length = Math.min(this.left.length, this.right.length)
     this.srcRate = sampleRate
     this.ratio = sampleRate / this.outRate
+    this.stretch.setRates(this.outRate, sampleRate)
     this.cue = 0
     this.clearLoop()
     this.scratching = false
@@ -114,6 +144,10 @@ export class DeckTransport {
   get speed(): number {
     return this.rate
   }
+  /** Track seconds per second right now, nudge included; 0 when stopped or scratching. */
+  get tempo(): number {
+    return !this.scratching && (this.playing || this.cueHold) ? this.rate + this.bend : 0
+  }
 
   apply(cmd: TransportCommand): void {
     if (cmd.type === 'eject') {
@@ -126,6 +160,16 @@ export class DeckTransport {
     }
     if (cmd.type === 'nudge') {
       if (Number.isFinite(cmd.bend)) this.bend = cmd.bend
+      return
+    }
+    if (cmd.type === 'keyLock') {
+      this.keyLock = cmd.on === true
+      return
+    }
+    if (cmd.type === 'keyShift') {
+      if (!Number.isFinite(cmd.semitones)) return
+      this.keyShift = Math.max(-12, Math.min(12, Math.round(cmd.semitones)))
+      this.shiftRatio = Math.pow(2, this.keyShift / 12)
       return
     }
     if (this.left === null) return
@@ -245,6 +289,9 @@ export class DeckTransport {
     const len = this.length
     const last = len - 1
     const rampStep = this.rampStep
+    // Scratching always resamples, so it sounds like vinyl even with key lock on.
+    const stretching = !this.scratching && (this.keyLock || this.keyShift !== 0)
+    const stretch = this.stretch
 
     for (let i = 0; i < n; i++) {
       // How far this frame moves, and whether anything should be heard.
@@ -261,6 +308,16 @@ export class DeckTransport {
       const sounding = step !== 0
 
       let gain = this.gain
+      // Coming in from silence: start the stretcher where the deck is.
+      if (gain === 0 && sounding) stretch.reset(this.pos)
+      let mix = this.stretchMix
+      if (stretching) {
+        if (mix === 0) stretch.reset(this.pos)
+        if (mix < 1) mix = Math.min(1, mix + rampStep)
+      } else if (mix > 0) {
+        mix = Math.max(0, mix - rampStep)
+      }
+      this.stretchMix = mix
       if (sounding) {
         if (gain < 1) {
           gain += rampStep
@@ -276,18 +333,28 @@ export class DeckTransport {
       let r = 0
       if (gain > 0) {
         const pos = this.pos
-        let i1 = Math.floor(pos)
-        if (i1 > last) i1 = last
-        const f = pos - i1
-        if (f === 0) {
-          l = left[i1]
-          r = right[i1]
-        } else {
-          const i0 = i1 > 0 ? i1 - 1 : 0
-          const i2 = i1 < last ? i1 + 1 : last
-          const i3 = i2 < last ? i2 + 1 : last
-          l = cubic(left[i0], left[i1], left[i2], left[i3], f)
-          r = cubic(right[i0], right[i1], right[i2], right[i3], f)
+        if (mix < 1) {
+          let i1 = Math.floor(pos)
+          if (i1 > last) i1 = last
+          const f = pos - i1
+          if (f === 0) {
+            l = left[i1]
+            r = right[i1]
+          } else {
+            const i0 = i1 > 0 ? i1 - 1 : 0
+            const i2 = i1 < last ? i1 + 1 : last
+            const i3 = i2 < last ? i2 + 1 : last
+            l = cubic(left[i0], left[i1], left[i2], left[i3], f)
+            r = cubic(right[i0], right[i1], right[i2], right[i3], f)
+          }
+        }
+        if (mix > 0) {
+          // Key lock holds the pitch at the track's own; without it the pitch follows the rate.
+          // Either way the key shift goes on top. The tempo is always the deck's.
+          const speed = (this.keyLock ? this.ratio : step) * this.shiftRatio
+          stretch.next(left, right, len, pos, step, speed)
+          l = l * (1 - mix) + stretch.l * mix
+          r = r * (1 - mix) + stretch.r * mix
         }
         l *= gain
         r *= gain
@@ -340,7 +407,9 @@ export class DeckTransport {
       scratching: this.scratching,
       looping: this.looping,
       loopStartSec: loaded ? this.loopStart / sr : 0,
-      loopEndSec: loaded ? this.loopEnd / sr : 0
+      loopEndSec: loaded ? this.loopEnd / sr : 0,
+      keyLock: this.keyLock,
+      keyShift: this.keyShift
     }
   }
 
@@ -356,6 +425,7 @@ export class DeckTransport {
     this.lastR = 0
     this.gain = 0
     this.pos = Math.min(this.length, Math.max(0, position))
+    this.stretch.reset(this.pos)
   }
 }
 

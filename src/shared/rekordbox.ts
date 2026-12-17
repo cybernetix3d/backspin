@@ -3,6 +3,7 @@
 // Only what Backspin uses is kept. The file is only ever read.
 import { parseKey } from './key'
 import type { HotCue } from './types'
+import { TRACK_COLOURS } from './library'
 
 export interface RekordboxTrack {
   /** As rekordbox wrote it, decoded into a path for this computer. */
@@ -29,6 +30,10 @@ export interface RekordboxTrack {
   memoryCues: number[]
   /** "MP3 320" and the like. */
   format: string
+  /** Stars, 0 to 5. */
+  rating: number
+  /** Its colour tag as an index into TRACK_COLOURS, or null. */
+  colour: number | null
 }
 
 export interface RekordboxPlaylist {
@@ -108,6 +113,31 @@ const hex = (
   )
 }
 
+/** rekordbox writes stars as 0, 51, 102, 153, 204 or 255. */
+export function rekordboxRating(text: string | undefined): number {
+  const n = num(text)
+  return n === null ? 0 : Math.max(0, Math.min(5, Math.round(n / 51)))
+}
+
+/** rekordbox writes a colour tag as "0xFF007F": the nearest of its eight. */
+export function rekordboxColour(text: string | undefined): number | null {
+  const m = /^0x([0-9a-f]{6})$/i.exec(text?.trim() ?? '')
+  if (m === null) return null
+  const rgb = (h: string): number[] => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16))
+  const want = rgb('#' + m[1])
+  let best = 0
+  let bestGap = Infinity
+  TRACK_COLOURS.forEach((c, i) => {
+    const have = rgb(c.hex)
+    const gap = have.reduce((sum, v, k) => sum + (v - want[k]) ** 2, 0)
+    if (gap < bestGap) {
+      bestGap = gap
+      best = i
+    }
+  })
+  return best
+}
+
 interface TrackParts {
   attrs: Attrs
   tempos: Attrs[]
@@ -164,6 +194,8 @@ function toTrack({ attrs: a, tempos, marks }: TrackParts, windows: boolean): Rek
     tempoChanges: grid.some((t) => Math.abs(t.bpm - grid[0].bpm) > 0.01),
     hotCues,
     memoryCues,
+    rating: rekordboxRating(a.Rating),
+    colour: rekordboxColour(a.Colour),
     format:
       kind === ''
         ? ''

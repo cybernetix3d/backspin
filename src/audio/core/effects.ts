@@ -1,4 +1,5 @@
 import type { FxKind, FxSetting } from '../../shared/fx'
+import { PadFx } from './pad-fx'
 
 const MAX_DELAY_SEC = 4
 const ECHO_FEEDBACK = 0.6
@@ -218,7 +219,14 @@ class Flanger {
     this.at = 0
   }
 
-  run(l: Float32Array, r: Float32Array, on: boolean, phase: number, perSample: number, depth: number): void {
+  run(
+    l: Float32Array,
+    r: Float32Array,
+    on: boolean,
+    phase: number,
+    perSample: number,
+    depth: number
+  ): void {
     if (!on && this.amount === 0) return
     const size = this.l.length
     const step = 1 / (this.rate * FADE_SEC)
@@ -249,7 +257,14 @@ class Trans {
   private gate = 1
   constructor(public rate: number) {}
 
-  run(l: Float32Array, r: Float32Array, on: boolean, phase: number, perSample: number, depth: number): void {
+  run(
+    l: Float32Array,
+    r: Float32Array,
+    on: boolean,
+    phase: number,
+    perSample: number,
+    depth: number
+  ): void {
     if (!on && this.amount === 0) return
     const step = 1 / (this.rate * FADE_SEC)
     const edge = 1 / (this.rate * 0.003)
@@ -272,6 +287,8 @@ export class DeckEffects {
   private readonly reverb: Reverb
   private readonly flanger: Flanger
   private readonly trans: Trans
+  /** Roll and brake, which act on the deck's sound before the EQ (see `runPads`). */
+  private readonly pads: PadFx
   private kind: FxKind | null = null
   private beats = 1
   private depth = 0.5
@@ -283,6 +300,7 @@ export class DeckEffects {
     this.reverb = new Reverb(rate)
     this.flanger = new Flanger(rate)
     this.trans = new Trans(rate)
+    this.pads = new PadFx(rate)
   }
 
   setRate(rate: number): void {
@@ -292,6 +310,7 @@ export class DeckEffects {
     this.reverb.setRate(rate)
     this.flanger.setRate(rate)
     this.trans.rate = rate
+    this.pads.setRate(rate)
   }
 
   /** Clears the echo and reverb tails over 2.5 ms, leaving the settings alone. */
@@ -306,6 +325,15 @@ export class DeckEffects {
     if (Number.isFinite(fx.depth)) this.depth = Math.min(1, Math.max(0, fx.depth))
     this.bpm = fx.bpm > 0 ? fx.bpm : DEFAULT_BPM
     this.firstBeatSec = fx.firstBeatSec
+    this.pads.set(fx.kind, this.beats, this.bpm)
+  }
+
+  /**
+   * Roll and brake, on the deck's sound straight from the deck, so the EQ and filter still
+   * act on what they play. `speed` is the deck's rate.
+   */
+  runPads(l: Float32Array, r: Float32Array, speed: number): void {
+    this.pads.run(l, r, speed)
   }
 
   /** `positionSec` and `speed` are the deck's, so repeats stay in time as the tempo moves. */

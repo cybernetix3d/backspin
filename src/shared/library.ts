@@ -35,6 +35,43 @@ export interface LibraryTrack {
   status: TrackStatus
   /** A tiny waveform: PREVIEW_POINTS of bass, then of mids, then of highs, each 0 to 255. */
   preview: Uint8Array | null
+  /** Its tempo, beat grid and key are kept as they are: nothing analyses it again. */
+  locked: boolean
+  /** When it was last heard through the master for at least half its length, in ms. */
+  playedAt: number | null
+  /** Stars, 0 to 5. From rekordbox until set in Backspin. */
+  rating: number
+  /** A colour tag: an index into TRACK_COLOURS, or null for none. */
+  colour: number | null
+}
+
+/** The colour tags, as in rekordbox, in its order. */
+export const TRACK_COLOURS = [
+  { name: 'Pink', hex: '#ff007f' },
+  { name: 'Red', hex: '#ff0000' },
+  { name: 'Orange', hex: '#ffa500' },
+  { name: 'Yellow', hex: '#ffff00' },
+  { name: 'Green', hex: '#00ff00' },
+  { name: 'Aqua', hex: '#25fde9' },
+  { name: 'Blue', hex: '#0000ff' },
+  { name: 'Purple', hex: '#660099' }
+] as const
+
+/** A rating and colour tag to set; anything left out stays as it is. */
+export interface TrackTags {
+  rating?: number
+  colour?: number | null
+}
+
+/**
+ * A tempo and beat grid set in Backspin: worked out again from the right-click menu, typed or
+ * tapped in. It wins over rekordbox's and the library's own. `firstBeatSec` is null when only
+ * the tempo is known, as when a track is locked before its grid was ever set.
+ */
+export interface OwnGrid {
+  bpm: number
+  firstBeatSec: number | null
+  firstBarSec: number | null
 }
 
 export interface LibraryFolder {
@@ -114,6 +151,7 @@ export type SortKey =
   | 'format'
   | 'durationSec'
   | 'addedAt'
+  | 'rating'
 export interface Sort {
   key: SortKey
   down: boolean

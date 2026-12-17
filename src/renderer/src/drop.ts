@@ -4,6 +4,8 @@ import type { Session } from './session'
 
 /** Marks a track dragged out of the library, as opposed to a file from outside the app. */
 export const TRACK_MIME = 'application/x-backspin-track'
+/** Every track dragged out of the library at once, as a JSON list of paths. */
+export const TRACKS_MIME = 'application/x-backspin-tracks'
 
 interface DeckDrop {
   dropping: boolean
@@ -27,7 +29,9 @@ export function useDeckDrop(session: Session, deck: DeckId): DeckDrop {
         ev.preventDefault()
         setDropping(false)
         const file = ev.dataTransfer.files[0]
-        const path = ev.dataTransfer.getData(TRACK_MIME) || (file === undefined ? '' : window.api.pathForFile(file))
+        const path =
+          ev.dataTransfer.getData(TRACK_MIME) ||
+          (file === undefined ? '' : window.api.pathForFile(file))
         if (path !== '') void session.loadPath(deck, path)
       }
     }

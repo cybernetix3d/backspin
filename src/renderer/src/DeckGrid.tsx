@@ -8,37 +8,41 @@ import { DeckPads, DeckTempo, DeckTransport } from './DeckSurface'
 import { useDeckDrop } from './drop'
 import { DECK_PANELS, type DeckPanelId } from './layout'
 import { Mixer } from './Mixer'
-import { TEMPO_W } from './panelFit'
 import { EDGE, MIN_H, MIN_W } from './panelSizes'
 import type { Session } from './session'
-
-/** The gap between a tempo strip and the panels beside it. */
-const STRIP_GAP = 8
 
 const isDeck = (id: DeckPanelId): boolean => id.startsWith('deck')
 const deckOf = (id: DeckPanelId): DeckId => (id.endsWith('-b') ? 1 : 0)
 
-/** Which side of a column a deck's tempo strip goes on: the side facing the middle. */
-function stripSide(col: number, id: DeckPanelId): 'left' | 'right' {
+/** Which side of the deck panel its tempo fader goes on: the side facing the middle. */
+function tempoSide(col: number, id: DeckPanelId): 'left' | 'right' {
   if (col === 0) return 'right'
   if (col === 2) return 'left'
   return deckOf(id) === 0 ? 'left' : 'right'
 }
 
-function TempoStrip({ session, deck }: { session: Session; deck: DeckId }): React.JSX.Element {
-  return (
-    <div className="tempo-panel">
-      <DeckTempo session={session} deck={deck} />
-    </div>
-  )
-}
-
-function WholeDeck({ session, deck }: { session: Session; deck: DeckId }): React.JSX.Element {
+/**
+ * The deck panel: title, buttons and transport, with the tempo fader down its edge for the
+ * panel's full height (2026-12-17, Tim: the fader is part of the deck panel and moves,
+ * sizes and hides with it).
+ */
+function WholeDeck({
+  session,
+  deck,
+  side
+}: {
+  session: Session
+  deck: DeckId
+  side: 'left' | 'right'
+}): React.JSX.Element {
   const view = useSyncExternalStore(session.subscribe, session.getView)
   return (
-    <DeckStrip session={session} deck={deck} view={view.decks[deck]}>
-      <DeckTransport session={session} deck={deck} />
-    </DeckStrip>
+    <div className={`deck-panel tempo-${side}`}>
+      <DeckStrip session={session} deck={deck} view={view.decks[deck]}>
+        <DeckTransport session={session} deck={deck} />
+      </DeckStrip>
+      <DeckTempo session={session} deck={deck} />
+    </div>
   )
 }
 
@@ -66,10 +70,20 @@ function Part({
   )
 }
 
-function PanelView({ session, id }: { session: Session; id: DeckPanelId }): React.JSX.Element {
+function PanelView({
+  session,
+  id,
+  col
+}: {
+  session: Session
+  id: DeckPanelId
+  col: number
+}): React.JSX.Element {
   const deck = deckOf(id)
   if (id === 'mixer') return <Mixer session={session} />
-  if (id.startsWith('deck')) return <WholeDeck session={session} deck={deck} />
+  if (id.startsWith('deck')) {
+    return <WholeDeck session={session} deck={deck} side={tempoSide(col, id)} />
+  }
   return (
     <Part session={session} deck={deck} label={DECK_PANELS[id]}>
       <DeckPads session={session} deck={deck} />
@@ -118,12 +132,8 @@ export function DeckGrid({ session }: { session: Session }): React.JSX.Element {
   const shown = columns.map((c) => c.filter((id) => !hidden.includes(id)))
   // An empty column takes no room, and neither does the gap beside it.
   const used = shown.map((c) => c.length > 0)
-  const strips = shown.map((ids, col) =>
-    ids.filter(isDeck).map((id) => ({ id, side: stripSide(col, id) }))
-  )
-  /** The least width column `col` can have, tempo strips included. */
-  const minWidth = (col: number): number =>
-    Math.max(0, ...shown[col].map((id) => MIN_W[id])) + strips[col].length * (TEMPO_W + STRIP_GAP)
+  /** The least width column `col` can have. */
+  const minWidth = (col: number): number => Math.max(0, ...shown[col].map((id) => MIN_W[id]))
   const template = shown
     .flatMap((_, i) => {
       const width = used[i] ? `minmax(${minWidth(i)}px, ${widths[i]}fr)` : '0px'
@@ -226,11 +236,6 @@ export function DeckGrid({ session }: { session: Session }): React.JSX.Element {
       {shown.map((ids, col) => (
         <Fragment key={col}>
           <div className="deck-col-wrap">
-            {strips[col]
-              .filter((s) => s.side === 'left')
-              .map((s) => (
-                <TempoStrip key={s.id} session={session} deck={deckOf(s.id)} />
-              ))}
             <div
               className="deck-col"
               style={{
@@ -277,7 +282,7 @@ export function DeckGrid({ session }: { session: Session }): React.JSX.Element {
                       <span className="grip-dots" />
                       <span className="grip-word">Move</span>
                     </button>
-                    <PanelView session={session} id={id} />
+                    <PanelView session={session} id={id} col={col} />
                     {target === id && lifted !== null ? (
                       <div className="swap-hint">
                         <span>{`Swap ${DECK_PANELS[lifted]} with ${DECK_PANELS[id]}`}</span>
@@ -287,11 +292,6 @@ export function DeckGrid({ session }: { session: Session }): React.JSX.Element {
                 </Fragment>
               ))}
             </div>
-            {strips[col]
-              .filter((s) => s.side === 'right')
-              .map((s) => (
-                <TempoStrip key={s.id} session={session} deck={deckOf(s.id)} />
-              ))}
           </div>
           {col < 2 ? (
             used[col] && used.slice(col + 1).some(Boolean) ? (

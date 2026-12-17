@@ -44,6 +44,9 @@
   --fx: #a47cff;
   /* Build-ups: the BUILD pads, drop flags and the armed build on the waveforms */
   --build: #ec6f9b;
+  /* The SAMPLER and KEY SHIFT pad modes */
+  --sampler: #6fd36a;
+  --keyshift: #66c7ff;
   /* Bar starts on the waveform, as rekordbox's red grid markers */
   --bar: #ff3d50;
 

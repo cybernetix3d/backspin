@@ -1,10 +1,16 @@
 // What the library knows about a track, and how the list is searched and sorted.
 
 import { keyName, wheelName, wheelOrder } from './key'
+import type { HotCue } from './types'
 
 export type TrackStatus =
   /** Not analysed yet, or the file has changed since. */
-  'new' | 'ready' | 'unreadable' | 'too-long'
+  | 'new'
+  | 'ready'
+  | 'unreadable'
+  | 'too-long'
+  /** In a rekordbox playlist, but the file is not on this computer. */
+  | 'missing'
 
 export interface LibraryTrack {
   path: string
@@ -37,17 +43,53 @@ export interface LibraryFolder {
   found: boolean
 }
 
+/** A playlist or a folder of them. The list comes parents first, in order. */
+export interface Playlist {
+  id: number
+  parent: number | null
+  name: string
+  folder: boolean
+  /** Where it came from. Imported ones are replaced by the next import. */
+  source: 'rekordbox' | 'own'
+  /** Paths, in playlist order. A track can be in it more than once. */
+  tracks: string[]
+}
+
 export interface LibraryContents {
   folders: LibraryFolder[]
   tracks: LibraryTrack[]
+  playlists: Playlist[]
+  /** Tracks in playlists whose files are not on this computer, from what rekordbox knew. */
+  missing: LibraryTrack[]
 }
 
-/** Sent to the window as things change. */
+/** Sent to the window as things change. `playlists` and `missing` replace what was there. */
 export interface LibraryChange {
   folders?: LibraryFolder[]
   tracks?: LibraryTrack[]
   removed?: string[]
   scanning?: boolean
+  playlists?: Playlist[]
+  missing?: LibraryTrack[]
+}
+
+/** What an import brought in, to tell the user. */
+export interface ImportResult {
+  tracks: number
+  /** Of those, how many files were found on this computer. */
+  found: number
+  playlists: number
+  hotCues: number
+  /** Tracks whose tempo changes part way: Backspin uses their first tempo. */
+  tempoChanges: number
+}
+
+/** What rekordbox knew about a track that the decks use. */
+export interface RekordboxCues {
+  bpm: number | null
+  firstBeatSec: number | null
+  hotCues: (HotCue | null)[]
+  memoryCues: number[]
 }
 
 export interface Analysis {

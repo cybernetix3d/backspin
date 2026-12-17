@@ -2,6 +2,7 @@ import { useEffect, useState, useSyncExternalStore } from 'react'
 import { DeckStrip } from './DeckStrip'
 import { TABS } from './layout'
 import { Panels } from './Panels'
+import { RecordButton } from './RecordButton'
 import { getSession, NOTICES, type Session } from './session'
 import { ZoomWave } from './Waveform'
 
@@ -85,6 +86,7 @@ function Screen({ session }: { session: Session }): React.JSX.Element {
             {view.dropouts === 1 ? '1 sound dropout' : `${view.dropouts} sound dropouts`}
           </span>
         ) : null}
+        <RecordButton session={session} />
       </header>
 
       <div className="waves">

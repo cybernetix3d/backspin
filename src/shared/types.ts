@@ -1,6 +1,13 @@
 import type { FxSetting } from './fx'
 import type { MixerPositions } from './mixer'
 
+/** A hot cue on a pad. Colour is "#rrggbb", or null for the pad's own colour (see palette.ts). */
+export interface HotCue {
+  sec: number
+  color: string | null
+  name: string
+}
+
 export const AUDIO_EXTENSIONS: readonly string[] = ['mp3', 'flac', 'wav', 'm4a', 'aac']
 
 export type DeckId = 0 | 1
@@ -23,8 +30,20 @@ export type EngineCommand =
   | { type: 'seek'; deck: DeckId; seconds: number }
   /** Jump by this much from wherever the deck is now, so nothing is lost to messaging delay. */
   | { type: 'shift'; deck: DeckId; seconds: number }
-  /** Jump to a hot cue and play from it. */
-  | { type: 'hotCue'; deck: DeckId; seconds: number }
+  /**
+   * Jump to a hot cue and play from it. With `gate`, a stopped deck plays only until
+   * `cueUp`, then goes back to the hot cue (rekordbox's "Gate when paused").
+   * With `grid`, a playing deck keeps its place in the beat (quantize).
+   */
+  | {
+      type: 'hotCue'
+      deck: DeckId
+      seconds: number
+      gate?: boolean
+      grid?: { firstBeatSec: number; beatSec: number }
+    }
+  /** Moves a stopped deck and its cue point here, as a CDJ does with a track's first memory cue. */
+  | { type: 'setCue'; deck: DeckId; seconds: number }
   | { type: 'loop'; deck: DeckId; startSec: number; endSec: number }
   | { type: 'loopOff'; deck: DeckId }
   | { type: 'fx'; deck: DeckId; fx: FxSetting }
@@ -67,6 +86,8 @@ export interface OutputInfo {
 export type EngineRequest =
   | { type: 'init'; addon: string | null; controllerName: string }
   | { type: 'cmd'; cmd: EngineCommand }
+  /** Start or stop handing over the master mix. */
+  | { type: 'record'; on: boolean }
   /** The controller was plugged in or unplugged: re-check which sound card to use. */
   | { type: 'devicesChanged' }
 
@@ -75,6 +96,8 @@ export type EngineEvent =
   | { type: 'state'; state: EngineState }
   | { type: 'output'; info: OutputInfo | null; reason: string }
   | { type: 'loadRefused'; deck: DeckId }
+  /** A piece of the master mix, left and right interleaved. `last` comes once, after recording is stopped. */
+  | { type: 'recorded'; samples: Float32Array; sampleRate: number; last: boolean }
   /** Times the sound card ran out of audio since the output opened. Sent when it changes. */
   | { type: 'dropouts'; count: number; lastCommand: string; msSinceCommand: number }
   /** Periodic health figures from the sound card feed, for the log. */

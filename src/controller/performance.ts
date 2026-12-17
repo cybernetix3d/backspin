@@ -5,11 +5,11 @@ import { faderToRate, type TempoRange } from '../audio/core/tempo'
 import type { BeatGrid } from '../audio/beatgrid'
 import { fromCentre } from '../audio/core/curves'
 import { FX_BEATS, FX_KINDS, type FxKind, type FxSetting } from '../shared/fx'
-import type { DeckId, EngineCommand, EngineState } from '../shared/types'
+import type { DeckId, EngineCommand, EngineState, HotCue } from '../shared/types'
 import type { MixerState } from './mixer'
 
 export type PadMode = 'hotcue' | 'padfx' | 'beatjump' | 'beatloop'
-export type HotCues = (number | null)[]
+export type HotCues = (HotCue | null)[]
 
 export const PADS = 8
 export const JUMP_BEATS: readonly number[] = [-1, 1, -2, 2, -4, 4, -8, 8]
@@ -38,6 +38,8 @@ const FASTEST_NUDGE = 0.25
 const JUMP_SLACK_SEC = 0.004
 /** After lining up, how long to wait for the deck's reported position to catch up. */
 const SETTLE_MS = 150
+/** Beat FX ON held this long or more acts while held only; a shorter tap latches it on. */
+export const FX_HOLD_MS = 400
 /** Why sync could not be turned on. */
 export type SyncProblem = 'no-beat' | 'other-empty' | 'other-no-beat'
 
@@ -52,29 +54,37 @@ export interface DeckPerformance {
   shift: boolean
   /** Loop in has been pressed and loop out has not. */
   loopIn: number | null
+  /** Pads held down, in the order they were pressed. */
   heldPads: ReadonlySet<number>
+  /** Pads held down in any mode, so the screen can show the press. */
+  pressedPads: ReadonlySet<number>
+  /** The hot cue pad being held on a stopped deck (Gate when paused), or null. */
+  gatePad: number | null
 }
 interface DeckInternal extends DeckPerformance {
   rate: number
   /** The fader is somewhere else than the tempo in use, until it is moved across it. */
   waiting: boolean
   heldPads: Set<number>
+  pressedPads: Set<number>
   playing: boolean
   sentFx: string
 }
 
 const newDeck = (): DeckInternal => ({
   grid: null,
-  hotCues: Array<number | null>(PADS).fill(null),
+  hotCues: Array<HotCue | null>(PADS).fill(null),
   padMode: 'hotcue',
   synced: false,
   range: 0.1,
   fader01: null,
   shift: false,
   loopIn: null,
+  gatePad: null,
   rate: 1,
   waiting: false,
   heldPads: new Set(),
+  pressedPads: new Set(),
   playing: false,
   sentFx: ''
 })
@@ -332,13 +342,20 @@ export class Performance {
     const d = this.own[deck]
     if (index < 0 || index >= PADS) return
     if (!down) {
+      d.pressedPads.delete(index)
       if (d.heldPads.delete(index)) this.updateFx()
+      if (d.gatePad === index) {
+        d.gatePad = null
+        this.send({ type: 'cueUp', deck })
+      }
       return
     }
     this.setPadMode(deck, mode)
+    d.pressedPads.add(index)
     if (!this.hasTrack(deck)) return
     if (mode === 'padfx') {
-      d.heldPads.clear()
+      // The last pad pressed wins; letting it go falls back to one still held.
+      d.heldPads.delete(index)
       d.heldPads.add(index)
       this.updateFx()
     } else if (mode === 'beatjump') {
@@ -350,11 +367,25 @@ export class Performance {
       this.clearHotCue(deck, index)
     } else {
       const at = d.hotCues[index]
-      if (at !== null) this.send({ type: 'hotCue', deck, seconds: at })
-      else {
-        d.hotCues[index] = this.pressedAt(deck)
+      if (at === null) {
+        d.hotCues[index] = { sec: this.pressedAt(deck), color: null, name: '' }
         this.onHotCues(deck, d.hotCues)
+        return
       }
+      // As rekordbox: playing, jump and keep playing, in time with the beat.
+      // Stopped, play only while the pad is held and go back to the cue on release.
+      const gate = this.state?.[deck].playing !== true
+      if (gate) d.gatePad = index
+      const { grid } = d
+      this.send({
+        type: 'hotCue',
+        deck,
+        seconds: at.sec,
+        gate,
+        ...(grid === null
+          ? {}
+          : { grid: { firstBeatSec: grid.firstBeatSec, beatSec: 60 / grid.bpm } })
+      })
     }
   }
 
@@ -370,6 +401,7 @@ export class Performance {
     if (d.padMode === mode) return
     d.padMode = mode
     d.heldPads.clear()
+    d.pressedPads.clear()
     this.updateFx()
   }
 
@@ -419,8 +451,26 @@ export class Performance {
 
   fxToggle(): void {
     this.fx.on = !this.fx.on
+    this.fxHeldSince = null
     this.updateFx()
   }
+  /**
+   * The BEAT FX ON/OFF button. A tap turns the effect on and leaves it on (a tap turns it off).
+   * Held for FX_HOLD_MS or more, it is on only while held: let go and it stops.
+   */
+  fxPress(down: boolean, now = Date.now()): void {
+    if (down) {
+      this.fx.on = !this.fx.on
+      this.fxHeldSince = this.fx.on ? now : null
+    } else {
+      const held = this.fxHeldSince
+      this.fxHeldSince = null
+      if (held === null || now - held < FX_HOLD_MS) return
+      this.fx.on = false
+    }
+    this.updateFx()
+  }
+  private fxHeldSince: number | null = null
   fxSelect(step: 1 | -1): void {
     this.fx.kind = (this.fx.kind + step + FX_KINDS.length) % FX_KINDS.length
     this.updateFx()
@@ -448,7 +498,7 @@ export class Performance {
   /** A held pad wins over Beat FX, which wins over Smart CFX. */
   private fxFor(deck: DeckId): Pick<FxSetting, 'kind' | 'beats' | 'depth'> {
     const p = this.mixer.positions
-    const [held] = this.own[deck].heldPads
+    const held = [...this.own[deck].heldPads].at(-1)
     if (held !== undefined) return { ...PAD_FX[held], depth: 0.7 }
     if (this.fx.on && this.fx.decks[deck]) {
       return { kind: FX_KINDS[this.fx.kind], beats: FX_BEATS[this.fx.beats], depth: p.fxDepth }

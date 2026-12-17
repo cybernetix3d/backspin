@@ -54,3 +54,21 @@ Playlists, editing tags, artwork, rekordbox import, AIFF files, tracks over 30 m
   or short loop. Jog nudges are kept.
 - `tests/controller/sync-audio.test.ts` runs the real engine and times the clicks that come out.
 - Lines up beats, not bars. AIFF files are not read yet.
+
+## Import from rekordbox (2026-12-17)
+
+- In rekordbox: File > Export Collection in xml format. In Backspin: Import from rekordbox, under Playlists, or drop
+  the `.xml` on the library. Importing again replaces the last import. Playlists made in Backspin are not touched.
+- What comes in: playlists and their folders, in rekordbox's order; hot cues A to H with their colours and names;
+  memory cues; the beat grid; BPM and key. rekordbox's grid, BPM and key win over Backspin's own. Saved loops come in
+  as a hot cue at the loop's start.
+- Hot cues changed in Backspin win over rekordbox's for that file. A loaded track starts at its first memory cue,
+  as a CDJ does.
+- Files are matched by path, ignoring case and Unicode form. A file outside the added folders is added on its own and
+  stays when folders are removed. A file that is not on this computer shows in its playlists as Not found and cannot
+  be loaded. An export from a Mac does not match on Windows: the paths differ.
+- Tracks whose tempo changes part way use Backspin's own beat finding, as the grid here is one tempo.
+- Parser: `src/shared/rekordbox.ts`. Storage: `importRekordbox` in `src/main/library.ts`, tables `rb_tracks`,
+  `playlists`, `playlist_tracks` and `files`. These are kept when `VERSION` is raised.
+- To check by ear: rekordbox places MP3 cues and grids against its own decoder. If cues on MP3s land a little early or
+  late, the decoders disagree and an offset is needed.

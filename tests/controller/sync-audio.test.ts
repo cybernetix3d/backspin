@@ -7,7 +7,7 @@ import { Performance } from '../../src/controller/performance'
 import type { DeckId } from '../../src/shared/types'
 
 const SR = 44100
-const none = Array<number | null>(8).fill(null)
+const none = Array<null>(8).fill(null)
 
 let now: number
 let core: EngineCore

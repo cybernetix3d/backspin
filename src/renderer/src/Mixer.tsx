@@ -223,7 +223,7 @@ export function Mixer({ session }: { session: Session }): React.JSX.Element {
         />
         <Press
           label="Smart CFX"
-          className="smart"
+          className="smart c-fx"
           part="smartCfx"
           x={41}
           y={190}
@@ -235,7 +235,7 @@ export function Mixer({ session }: { session: Session }): React.JSX.Element {
         </Press>
         <Press
           label="Smart Fader"
-          className="smart"
+          className="smart c-sync"
           part="smartFader"
           x={41}
           y={398}
@@ -246,12 +246,12 @@ export function Mixer({ session }: { session: Session }): React.JSX.Element {
           <text y={7}>FADER</text>
         </Press>
 
-        <text className="heading" x={379} y={134}>
+        <text className="heading c-fx" x={379} y={134}>
           BEAT FX
         </text>
         <Press
           label="Beat FX deck"
-          className="fx-button"
+          className="fx-button c-fx"
           x={379}
           y={158}
           onDown={() => perf.fxCycleDecks()}
@@ -264,7 +264,7 @@ export function Mixer({ session }: { session: Session }): React.JSX.Element {
         </text>
         <Press
           label="Next effect"
-          className="fx-button"
+          className="fx-button c-fx"
           x={379}
           y={204}
           onDown={() => perf.fxSelect(1)}
@@ -277,7 +277,7 @@ export function Mixer({ session }: { session: Session }): React.JSX.Element {
         </text>
         <Press
           label="Fewer beats"
-          className="fx-button"
+          className="fx-button c-fx"
           x={354}
           y={250}
           onDown={() => perf.fxBeats(-1)}
@@ -288,7 +288,7 @@ export function Mixer({ session }: { session: Session }): React.JSX.Element {
         <text className="value" data-part="fxBeats" x={379} y={254} />
         <Press
           label="More beats"
-          className="fx-button"
+          className="fx-button c-fx"
           x={404}
           y={250}
           onDown={() => perf.fxBeats(1)}
@@ -297,12 +297,13 @@ export function Mixer({ session }: { session: Session }): React.JSX.Element {
           <path d="M -3 -4 L 4 0 L -3 4 Z" />
         </Press>
         <Press
-          label="Beat FX on or off"
-          className="smart"
+          label="Beat FX on or off. Tap to keep it on, hold for while held"
+          className="smart c-fx"
           part="fxOn"
           x={379}
           y={382}
-          onDown={() => perf.fxToggle()}
+          onDown={() => perf.fxPress(true)}
+          onUp={() => perf.fxPress(false)}
         >
           <circle r={18} />
           <text y={3}>ON/OFF</text>

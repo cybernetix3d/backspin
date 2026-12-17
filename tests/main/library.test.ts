@@ -5,6 +5,7 @@ import { join } from 'path'
 import { afterEach, beforeEach, describe, expect, test } from 'vitest'
 import { Library, type Tags } from '../../src/main/library'
 import type { LibraryChange } from '../../src/shared/library'
+import type { RekordboxTrack } from '../../src/shared/rekordbox'
 
 let dir = ''
 let music = ''
@@ -135,7 +136,7 @@ describe('library', () => {
     l.remove(music)
     expect(names(l)).toEqual(['two'])
     l.remove(join(music, 'House'))
-    expect(l.contents()).toEqual({ folders: [], tracks: [] })
+    expect(l.contents()).toEqual({ folders: [], tracks: [], playlists: [], missing: [] })
   })
 
   test('a key in the tags wins over the one worked out, and covers are kept apart', async () => {
@@ -176,5 +177,105 @@ describe('library', () => {
     const l = make()
     await l.add([join(music, 'one.mp3'), join(dir, 'nowhere')])
     expect(l.contents().folders).toEqual([])
+  })
+})
+
+describe('rekordbox import', () => {
+  const rbTrack = (path: string, over: Partial<RekordboxTrack> = {}): RekordboxTrack => ({
+    path,
+    title: fileNameOf(path),
+    artist: 'rb artist',
+    album: '',
+    genre: '',
+    year: null,
+    key: 9,
+    durationSec: 300,
+    bpm: 126.5,
+    firstBeatSec: 0.2,
+    tempoChanges: false,
+    hotCues: [
+      { sec: 12, color: '#ff0000', name: 'Intro' },
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null
+    ],
+    memoryCues: [4],
+    format: 'MP3 320',
+    ...over
+  })
+  const fileNameOf = (p: string): string => p.split(/[\\/]/).pop() ?? p
+
+  test('brings in playlists, cues and tempo; keeps missing tracks; adds loose files', async () => {
+    const l = make()
+    await l.add([music])
+    const elsewhere = join(dir, 'elsewhere')
+    await mkdir(elsewhere)
+    await writeFile(join(elsewhere, 'three.mp3'), 'e')
+    const one = join(music, 'one.mp3')
+    const three = join(elsewhere, 'three.mp3')
+    const gone = join(dir, 'nowhere', 'four.mp3')
+    const result = await l.importRekordbox({
+      tracks: [rbTrack(one.toUpperCase()), rbTrack(three), rbTrack(gone)],
+      playlists: [
+        {
+          name: 'Sets',
+          folder: true,
+          tracks: [],
+          children: [
+            {
+              name: 'Winter',
+              folder: false,
+              children: [],
+              tracks: [gone, one.toUpperCase(), three]
+            }
+          ]
+        }
+      ]
+    })
+    expect(result).toMatchObject({ tracks: 3, found: 2, playlists: 1, hotCues: 3 })
+    await l.scan()
+    const c = l.contents()
+    // The same file spelt in capitals is matched to the library's own path.
+    const winter = c.playlists.find((p) => p.name === 'Winter')
+    expect(winter?.tracks).toEqual([gone, one, three])
+    expect(c.playlists.find((p) => p.name === 'Sets')?.folder).toBe(true)
+    expect(winter?.parent).toBe(c.playlists.find((p) => p.name === 'Sets')?.id)
+    // rekordbox's tempo and key win over the library's own.
+    expect(c.tracks.find((t) => t.path === one)).toMatchObject({ bpm: 126.5, key: 9 })
+    // A file in none of the folders is added on its own.
+    expect(c.tracks.some((t) => t.path === three)).toBe(true)
+    expect(c.missing.map((t) => [t.path, t.status])).toEqual([[gone, 'missing']])
+    expect(l.rekordboxCues(one)).toEqual({
+      bpm: 126.5,
+      firstBeatSec: 0.2,
+      hotCues: rbTrack(one).hotCues,
+      memoryCues: [4]
+    })
+    // Removing the folder keeps the loose file.
+    l.remove(music)
+    expect(l.contents().tracks.map((t) => t.path)).toEqual([three])
+  })
+
+  test('a second import replaces the first one, and survives restarting', async () => {
+    const l = make()
+    await l.add([music])
+    const one = join(music, 'one.mp3')
+    await l.importRekordbox({
+      tracks: [rbTrack(one)],
+      playlists: [{ name: 'Old', folder: false, children: [], tracks: [one] }]
+    })
+    await l.importRekordbox({
+      tracks: [rbTrack(one, { bpm: 100 })],
+      playlists: [{ name: 'New', folder: false, children: [], tracks: [one] }]
+    })
+    l.close()
+    open.splice(open.indexOf(l), 1)
+    const again = make()
+    expect(again.contents().playlists.map((p) => p.name)).toEqual(['New'])
+    expect(again.rekordboxCues(one)?.bpm).toBe(100)
   })
 })

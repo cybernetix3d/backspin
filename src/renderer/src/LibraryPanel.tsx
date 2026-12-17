@@ -38,7 +38,11 @@ export function LibraryPanel({ session }: { session: Session }): React.JSX.Eleme
   const onDrop = (ev: React.DragEvent): void => {
     ev.preventDefault()
     setDropping(false)
-    void window.api.library.add([...ev.dataTransfer.files].map((f) => window.api.pathForFile(f)))
+    const paths = [...ev.dataTransfer.files].map((f) => window.api.pathForFile(f))
+    // A rekordbox export dropped here is imported; folders are added.
+    const xml = paths.find((p) => p.toLowerCase().endsWith('.xml'))
+    if (xml !== undefined) void library.importRekordbox(xml)
+    void window.api.library.add(paths.filter((p) => p !== xml))
   }
 
   return (
@@ -58,7 +62,7 @@ export function LibraryPanel({ session }: { session: Session }): React.JSX.Eleme
       <nav className="folders" aria-label="Music folders">
         <button
           type="button"
-          aria-current={view.folder === null}
+          aria-current={view.folder === null && view.playlist === null}
           onClick={() => library.openFolder(null)}
         >
           <b>All tracks</b> <span>{view.total.toLocaleString()}</span>
@@ -105,6 +109,40 @@ export function LibraryPanel({ session }: { session: Session }): React.JSX.Eleme
             Check for new music
           </button>
         ) : null}
+
+        <h3>Playlists</h3>
+        {view.playlists.map((p) => (
+          <button
+            type="button"
+            key={p.id}
+            className={p.folder ? 'list-folder' : undefined}
+            aria-current={view.playlist === p.id}
+            aria-expanded={p.folder ? p.open : undefined}
+            title={p.name}
+            style={{ paddingLeft: 10 + p.depth * 14 }}
+            onClick={() => library.openPlaylist(p.id)}
+          >
+            <b>
+              {p.folder ? <i aria-hidden="true">{p.open ? '▾ ' : '▸ '}</i> : null}
+              {p.name}
+            </b>
+            {p.folder ? null : <span>{p.count.toLocaleString()}</span>}
+          </button>
+        ))}
+        <button
+          type="button"
+          className="add"
+          disabled={view.importing}
+          title="In rekordbox: File > Export Collection in xml format. Then choose that file here, or drop it on the library."
+          onClick={() => void library.importRekordbox()}
+        >
+          {view.importing ? 'Importing…' : 'Import from rekordbox'}
+        </button>
+        {view.importNote === null ? null : (
+          <p className="note" role="status">
+            {view.importNote}
+          </p>
+        )}
       </nav>
       <TrackList session={session} />
     </section>
@@ -204,15 +242,35 @@ function TrackList({ session }: { session: Session }): React.JSX.Element {
         </span>
       </div>
 
-      <div className="table" role="table" aria-label="Tracks" aria-rowcount={rows.length}>
+      <div
+        className={`table${view.numbers === null ? '' : ' numbered'}`}
+        role="table"
+        aria-label="Tracks"
+        aria-rowcount={rows.length}
+      >
         <div className="row head" role="row">
+          {view.numbers === null ? null : (
+            <span
+              role="columnheader"
+              className="num"
+              aria-sort={view.inOrder ? 'ascending' : undefined}
+            >
+              <button type="button" title="Playlist order" onClick={() => library.playlistOrder()}>
+                #{view.inOrder ? <i aria-hidden="true"> ↑</i> : null}
+              </button>
+            </span>
+          )}
           {COLUMNS.map(({ key, label, kind }) => (
             <span
               key={label}
               role="columnheader"
               className={kind}
               aria-sort={
-                key !== view.sort.key ? undefined : view.sort.down ? 'descending' : 'ascending'
+                key !== view.sort.key || (view.numbers !== null && view.inOrder)
+                  ? undefined
+                  : view.sort.down
+                    ? 'descending'
+                    : 'ascending'
               }
             >
               {key === null ? (
@@ -220,7 +278,7 @@ function TrackList({ session }: { session: Session }): React.JSX.Element {
               ) : (
                 <button type="button" onClick={() => library.sortBy(key)}>
                   {label}
-                  {key === view.sort.key ? (
+                  {key === view.sort.key && !(view.numbers !== null && view.inOrder) ? (
                     <i aria-hidden="true">{view.sort.down ? ' ↓' : ' ↑'}</i>
                   ) : null}
                 </button>
@@ -237,13 +295,15 @@ function TrackList({ session }: { session: Session }): React.JSX.Element {
         >
           {rows.length === 0 ? (
             <div className="empty">
-              {view.folders.length === 0
-                ? 'Add a music folder, or drop one here, and its tracks show up in this list.'
-                : view.query !== ''
-                  ? 'Nothing matches that search.'
-                  : view.scanning
-                    ? 'Looking for music.'
-                    : 'No MP3, FLAC, WAV or M4A files here.'}
+              {view.playlist !== null && view.query === ''
+                ? 'This playlist is empty.'
+                : view.folders.length === 0 && view.playlist === null
+                  ? 'Add a music folder, or drop one here, and its tracks show up in this list.'
+                  : view.query !== ''
+                    ? 'Nothing matches that search.'
+                    : view.scanning
+                      ? 'Looking for music.'
+                      : 'No MP3, FLAC, WAV or M4A files here.'}
               {view.folders.length === 0 ? (
                 <button type="button" onClick={() => void window.api.library.pickFolder()}>
                   Add a music folder
@@ -258,6 +318,7 @@ function TrackList({ session }: { session: Session }): React.JSX.Element {
                   track={t}
                   session={session}
                   index={first + i}
+                  number={view.numbers?.get(t.path) ?? null}
                   chosen={t.path === chosen}
                   mixes={t.key !== null && wanted.some((k) => keysMatch(k, t.key as number))}
                   onDecks={([0, 1] as DeckId[]).filter((d) => decks[d].track?.path === t.path)}
@@ -275,15 +336,18 @@ function TrackRow(props: {
   track: LibraryTrack
   session: Session
   index: number
+  /** Its place in the open playlist, or null outside playlists. */
+  number: number | null
   chosen: boolean
   /** Its key goes with what is on the decks. */
   mixes: boolean
   onDecks: DeckId[]
 }): React.JSX.Element {
-  const { track, session, index, chosen, mixes, onDecks } = props
+  const { track, session, index, number, chosen, mixes, onDecks } = props
+  const missing = track.status === 'missing'
   return (
     <div
-      className={`row${chosen ? ' chosen' : ''}`}
+      className={`row${chosen ? ' chosen' : ''}${missing ? ' missing' : ''}`}
       role="row"
       aria-rowindex={index + 1}
       aria-selected={chosen}
@@ -293,21 +357,31 @@ function TrackRow(props: {
         ev.dataTransfer.effectAllowed = 'copy'
       }}
       onClick={() => session.library.choose(track.path)}
-      onDoubleClick={() => session.loadToFreeDeck(track.path)}
+      onDoubleClick={() => !missing && session.loadToFreeDeck(track.path)}
     >
+      {number === null ? null : (
+        <span role="cell" className="num dim">
+          {number}
+        </span>
+      )}
       <span role="cell" className="art">
         <Cover session={session} track={track} />
       </span>
       <span role="cell">
         <Preview points={track.preview} />
       </span>
-      <span role="cell" className="title" title={track.path}>
+      <span
+        role="cell"
+        className="title"
+        title={missing ? `Not on this computer: ${track.path}` : track.path}
+      >
         {onDecks.map((d) => (
           <b key={d} className="on-deck" title={`On deck ${LETTER[d]}`}>
             {LETTER[d]}
           </b>
         ))}
         <span>{track.title}</span>
+        {missing ? <em className="gone">Not found</em> : null}
         <span className="load-to" onDoubleClick={(ev) => ev.stopPropagation()}>
           {([0, 1] as DeckId[]).map((d) => (
             <button
@@ -353,7 +427,7 @@ function TrackRow(props: {
         {track.format}
       </span>
       <span role="cell" className="num dim">
-        {addedText(track.addedAt)}
+        {missing ? null : addedText(track.addedAt)}
       </span>
     </div>
   )
@@ -364,7 +438,8 @@ function Bpm({ track }: { track: LibraryTrack }): React.JSX.Element {
     new: 'Waiting',
     unreadable: 'Cannot read',
     'too-long': 'Over 30 min',
-    ready: track.bpm === null ? 'No beat' : track.bpm.toFixed(2)
+    ready: track.bpm === null ? 'No beat' : track.bpm.toFixed(2),
+    missing: track.bpm === null ? '' : track.bpm.toFixed(2)
   }[track.status]
   return (
     <span

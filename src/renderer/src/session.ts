@@ -4,6 +4,7 @@ import { decodeTrack } from '../../audio/decode'
 import { Engine } from '../../audio/engine'
 import { shiftGrid, type BeatGrid } from '../../audio/beatgrid'
 import type { Bands } from '../../audio/bands'
+import { findDrops } from '../../audio/drops'
 import PeaksWorker from '../../audio/peaks.worker?worker'
 import type { PeaksReply, PeaksRequest } from '../../audio/peaks.worker'
 import { Bindings } from '../../controller/bindings'
@@ -14,6 +15,7 @@ import { PADS, Performance, type HotCues } from '../../controller/performance'
 import type { DeckId, HotCue, OutputInfo } from '../../shared/types'
 import { Recorder } from './recorder'
 import { Layout } from './layout'
+import { savedDrops, saveDrops } from './dropStore'
 import { LibraryStore } from './library'
 
 const CONTROLLER_NAME = 'FLX4'
@@ -65,6 +67,7 @@ export const NOTICES = {
   tooLong: 'Tracks longer than 30 minutes are not supported yet',
   playing: 'Deck is playing, stop it to load',
   nothingChosen: 'Choose a track in the library first',
+  noDrop: 'No drop ahead',
   noBeat: 'No steady beat found, so this track cannot sync',
   otherEmpty: 'Load the other deck first, then sync',
   otherNoBeat: 'The other track has no steady beat to sync to',
@@ -129,6 +132,18 @@ export interface View {
   dropouts: number
 }
 
+/** Where the drops are in a track, found again from its waveform and the grid it has now. */
+function dropsIn(
+  zoom: Bands,
+  sampleRate: number,
+  durationSec: number,
+  grid: BeatGrid | null
+): number[] {
+  return grid === null
+    ? []
+    : findDrops(zoom.low, zoom.samplesPerBucket / sampleRate, grid, durationSec)
+}
+
 function splitName(path: string): { name: string; kind: string } {
   const file = path.split(/[\\/]/).pop() ?? path
   const dot = file.lastIndexOf('.')
@@ -188,7 +203,17 @@ export class Session {
       if (total === 0) localStorage.removeItem(GRID_SHIFT_KEY + track.path)
       else localStorage.setItem(GRID_SHIFT_KEY + track.path, String(total))
       this.patchDeck(deck, { track: { ...track, grid, gridShifted: total !== 0 } })
+      this.perf.builds.setFound(
+        deck,
+        grid,
+        dropsIn(track.zoom, track.sampleRate, track.durationSec, grid)
+      )
     }
+    this.perf.builds.onSaved = (deck, saved): void => {
+      const path = this.view.decks[deck].track?.path
+      if (path !== undefined) saveDrops(localStorage, path, saved)
+    }
+    this.perf.builds.onNoDrop = (deck): void => this.notify(deck, NOTICES.noDrop)
     this.perf.onSyncProblem = (deck, why): void =>
       this.notify(
         deck,
@@ -371,6 +396,12 @@ export class Session {
     const shift = found === null ? 0 : savedGridShift(path)
     const grid = found === null || shift === 0 ? found : shiftGrid(found, shift)
     this.perf.trackLoaded(deck, grid, savedHotCues(path) ?? rb?.hotCues ?? NO_HOT_CUES)
+    this.perf.builds.setTrack(
+      deck,
+      grid,
+      dropsIn(peaks.zoom, decoded.sampleRate, decoded.durationSec, grid),
+      savedDrops(localStorage, path)
+    )
     // Like a CDJ with Auto Cue: start at the first memory cue.
     const memory = rb?.memoryCues[0]
     if (memory !== undefined) this.engine.send({ type: 'setCue', deck, seconds: memory })

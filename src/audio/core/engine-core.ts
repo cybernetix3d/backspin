@@ -54,6 +54,14 @@ export class EngineCore {
       this.mixer.setFx(cmd.deck, cmd.fx)
       return true
     }
+    if (cmd.type === 'build') {
+      this.mixer.startBuild(cmd.deck, cmd)
+      return true
+    }
+    if (cmd.type === 'buildOff') {
+      this.mixer.stopBuild(cmd.deck, cmd.soft)
+      return true
+    }
     if (cmd.type === 'load') return deck.load(cmd.channels, cmd.sampleRate)
     deck.apply(cmd)
     return true

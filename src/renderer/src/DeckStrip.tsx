@@ -1,6 +1,7 @@
 // What is on one deck: its track, tempo and time. Always on screen, whichever panel is open.
 import { useRef, useState, useSyncExternalStore } from 'react'
 import type { DeckId } from '../../shared/types'
+import { buildCountdown } from './buildText'
 import { useDeckDrop } from './drop'
 import { Notice } from './Notice'
 import { keyAtRate, keyName, wheelName } from '../../shared/key'
@@ -40,7 +41,16 @@ export function DeckStrip({ session, deck, view }: Props): React.JSX.Element {
   const tempoRef = useRef<HTMLSpanElement>(null)
   const elapsedRef = useRef<HTMLSpanElement>(null)
   const leftRef = useRef<HTMLSpanElement>(null)
-  const shown = useRef({ key: '', bpm: '', tempo: '', elapsed: '', left: '' })
+  const buildRef = useRef<HTMLSpanElement>(null)
+  const shown = useRef({
+    key: '',
+    bpm: '',
+    tempo: '',
+    elapsed: '',
+    left: '',
+    build: '',
+    building: false
+  })
 
   // Numbers change every frame, so they are written straight to the page.
   useFrame((now) => {
@@ -68,6 +78,14 @@ export function DeckStrip({ session, deck, view }: Props): React.JSX.Element {
     if (was.elapsed !== elapsed && elapsedRef.current !== null)
       elapsedRef.current.textContent = was.elapsed = elapsed
     if (was.left !== left && leftRef.current !== null) leftRef.current.textContent = was.left = left
+    const view = perf.builds.view(deck)
+    const build = track?.grid == null ? '' : (buildCountdown(view, pos, track.grid.bpm) ?? '')
+    // Lit once the build plays, as its pad is: that can happen with the text unchanged.
+    if ((was.build !== build || was.building !== view.building) && buildRef.current !== null) {
+      buildRef.current.textContent = was.build = build
+      buildRef.current.hidden = build === ''
+      buildRef.current.classList.toggle('on', (was.building = view.building))
+    }
   })
 
   const about = [info?.album, info?.genre, info?.year, info?.format ?? track?.kind]
@@ -150,6 +168,7 @@ export function DeckStrip({ session, deck, view }: Props): React.JSX.Element {
                 </button>
               ))}
             </span>
+            <span className="chip build-count c-build" ref={buildRef} hidden />
             {view.notice === null ? (
               <span className="about">{about}</span>
             ) : (

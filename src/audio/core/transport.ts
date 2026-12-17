@@ -5,7 +5,7 @@ const RAMP_SECONDS = 0.005
 /** A jog movement is spread over this long so scratching is smooth, not stepped. */
 const SCRATCH_SPREAD_SECONDS = 0.008
 
-type TransportCommand = Exclude<EngineCommand, { type: 'load' | 'mixer' | 'fx' }>
+type TransportCommand = Exclude<EngineCommand, { type: 'load' | 'mixer' | 'fx' | 'build' | 'buildOff' }>
 
 /**
  * One deck's playback: where it is in the track, how fast it moves, and the

@@ -1,6 +1,9 @@
 import { useEffect, useRef } from 'react'
 
-/** A drawn button that can be clicked. `onUp` is for buttons that do something while held. */
+/**
+ * A drawn button that can be clicked. `onUp` is for buttons that do something while held.
+ * `onDown` is told whether Shift was held on the keyboard, which counts as the deck's Shift.
+ */
 export function Press(props: {
   label: string
   className: string
@@ -9,7 +12,7 @@ export function Press(props: {
   on?: boolean
   style?: React.CSSProperties
   part?: string
-  onDown: () => void
+  onDown: (shift: boolean) => void
   onUp?: () => void
   onClear?: () => void
   children: React.ReactNode
@@ -35,7 +38,7 @@ export function Press(props: {
         if (ev.button !== 0) return
         ev.currentTarget.setPointerCapture(ev.pointerId)
         release.current = onUp ?? null
-        onDown()
+        onDown(ev.shiftKey)
       }}
       onPointerUp={(ev) => {
         if (ev.button === 0) letGo()

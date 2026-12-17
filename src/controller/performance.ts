@@ -6,9 +6,10 @@ import { shiftGrid, type BeatGrid } from '../audio/beatgrid'
 import { fromCentre } from '../audio/core/curves'
 import { FX_BEATS, FX_KINDS, type FxKind, type FxSetting } from '../shared/fx'
 import type { DeckId, EngineCommand, EngineState, HotCue } from '../shared/types'
+import { BuildControl } from './build'
 import type { MixerState } from './mixer'
 
-export type PadMode = 'hotcue' | 'padfx' | 'beatjump' | 'beatloop'
+export type PadMode = 'hotcue' | 'padfx' | 'beatjump' | 'beatloop' | 'build'
 export type HotCues = (HotCue | null)[]
 
 export const PADS = 8
@@ -102,6 +103,9 @@ export class Performance {
   /** Sync was asked for but cannot work. */
   onSyncProblem: (deck: DeckId, why: SyncProblem) => void = () => {}
 
+  /** Build pads: arming builds before drops, and the drop marks. */
+  readonly builds = new BuildControl((cmd) => this.send(cmd))
+
   readonly fx = { kind: 0, beats: 2, on: false, decks: [true, true] as [boolean, boolean] }
   smartFader = false
   smartCfx = false
@@ -160,6 +164,7 @@ export class Performance {
 
   onState(s: EngineState): void {
     this.state = s
+    this.builds.onState(s)
     for (const deck of DECKS) {
       const started = s[deck].playing && !this.own[deck].playing
       this.own[deck].playing = s[deck].playing
@@ -422,6 +427,8 @@ export class Performance {
       this.updateFx()
     } else if (mode === 'beatjump') {
       this.send({ type: 'shift', deck, seconds: JUMP_BEATS[index] * this.beatSec(deck) })
+    } else if (mode === 'build') {
+      this.builds.press(deck, index, shift, this.state?.[deck].positionSec ?? 0)
     } else if (mode === 'beatloop') {
       if (this.activeLoopPad(deck) === index) this.send({ type: 'loopOff', deck })
       else this.startLoop(deck, LOOP_BEATS[index])

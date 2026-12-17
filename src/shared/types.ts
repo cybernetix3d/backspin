@@ -57,7 +57,7 @@ export type EngineCommand =
       dropSec: number
       grid: { firstBeatSec: number; bpm: number }
     }
-  /** Stop a build-up; `soft` lets the echo and reverb ring out instead of cutting them. */
+  /** Stop a build-up; `soft` fades the whole build away over one beat; otherwise it cuts in 2.5 ms. */
   | { type: 'buildOff'; deck: DeckId; soft: boolean }
   /** Every knob, fader and headphone button at once. */
   | { type: 'mixer'; positions: MixerPositions }

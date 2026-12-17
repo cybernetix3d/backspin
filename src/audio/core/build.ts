@@ -116,6 +116,8 @@ export class DeckBuild {
   }
 
   setRate(rate: number): void {
+    // Nothing to do if already set up at this rate (the constructor arrives with the rate in place and must still build everything).
+    if (rate === this.rate && this.loops.length > 0) return
     this.rate = rate
     this.echo.setRate(rate)
     this.reverb.setRate(rate)

@@ -54,8 +54,14 @@ export class EngineCore {
       this.mixer.setFx(cmd.deck, cmd.fx)
       return true
     }
-    // Build-ups are not played yet; a later change gives them an engine.
-    if (cmd.type === 'build' || cmd.type === 'buildOff') return true
+    if (cmd.type === 'build') {
+      this.mixer.startBuild(cmd.deck, cmd)
+      return true
+    }
+    if (cmd.type === 'buildOff') {
+      this.mixer.stopBuild(cmd.deck, cmd.soft)
+      return true
+    }
     if (cmd.type === 'load') return deck.load(cmd.channels, cmd.sampleRate)
     deck.apply(cmd)
     return true

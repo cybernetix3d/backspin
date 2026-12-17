@@ -1,5 +1,7 @@
 import type { FxSetting } from '../../shared/fx'
 import { neutralMixer, type MixerPositions } from '../../shared/mixer'
+import type { DeckId, EngineCommand } from '../../shared/types'
+import { DeckBuild } from './build'
 import { bassSwapGain, crossfaderGain, eqGain, faderGain, fromCentre, trimGain } from './curves'
 import { BandSplitter, Limiter, SweepFilter } from './dsp'
 import { DeckEffects } from './effects'
@@ -21,6 +23,8 @@ class Channel {
   private readonly split: [BandSplitter, BandSplitter]
   private readonly filter: SweepFilter
   readonly effects: DeckEffects
+  /** The deck's build-up, heard after its effects. */
+  readonly build: DeckBuild
   /** Targets and current values: low, mid, high (trim included), master send, headphone send. */
   readonly target = new Float64Array([1, 1, 1, 1, 0])
   readonly now = new Float64Array([1, 1, 1, 1, 0])
@@ -32,12 +36,14 @@ class Channel {
     this.split = [new BandSplitter(sampleRate), new BandSplitter(sampleRate)]
     this.filter = new SweepFilter(sampleRate)
     this.effects = new DeckEffects(sampleRate)
+    this.build = new DeckBuild(sampleRate)
   }
 
   setRate(sampleRate: number): void {
     for (const s of this.split) s.setRate(sampleRate)
     this.filter.setRate(sampleRate)
     this.effects.setRate(sampleRate)
+    this.build.setRate(sampleRate)
   }
 
   resize(n: number): void {
@@ -110,6 +116,14 @@ export class Mixer {
     this.channels[deck].effects.set(fx)
   }
 
+  startBuild(deck: DeckId, cmd: Extract<EngineCommand, { type: 'build' }>): void {
+    this.channels[deck].build.start(cmd)
+  }
+
+  stopBuild(deck: DeckId, soft: boolean): void {
+    this.channels[deck].build.off(soft)
+  }
+
   set(p: MixerPositions): void {
     for (const deck of [0, 1] as const) {
       const knobs = p.channels[deck]
@@ -139,12 +153,17 @@ export class Mixer {
       for (const c of this.channels) c.resize(n)
     }
     const [a, b] = this.channels
+    const beforeA = decks[0].positionSec
+    const beforeB = decks[1].positionSec
     decks[0].process(a.l, a.r)
     decks[1].process(b.l, b.r)
     a.run(this.glide)
     b.run(this.glide)
     a.effects.run(a.l, a.r, decks[0].positionSec, decks[0].speed)
     b.effects.run(b.l, b.r, decks[1].positionSec, decks[1].speed)
+    // On the drop the deck's own echo and reverb tails go too, so nothing rings over it.
+    if (a.build.run(a.l, a.r, beforeA, decks[0].positionSec)) a.effects.clearTails()
+    if (b.build.run(b.l, b.r, beforeB, decks[1].positionSec)) b.effects.clearTails()
 
     const l = out[0]
     const r = out.length > 1 ? out[1] : this.spare

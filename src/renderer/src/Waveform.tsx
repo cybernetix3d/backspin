@@ -15,14 +15,14 @@ interface Props {
 /** The big scrolling waveform: the track moves under a fixed centre playhead. */
 export function ZoomWave({ session, deck, track }: Props): React.JSX.Element {
   const canvasRef = useRef<HTMLCanvasElement>(null)
-  const colors = useRef({ main: '', cue: '' })
+  const colors = useRef({ main: '', cue: '', pads: [] as string[] })
   const letter = deck === 0 ? 'a' : 'b'
 
   useEffect(() => {
-    colors.current = { main: cssVar(`--${letter}`), cue: cssVar('--text') }
+    colors.current = { main: cssVar(`--${letter}`), cue: cssVar('--text'), pads: [1, 2, 3, 4, 5, 6, 7, 8].map((i) => cssVar(`--c${i}`)) }
   }, [letter])
 
-  const last = useRef({ pos: -1, track: null as DeckTrack | null, cue: -1, rate: 1 })
+  const last = useRef({ pos: -1, track: null as DeckTrack | null, cue: -1, rate: 1, marks: '' })
 
   useFrame((now) => {
     const canvas = canvasRef.current
@@ -31,8 +31,11 @@ export function ZoomWave({ session, deck, track }: Props): React.JSX.Element {
     const s = session.engine.state[deck]
     const pos = track === null ? 0 : livePosition(s, session.engine.stateAt, now)
     const was = last.current
-    if (!resized && was.pos === pos && was.track === track && was.cue === s.cueSec && was.rate === s.rate) return
+    const cues = session.perf.decks[deck].hotCues
+    const marks = `${cues.join()} ${s.looping} ${s.loopStartSec} ${s.loopEndSec}`
+    if (!resized && was.marks === marks && was.pos === pos && was.track === track && was.cue === s.cueSec && was.rate === s.rate) return
     was.rate = s.rate
+    was.marks = marks
     was.pos = pos
     was.track = track
     was.cue = s.cueSec
@@ -45,6 +48,7 @@ export function ZoomWave({ session, deck, track }: Props): React.JSX.Element {
     if (track === null) return
 
     const { min, max, samplesPerBucket } = track.zoom
+    const dpr = window.devicePixelRatio || 1
     const bucketsPerSec = track.sampleRate / samplesPerBucket
     // The width always shows the same playing time, so a faster track is squeezed
     // and a slower one stretched: beats on the two decks line up when tempos match.
@@ -68,10 +72,38 @@ export function ZoomWave({ session, deck, track }: Props): React.JSX.Element {
     }
     g.fill()
 
+    const line = (sec: number, width: number): number => {
+      const x = (sec - t0) * pxPerSec
+      if (x > -width && x < w) g.fillRect(x, 0, width * dpr, h)
+      return x
+    }
+    // Beats, so the two decks can be lined up by eye
+    if (track.grid !== null) {
+      const beat = 60 / track.grid.bpm
+      g.fillStyle = colors.current.cue
+      g.globalAlpha = 0.28
+      const from = Math.max(0, Math.ceil((t0 - track.grid.firstBeatSec) / beat))
+      for (let b = from; track.grid.firstBeatSec + b * beat < Math.min(t0 + span, track.durationSec); b++) {
+        line(track.grid.firstBeatSec + b * beat, 1)
+      }
+      g.globalAlpha = 1
+    }
+    if (s.looping) {
+      g.fillStyle = colors.current.main
+      g.globalAlpha = 0.22
+      g.fillRect((s.loopStartSec - t0) * pxPerSec, 0, (s.loopEndSec - s.loopStartSec) * pxPerSec, h)
+      g.globalAlpha = 1
+    }
+    cues.forEach((at, i) => {
+      if (at === null) return
+      g.fillStyle = colors.current.pads[i]
+      const x = line(at, 2)
+      if (x > -20 * dpr && x < w) g.fillRect(x, 0, 13 * dpr, 13 * dpr)
+    })
+
     // The cue point
     const cueX = (s.cueSec - t0) * pxPerSec
     if (cueX >= 0 && cueX <= w) {
-      const dpr = window.devicePixelRatio || 1
       g.fillStyle = colors.current.cue
       g.globalAlpha = 0.85
       g.fillRect(cueX, 0, Math.max(1, dpr), h)

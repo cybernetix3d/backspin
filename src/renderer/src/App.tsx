@@ -1,5 +1,6 @@
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import { Deck } from './Deck'
+import { Mixer } from './Mixer'
 import { getSession, NOTICES, type Session } from './session'
 import { ZoomWave } from './Waveform'
 
@@ -48,11 +49,12 @@ function Screen({ session }: { session: Session }): React.JSX.Element {
 
       <div className="middle">
         <Deck session={session} deck={0} view={view.decks[0]} />
+        <Mixer session={session} />
         <Deck session={session} deck={1} view={view.decks[1]} />
       </div>
 
       <div className="library-soon">
-        <p>Your library will live here. Until then, drop a track onto a deck or press Load.</p>
+        <p>Drop a track onto a deck, or press Load. The library comes in a later phase.</p>
       </div>
     </div>
   )

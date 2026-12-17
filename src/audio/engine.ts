@@ -39,7 +39,11 @@ const EMPTY_DECK = {
   durationSec: 0,
   cueSec: 0,
   rate: 1,
-  scratching: false
+  scratching: false,
+  looping: false,
+  loopStartSec: 0,
+  loopEndSec: 0,
+  level: 0
 }
 
 export interface EngineOptions {

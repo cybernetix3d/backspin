@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { encodeLed, Flx4Decoder, JOG_TICKS_PER_REV } from '../../src/controller/flx4'
+import { encodeDeckLights, Flx4Decoder, JOG_TICKS_PER_REV } from '../../src/controller/flx4'
 
 const d = (bytes: number[], dec = new Flx4Decoder()) => dec.decode(new Uint8Array(bytes))
 
@@ -74,16 +74,68 @@ describe('Flx4Decoder', () => {
   })
 })
 
-describe('encodeLed', () => {
-  test('play and cue lights on each deck', () => {
-    expect(encodeLed({ type: 'play', deck: 0 }, true)).toEqual([0x90, 0x0b, 0x7f])
-    expect(encodeLed({ type: 'play', deck: 0 }, false)).toEqual([0x90, 0x0b, 0x00])
-    expect(encodeLed({ type: 'play', deck: 1 }, true)).toEqual([0x91, 0x0b, 0x7f])
-    expect(encodeLed({ type: 'play', deck: 1 }, false)).toEqual([0x91, 0x0b, 0x00])
-    expect(encodeLed({ type: 'cue', deck: 1 }, true)).toEqual([0x91, 0x0c, 0x7f])
+describe('encodeDeckLights', () => {
+  const off = { play: false, cue: false, phones: false, sync: false, loopIn: false, looping: false, hotCues: Array(8).fill(false), loopPad: -1 }
+  test('each light uses the same bytes as its button', () => {
+    expect(encodeDeckLights(0, { ...off, play: true })).toContainEqual([0x90, 0x0b, 0x7f])
+    expect(encodeDeckLights(1, off)).toContainEqual([0x91, 0x0b, 0x00])
+    expect(encodeDeckLights(1, { ...off, cue: true })).toContainEqual([0x91, 0x0c, 0x7f])
+    expect(encodeDeckLights(1, { ...off, phones: true })).toContainEqual([0x91, 0x54, 0x7f])
+    expect(encodeDeckLights(0, { ...off, sync: true })).toContainEqual([0x90, 0x58, 0x7f])
+    const pads = encodeDeckLights(1, { ...off, hotCues: [true, ...Array(7).fill(false)], loopPad: 4 })
+    expect(pads).toContainEqual([0x99, 0x00, 0x7f])
+    expect(pads).toContainEqual([0x99, 0x01, 0x00])
+    expect(pads).toContainEqual([0x99, 0x64, 0x7f])
+  })
+})
+
+describe('performance controls', () => {
+  test('pads carry their deck, mode, number and shift', () => {
+    expect(d([0x97, 0x02, 0x7f])).toEqual({ type: 'pad', deck: 0, mode: 'hotcue', index: 2, down: true, shift: false })
+    expect(d([0x9a, 0x07, 0x7f])).toEqual({ type: 'pad', deck: 1, mode: 'hotcue', index: 7, down: true, shift: true })
+    expect(d([0x99, 0x64, 0x00])).toEqual({ type: 'pad', deck: 1, mode: 'beatloop', index: 4, down: false, shift: false })
+    expect(d([0x97, 0x30, 0x7f])).toBeNull() // sampler: not built
+  })
+  test('sync, loops and effects', () => {
+    expect(d([0x91, 0x58, 0x7f])).toEqual({ type: 'sync', deck: 1, down: true })
+    expect(d([0x90, 0x53, 0x7f])).toEqual({ type: 'loopScale', deck: 0, by: 2, down: true })
+    expect(d([0x94, 0x4a, 0x7f])).toEqual({ type: 'fxBeats', step: -1, down: true })
+    expect(d([0x95, 0x11, 0x00])).toEqual({ type: 'fxDeck', deck: 1, on: false })
   })
 })
 
 test('jog resolution is set', () => {
   expect(JOG_TICKS_PER_REV).toBeGreaterThan(0)
+})
+
+describe('mixer controls', () => {
+  const send = (...msgs: number[][]): unknown => {
+    const d = new Flx4Decoder()
+    return msgs.map((m) => d.decode(new Uint8Array(m))).at(-1)
+  }
+
+  test('channel knobs and faders join their coarse and fine messages', () => {
+    const codes = { trim: 0x04, high: 0x07, mid: 0x0b, low: 0x0f, fader: 0x13 }
+    for (const deck of [0, 1]) {
+      for (const [knob, cc] of Object.entries(codes)) {
+        expect(send([0xb0 | deck, cc, 0x7f], [0xb0 | deck, cc + 0x20, 0x7f])).toEqual({ type: 'knob', deck, knob, value: 1 })
+        expect(send([0xb0 | deck, cc, 0], [0xb0 | deck, cc + 0x20, 0])).toEqual({ type: 'knob', deck, knob, value: 0 })
+      }
+    }
+  })
+
+  test('filters, crossfader and headphone mix come on the shared channel', () => {
+    expect(send([0xb6, 0x17, 0], [0xb6, 0x37, 0])).toEqual({ type: 'knob', deck: 0, knob: 'filter', value: 0 })
+    expect(send([0xb6, 0x18, 0], [0xb6, 0x38, 0])).toEqual({ type: 'knob', deck: 1, knob: 'filter', value: 0 })
+    expect(send([0xb6, 0x1f, 0x7f], [0xb6, 0x3f, 0x7f])).toEqual({ type: 'sharedKnob', knob: 'crossfader', value: 1 })
+    expect(send([0xb6, 0x0c, 0x7f], [0xb6, 0x2c, 0x7f])).toEqual({ type: 'sharedKnob', knob: 'headphoneMix', value: 1 })
+  })
+
+  test('a fine message with no coarse one before it is ignored', () => {
+    expect(send([0xb0, 0x24, 5])).toBeNull()
+  })
+
+  test('headphone buttons', () => {
+    expect(send([0x91, 0x54, 0x7f])).toEqual({ type: 'phones', deck: 1, down: true })
+  })
 })

@@ -1,6 +1,8 @@
-import { faderToRate } from '../audio/core/tempo'
+import { meterStep } from '../shared/meter'
 import type { DeckId, EngineCommand, EngineState } from '../shared/types'
-import { encodeLed, JOG_TICKS_PER_REV, type ControlEvent } from './flx4'
+import { encodeDeckLights, encodeMeter, encodeSharedLights, JOG_TICKS_PER_REV, type ControlEvent } from './flx4'
+import type { MixerState } from './mixer'
+import { PADS, type Performance } from './performance'
 
 /** One turn of the jog is 1.8 s of audio, like a 33 1/3 rpm record. */
 const SECONDS_PER_REV = 1.8
@@ -18,6 +20,26 @@ const SEEK_CHAIN_MS = 250
 
 const DECKS: DeckId[] = [0, 1]
 
+type Pressed = Extract<
+  ControlEvent,
+  {
+    type:
+      | 'toStart'
+      | 'sync'
+      | 'tempoRange'
+      | 'loopIn'
+      | 'loopOut'
+      | 'loopToggle'
+      | 'loopScale'
+      | 'padMode'
+      | 'fxToggle'
+      | 'fxSelect'
+      | 'fxBeats'
+      | 'smartFader'
+      | 'smartCfx'
+  }
+>
+
 /** Turns controller events into engine commands, and engine state into lights. */
 export class Bindings {
   onLoadRequest: (deck: DeckId) => void = () => {}
@@ -30,14 +52,17 @@ export class Bindings {
   private readonly nudgeTicks: [number, number][][] = [[], []]
   private readonly seekTarget = [0, 0]
   private readonly seekAt = [-Infinity, -Infinity]
-  /** Lights as last sent; null = unknown, so the next state sends it. */
-  private readonly ledPlay: (boolean | null)[] = [null, null]
-  private readonly ledCue: (boolean | null)[] = [null, null]
+  /** Lights as last sent, by their first two bytes. Anything missing is sent next time. */
+  private readonly sent = new Map<number, number>()
+  private readonly meter = [0, 0]
+  private meterAt = 0
   private connected = true
 
   constructor(
     private readonly send: (cmd: EngineCommand) => void,
-    private readonly led: (bytes: number[]) => void
+    private readonly led: (bytes: number[]) => void,
+    private readonly mixer: MixerState,
+    private readonly perf: Performance
   ) {}
 
   handle(ev: ControlEvent): void {
@@ -51,8 +76,7 @@ export class Bindings {
         this.send({ type: ev.down ? 'cueDown' : 'cueUp', deck: ev.deck })
         return
       case 'tempo':
-        // Range switching arrives in Phase 3; +/-10% until then.
-        this.send({ type: 'setRate', deck: ev.deck, rate: faderToRate(ev.fader01, 0.1) })
+        this.perf.tempo(ev.deck, ev.fader01)
         return
       case 'jogTouch':
         if (this.touching[ev.deck] === ev.down) return
@@ -62,11 +86,62 @@ export class Bindings {
       case 'jogTurn':
         this.jog(ev.deck, ev.surface, ev.ticks)
         return
+      case 'knob':
+      case 'sharedKnob':
+      case 'phones':
+      case 'phonesMaster':
+        this.mixer.handle(ev)
+        return
       case 'load':
         this.onLoadRequest(ev.deck)
         return
+      case 'shift':
+        this.perf.setShift(ev.deck, ev.down)
+        return
+      case 'pad':
+        this.perf.pad(ev.deck, ev.mode, ev.index, ev.down, ev.shift)
+        return
+      case 'fxDeck':
+        this.perf.fxDeck(ev.deck, ev.on)
+        return
+      case 'browseTurn':
+      case 'browsePress':
+        return // for the library, in a later phase
       default:
-        return // shift and browse get their jobs in later phases
+        if (ev.down) this.press(ev)
+    }
+  }
+
+  /** Buttons that only do something as they go down. */
+  private press(ev: Pressed): void {
+    const { perf } = this
+    switch (ev.type) {
+      case 'toStart':
+        return this.send({ type: 'seek', deck: ev.deck, seconds: 0 })
+      case 'sync':
+        return perf.toggleSync(ev.deck)
+      case 'tempoRange':
+        return perf.cycleRange(ev.deck)
+      case 'loopIn':
+        return perf.loopIn(ev.deck)
+      case 'loopOut':
+        return perf.loopOut(ev.deck)
+      case 'loopToggle':
+        return perf.loopToggle(ev.deck)
+      case 'loopScale':
+        return perf.loopScale(ev.deck, ev.by)
+      case 'padMode':
+        return perf.setPadMode(ev.deck, ev.mode)
+      case 'fxToggle':
+        return perf.fxToggle()
+      case 'fxSelect':
+        return perf.fxSelect(ev.step)
+      case 'fxBeats':
+        return perf.fxBeats(ev.step)
+      case 'smartFader':
+        return perf.toggleSmartFader()
+      case 'smartCfx':
+        return perf.toggleSmartCfx()
     }
   }
 
@@ -108,18 +183,41 @@ export class Bindings {
   /** Drives the lights. Sends only what changed. */
   onState(s: EngineState): void {
     this.state = s
+    this.perf.onState(s)
     if (!this.connected) return
+    const now = Date.now()
+    const elapsed = Math.min(0.2, (now - this.meterAt) / 1000)
+    this.meterAt = now
+    const { perf } = this
+    const { cue, cueMaster } = this.mixer.positions
+    this.show(
+      encodeSharedLights({ master: cueMaster, fx: perf.fx.on, smartFader: perf.smartFader, smartCfx: perf.smartCfx })
+    )
     for (const deck of DECKS) {
-      const playing = s[deck].playing
-      if (this.ledPlay[deck] !== playing) {
-        this.ledPlay[deck] = playing
-        this.led(encodeLed({ type: 'play', deck }, playing))
-      }
-      const loaded = s[deck].loaded
-      if (this.ledCue[deck] !== loaded) {
-        this.ledCue[deck] = loaded
-        this.led(encodeLed({ type: 'cue', deck }, loaded))
-      }
+      const d = perf.decks[deck]
+      this.show(
+        encodeDeckLights(deck, {
+          play: s[deck].playing,
+          cue: s[deck].loaded,
+          phones: cue[deck],
+          sync: d.synced,
+          loopIn: d.loopIn !== null,
+          looping: s[deck].looping,
+          hotCues: d.hotCues.map((c) => c !== null),
+          loopPad: perf.activeLoopPad(deck)
+        })
+      )
+      this.meter[deck] = meterStep(this.meter[deck], s[deck].level, elapsed)
+      this.show([encodeMeter(deck, this.meter[deck])])
+    }
+  }
+
+  private show(lights: number[][]): void {
+    for (const bytes of lights) {
+      const key = (bytes[0] << 8) | bytes[1]
+      if (this.sent.get(key) === bytes[2]) continue
+      this.sent.set(key, bytes[2])
+      this.led(bytes)
     }
   }
 
@@ -129,6 +227,8 @@ export class Bindings {
     if (!connected) {
       // Nothing can be "held" on a controller that is gone.
       for (const deck of DECKS) {
+        this.perf.setShift(deck, false)
+        for (let i = 0; i < PADS; i++) this.perf.pad(deck, this.perf.decks[deck].padMode, i, false)
         if (this.touching[deck]) {
           this.touching[deck] = false
           this.send({ type: 'scratchEnd', deck })
@@ -146,11 +246,9 @@ export class Bindings {
       }
       return
     }
+    this.mixer.connected()
     // The controller forgot its lights while unplugged: send them all again.
-    for (const deck of DECKS) {
-      this.ledPlay[deck] = null
-      this.ledCue[deck] = null
-    }
+    this.sent.clear()
     if (this.state !== null) this.onState(this.state)
   }
 }

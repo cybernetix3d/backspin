@@ -2,18 +2,35 @@
 // loaded on each deck. One of these exists for the life of the window.
 import { decodeTrack } from '../../audio/decode'
 import { Engine } from '../../audio/engine'
+import type { BeatGrid } from '../../audio/beatgrid'
 import type { Peaks } from '../../audio/peaks'
 import PeaksWorker from '../../audio/peaks.worker?worker'
 import type { PeaksReply, PeaksRequest } from '../../audio/peaks.worker'
 import { Bindings } from '../../controller/bindings'
 import { Flx4Decoder } from '../../controller/flx4'
 import { MidiLink } from '../../controller/midi'
+import { MixerState } from '../../controller/mixer'
+import { PADS, Performance, type HotCues } from '../../controller/performance'
 import type { DeckId, OutputInfo } from '../../shared/types'
 
 const CONTROLLER_NAME = 'FLX4'
 const ZOOM_SAMPLES_PER_BUCKET = 256
 const OVERVIEW_BUCKETS = 2400
 const NOTICE_MS = 4500
+const MIXER_KEY = 'mixer-positions'
+const MIXER_SAVE_MS = 500
+const HOT_CUES_KEY = 'hot-cues:'
+
+function savedHotCues(path: string): HotCues {
+  const none = Array<number | null>(PADS).fill(null)
+  try {
+    const saved: unknown = JSON.parse(localStorage.getItem(HOT_CUES_KEY + path) ?? '[]')
+    if (!Array.isArray(saved)) return none
+    return none.map((_, i) => (typeof saved[i] === 'number' && saved[i] >= 0 ? (saved[i] as number) : null))
+  } catch {
+    return none
+  }
+}
 
 export const NOTICES = {
   unreadable: 'Could not read this file',
@@ -23,7 +40,29 @@ export const NOTICES = {
   noSound: 'No sound output found'
 } as const
 
+type KeyAction = [DeckId, 'play' | 'cue' | 'sync' | 'loop' | number]
+/** Keyboard shortcuts, by key position. Shift with a pad key clears that hot cue. */
+const KEYS: Record<string, KeyAction> = {
+  KeyZ: [0, 'cue'],
+  KeyX: [0, 'play'],
+  KeyC: [0, 'sync'],
+  KeyV: [0, 'loop'],
+  KeyM: [1, 'loop'],
+  Comma: [1, 'sync'],
+  Period: [1, 'cue'],
+  Slash: [1, 'play'],
+  ...Object.fromEntries(
+    ['Digit1', 'Digit2', 'Digit3', 'Digit4', 'KeyQ', 'KeyW', 'KeyE', 'KeyR'].map((k, i): [string, KeyAction] => [k, [0, i]])
+  ),
+  ...Object.fromEntries(
+    ['Digit7', 'Digit8', 'Digit9', 'Digit0', 'KeyU', 'KeyI', 'KeyO', 'KeyP'].map((k, i): [string, KeyAction] => [k, [1, i]])
+  )
+}
+
 export interface DeckTrack {
+  path: string
+  /** Null when no steady beat was found. */
+  grid: BeatGrid | null
   name: string
   kind: string
   durationSec: number
@@ -71,6 +110,12 @@ export class Session {
     dropouts: 0
   }
 
+  /** Where the hardware mixer's controls are. Read this from animation frames. */
+  readonly mixer = new MixerState(localStorage.getItem(MIXER_KEY))
+
+  /** Sync, hot cues, loops and effects. */
+  readonly perf: Performance
+
   private readonly listeners = new Set<() => void>()
   private readonly loadToken = [0, 0]
   private readonly previous: (DeckTrack | null)[] = [null, null]
@@ -80,6 +125,11 @@ export class Session {
   private peaksId = 0
 
   private constructor(readonly engine: Engine) {
+    this.perf = new Performance((cmd) => engine.send(cmd), this.mixer)
+    this.perf.onHotCues = (deck, cues): void => {
+      const path = this.view.decks[deck].track?.path
+      if (path !== undefined) localStorage.setItem(HOT_CUES_KEY + path, JSON.stringify(cues))
+    }
     this.peaksWorker.onmessage = (ev: MessageEvent<PeaksReply>): void => {
       const done = this.peaksWaiting.get(ev.data.id)
       this.peaksWaiting.delete(ev.data.id)
@@ -105,17 +155,31 @@ export class Session {
     engine.onDropouts((count) => session.patch({ dropouts: count }))
     engine.onLoadRefused((deck) => {
       // The deck started playing while the file was being read.
-      session.patchDeck(deck, { track: session.previous[deck] })
+      const track = session.previous[deck]
+      session.patchDeck(deck, { track })
+      session.perf.trackLoaded(deck, track?.grid ?? null, track === null ? [] : savedHotCues(track.path))
       session.notify(deck, NOTICES.playing)
     })
     await session.connectController()
+    session.listenToKeyboard()
     return session
   }
 
   private async connectController(): Promise<void> {
+    let saving: ReturnType<typeof setTimeout> | null = null
+    this.mixer.onChange = (positions): void => {
+      this.engine.send({ type: 'mixer', positions })
+      this.perf.mixerChanged()
+      saving ??= setTimeout(() => {
+        saving = null
+        localStorage.setItem(MIXER_KEY, this.mixer.save())
+      }, MIXER_SAVE_MS)
+    }
     const bindings = new Bindings(
       (cmd) => this.engine.send(cmd),
-      (bytes) => link?.send(bytes)
+      (bytes) => link?.send(bytes),
+      this.mixer,
+      this.perf
     )
     bindings.onLoadRequest = (deck): void => void this.pickAndLoad(deck)
     this.engine.subscribe((s) => bindings.onState(s))
@@ -130,6 +194,10 @@ export class Session {
     link.onMessage((msg) => {
       const ev = decoder.decode(msg)
       if (ev !== null) bindings.handle(ev)
+      // Buttons the app does not know yet go to the log, so they can be added.
+      else if ((msg[0] & 0xf0) === 0x90 && msg[2] > 0) {
+        console.info('[audio] unknown button ' + Array.from(msg, (b) => b.toString(16).padStart(2, '0')).join(' '))
+      }
     })
     const onConnection = (connected: boolean): void => {
       bindings.onConnection(connected)
@@ -173,7 +241,7 @@ export class Session {
 
     let peaks: PeaksReply
     try {
-      peaks = await this.computePeaks(decoded.channels)
+      peaks = await this.computePeaks(decoded.channels, decoded.sampleRate)
     } catch {
       return fail(NOTICES.unreadable)
     }
@@ -184,9 +252,12 @@ export class Session {
     }
     this.previous[deck] = this.view.decks[deck].track
     this.engine.send({ type: 'load', deck, channels: peaks.channels, sampleRate: decoded.sampleRate })
+    this.perf.trackLoaded(deck, peaks.grid, savedHotCues(path))
     this.patchDeck(deck, {
       loading: false,
       track: {
+        path,
+        grid: peaks.grid,
         ...splitName(path),
         durationSec: decoded.durationSec,
         sampleRate: decoded.sampleRate,
@@ -202,13 +273,14 @@ export class Session {
     return true
   }
 
-  private computePeaks(channels: Float32Array[]): Promise<PeaksReply> {
+  private computePeaks(channels: Float32Array[], sampleRate: number): Promise<PeaksReply> {
     return new Promise((resolve, reject) => {
       const id = ++this.peaksId
       this.peaksWaiting.set(id, { resolve, reject })
       const req: PeaksRequest = {
         id,
         channels,
+        sampleRate,
         zoomSamplesPerBucket: ZOOM_SAMPLES_PER_BUCKET,
         overviewBuckets: OVERVIEW_BUCKETS
       }
@@ -226,6 +298,34 @@ export class Session {
   }
   seek(deck: DeckId, seconds: number): void {
     this.engine.send({ type: 'seek', deck, seconds })
+  }
+
+  /** Deck A is on the left of the keyboard, deck B on the right. See KEYS. */
+  private listenToKeyboard(): void {
+    const held = new Set<string>()
+    addEventListener('keydown', (ev) => {
+      if (ev.repeat || ev.metaKey || ev.ctrlKey || ev.altKey) return
+      const key = KEYS[ev.code]
+      if (key === undefined) return
+      ev.preventDefault()
+      held.add(ev.code)
+      this.key(key, true, ev.shiftKey)
+    })
+    const up = (code: string): void => {
+      if (held.delete(code)) this.key(KEYS[code], false, false)
+    }
+    addEventListener('keyup', (ev) => up(ev.code))
+    // Switching to another window must not leave a key stuck down.
+    addEventListener('blur', () => [...held].forEach(up))
+  }
+
+  private key([deck, action]: KeyAction, down: boolean, shift: boolean): void {
+    if (action === 'cue') this.cue(deck, down)
+    else if (typeof action === 'number') this.perf.pad(deck, this.perf.decks[deck].padMode, action, down, shift)
+    else if (!down) return
+    else if (action === 'play') this.togglePlay(deck)
+    else if (action === 'sync') this.perf.toggleSync(deck)
+    else this.perf.loopToggle(deck)
   }
 
   // ---- change notification for React ----
@@ -271,20 +371,42 @@ function parseLatency(value: string | null): AudioContextLatencyCategory | numbe
   return Number.isFinite(n) && n > 0 ? n : undefined
 }
 
-/** Developer self-test (DJ_SELFTEST=<file>): load, play briefly, report, quit. */
-async function selfTest(session: Session, path: string): Promise<void> {
+/** Developer self-test (DJ_SELFTEST=<file>, or two files with a comma): load, play briefly, report, quit. */
+async function selfTest(session: Session, paths: string): Promise<void> {
   const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
+  const [path, second = path] = paths.split(',')
   const t0 = performance.now()
   await session.loadPath(0, path)
   const loadMs = Math.round(performance.now() - t0)
   await wait(200)
   session.togglePlay(0)
   await wait(1500)
+  let synced: unknown = null
+  let looped = false
   const extra = Number(await window.api.selfTestSeconds())
   if (extra > 0) {
-    await session.loadPath(1, path)
+    const { perf, engine } = session
+    await session.loadPath(1, second)
     session.togglePlay(1)
+    await wait(300)
+    perf.toggleSync(1)
+    perf.pad(0, 'hotcue', 0, true)
+    perf.fxToggle()
+    await wait(700)
+    // How far apart the two decks' beats are, in milliseconds.
+    const [a, b] = session.view.decks.map((d) => d.track?.grid)
+    if (a && b) {
+      const beats = [a, b].map((g, i) => ((engine.state[i].positionSec - g.firstBeatSec) * g.bpm) / 60)
+      const apart = beats[0] - beats[1]
+      synced = { bpm: [perf.bpm(0), perf.bpm(1)], beatsApartMs: ((apart - Math.round(apart)) * 60000) / (perf.bpm(0) ?? 120) }
+    }
+    perf.pad(1, 'beatloop', 4, true)
     await wait(extra * 1000)
+    looped = engine.state[1].looping
+    perf.pad(1, 'beatloop', 4, true)
+    perf.fxToggle()
+    perf.toggleSync(1)
+    await wait(100)
     session.togglePlay(1)
   }
   const playing = session.engine.state[0]
@@ -292,7 +414,12 @@ async function selfTest(session: Session, path: string): Promise<void> {
   const refusedNotice = session.view.decks[0].notice
   session.togglePlay(0)
   await wait(200)
+  const pads = session.perf.decks[0]
   window.api.selfTestDone({
+    synced,
+    looped,
+    hotCue: pads.hotCues[0],
+    dropouts: session.view.dropouts,
     output: session.engine.output,
     loadMs,
     track: session.view.decks[0].track?.name ?? null,
@@ -300,6 +427,7 @@ async function selfTest(session: Session, path: string): Promise<void> {
     positionAfter1500ms: playing.positionSec,
     wasPlaying: playing.playing,
     refusedNotice,
+    clearedHotCue: (session.perf.clearHotCue(0, 0), pads.hotCues[0] === null),
     pausedAfter: !session.engine.state[0].playing
   })
 }

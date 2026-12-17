@@ -21,7 +21,7 @@ body {
 .app {
   height: 100vh;
   display: grid;
-  grid-template-rows: 34px minmax(190px, 30vh) auto minmax(0, 1fr);
+  grid-template-rows: 34px minmax(110px, 18vh) minmax(0, 1fr) 30px;
 }
 .app-message {
   height: 100vh;
@@ -133,87 +133,122 @@ body {
 /* ---------- decks ---------- */
 .middle {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.08fr) minmax(0, 1fr);
   gap: 10px;
   padding: 10px;
+  min-height: 0;
 }
-.deck {
+.deck,
+.mixer {
+  --side: var(--text);
   background: var(--panel);
   border-radius: var(--r-l);
-  padding: 14px 16px;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  column-gap: 16px;
-  row-gap: 12px;
+  padding: 12px 14px;
   min-width: 0;
+  min-height: 0;
+}
+.deck {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto 40px minmax(0, 1fr);
+  gap: 10px;
+}
+.deck.a,
+.mixer .a {
+  --side: var(--a);
+  --side-ink: var(--a-ink);
+  --side-tint: var(--a-tint);
+}
+.deck.b,
+.mixer .b {
+  --side: var(--b);
+  --side-ink: var(--b-ink);
+  --side-tint: var(--b-tint);
 }
 .deck.dropping {
   background: var(--raised);
+}
+.deck-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
 }
 .track {
   min-width: 0;
 }
 .track h2 {
   margin: 0;
-  font: 650 17px/1.2 var(--body);
+  font: 650 16px/1.2 var(--body);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.track p {
-  margin: 2px 0 0;
-  color: var(--text-dim);
-}
 .states {
   display: flex;
   gap: 6px;
-  margin-top: 8px;
-  flex-wrap: wrap;
-  min-height: 24px;
+  margin-top: 6px;
+}
+/* A long notice runs over the numbers' labels for a moment rather than moving the deck. */
+.numbers {
+  flex: none;
+}
+.states .notice {
+  position: relative;
+  z-index: 1;
+  white-space: nowrap;
+  background: linear-gradient(var(--warn-tint), var(--warn-tint)), var(--panel);
 }
 .deck .chip {
   background: var(--floor);
 }
-.deck.a .chip.on {
-  background: var(--a-tint);
-  color: var(--a);
+.deck .chip.on {
+  background: var(--side-tint);
+  color: var(--side);
 }
-.deck.b .chip.on {
-  background: var(--b-tint);
-  color: var(--b);
+.chip.load {
+  border: 0;
+  background: var(--raised);
+  color: var(--text);
+  font: 600 12px/1.4 var(--body);
+  cursor: pointer;
 }
-
-.readout {
+.chip.load:hover {
+  background: var(--line);
+}
+.chip.load:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: 2px;
+}
+.numbers {
+  display: flex;
+  gap: 14px;
   text-align: right;
 }
-.tempo-big {
-  font: 800 58px/0.86 var(--display);
-  letter-spacing: 0.01em;
+.number {
+  color: var(--side);
+  font: 800 34px/0.9 var(--display);
   font-variant-numeric: tabular-nums;
 }
-.tempo-big small {
-  font: 600 24px/1 var(--display);
+.number small {
+  display: block;
+  margin-top: 5px;
   color: var(--text-dim);
-  margin-left: 2px;
+  font: 400 11px/1 var(--body);
 }
-.deck.a .tempo-big {
-  color: var(--a);
+.overview {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  font: 700 17px/1 var(--display);
+  font-variant-numeric: tabular-nums;
 }
-.deck.b .tempo-big {
-  color: var(--b);
-}
-.tempo-label {
-  margin-top: 6px;
+.overview .left {
   color: var(--text-dim);
-}
-
-.overview,
-.buttons {
-  grid-column: 1 / -1;
 }
 .strip {
   position: relative;
-  height: 48px;
+  height: 100%;
   border-radius: var(--r-s);
   overflow: hidden;
   background: var(--floor);
@@ -242,70 +277,213 @@ body {
   background: var(--text);
   pointer-events: none;
 }
-.times {
-  display: flex;
-  justify-content: space-between;
-  margin-top: 6px;
-  font: 700 20px/1 var(--display);
-  font-variant-numeric: tabular-nums;
-  letter-spacing: 0.02em;
-}
-.times .left {
-  color: var(--text-dim);
-}
 
-.buttons {
-  display: flex;
-  gap: 8px;
+/* ---------- drawn controls, shared by the decks and the mixer ---------- */
+.surface,
+.mixer svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
 }
-.buttons .spacer {
-  flex: 1;
+.surface text,
+.mixer text {
+  text-anchor: middle;
+  fill: var(--text-faint);
+  font: 600 9px/1 var(--body);
+  pointer-events: none;
 }
-.btn {
-  min-width: 84px;
-  padding: 9px 16px;
-  border: 0;
-  border-radius: var(--r-m);
-  background: var(--raised);
-  color: var(--text);
-  font: 600 13px/1 var(--body);
+.press {
   cursor: pointer;
 }
-.btn:hover:not(:disabled) {
-  background: var(--line);
+.press circle,
+.press rect,
+.shift rect {
+  fill: var(--raised);
 }
-.btn:active:not(:disabled) {
-  transform: translateY(1px);
+.press path {
+  fill: var(--text-dim);
 }
-.btn:disabled {
-  color: var(--text-faint);
-  cursor: default;
-  opacity: 0.6;
+.press:hover circle,
+.press:hover rect {
+  fill: var(--line);
 }
-.btn:focus-visible {
-  outline: 2px solid var(--text);
-  outline-offset: 2px;
+.press .inside {
+  fill: var(--text);
 }
-.deck.a .btn.primary:not(:disabled) {
-  background: var(--a);
-  color: var(--a-ink);
+.press.on circle,
+.press.on rect,
+.shift.on rect {
+  fill: var(--side);
 }
-.deck.b .btn.primary:not(:disabled) {
-  background: var(--b);
-  color: var(--b-ink);
+.press.on .inside,
+.press.on path,
+.shift.on text {
+  fill: var(--side-ink);
+}
+.round.sync .inside {
+  font-size: 8px;
+}
+.mode .inside {
+  font-size: 8.5px;
+}
+.big circle {
+  stroke: var(--floor);
+  stroke-width: 4;
+}
+.big .inside {
+  font: 800 15px/1 var(--display);
+}
+.big.cue.on circle {
+  fill: var(--warn);
+}
+.big.cue.on .inside {
+  fill: var(--ink);
+}
+.pad .inside {
+  font: 700 15px/1 var(--display);
+}
+.pad rect {
+  fill: var(--floor);
+}
+.pad.on rect {
+  fill: var(--pad, var(--side));
+}
+.pad.on .inside {
+  fill: var(--ink);
+}
+.jog .rim {
+  fill: var(--floor);
+}
+.jog .dimple {
+  fill: var(--panel);
+}
+.jog .plate {
+  fill: var(--raised);
+}
+.jog.touched .plate {
+  fill: var(--line);
+}
+.jog .groove {
+  fill: none;
+  stroke: var(--line);
+}
+.jog .hub {
+  fill: var(--floor);
+}
+.jog .teeth {
+  fill: none;
+  stroke: var(--line);
+  stroke-width: 4;
+  stroke-dasharray: 1 1;
+}
+.jog .mark {
+  stroke: var(--side);
+  stroke-width: 4;
+  stroke-linecap: round;
+}
+.surface .jog-letter {
+  fill: var(--side);
+  font: 800 32px/1 var(--display);
+}
+
+/* ---------- mixer ---------- */
+.mixer .label {
+  letter-spacing: 0.04em;
+}
+.mixer .value {
+  fill: var(--text);
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+}
+.mixer .deck-letter {
+  fill: var(--side);
+  font: 800 18px/1 var(--display);
+}
+.mixer .divider {
+  stroke: var(--line);
+}
+.pot path {
+  fill: none;
+  stroke-width: 3;
+}
+.pot .ring {
+  stroke: var(--floor);
+}
+.pot .turn {
+  stroke: var(--side);
+}
+.pot .knob {
+  fill: var(--raised);
+}
+.pot .grip {
+  fill: none;
+  stroke: var(--line);
+  stroke-width: 2.6;
+  stroke-dasharray: 2 1;
+}
+.pot .pointer {
+  stroke: var(--text);
+  stroke-width: 2.4;
+  stroke-linecap: round;
+}
+.pot.killed .turn {
+  stroke: var(--warn);
+}
+.pot.killed .value {
+  fill: var(--warn);
+}
+.mixer .press.on text {
+  fill: var(--ink);
+}
+.mixer .smart text {
+  font-size: 7px;
+  fill: var(--text);
+}
+.mixer .smart.on circle {
+  fill: var(--warn);
+}
+.mixer .heading {
+  fill: var(--text);
+  font: 800 14px/1 var(--display);
+}
+.mixer .light {
+  fill: var(--floor);
+}
+.mixer .light.on {
+  fill: var(--side);
+}
+.mixer .light.top.on {
+  fill: var(--warn);
+}
+.slider .tick {
+  stroke: var(--line);
+}
+.slider .slot {
+  fill: var(--ink);
+}
+.slider .cap rect {
+  fill: var(--text);
+}
+.slider .cap line {
+  stroke: var(--panel);
+  stroke-width: 2;
+}
+/* Not moved since the app started, so the position is last time's. */
+.mixer .unsure .turn,
+.mixer .unsure .pointer,
+.mixer .unsure .value,
+.unsure .cap {
+  opacity: 0.45;
 }
 
 /* ---------- library placeholder ---------- */
 .library-soon {
-  background: var(--floor);
   display: grid;
   place-items: center;
-  padding: 24px;
-  min-height: 0;
 }
 .library-soon p {
   margin: 0;
   color: var(--text-faint);
-  max-width: 46ch;
-  text-align: center;
+  font-size: 12px;
 }

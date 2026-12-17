@@ -5,7 +5,7 @@ const RAMP_SECONDS = 0.005
 /** A jog movement is spread over this long so scratching is smooth, not stepped. */
 const SCRATCH_SPREAD_SECONDS = 0.008
 
-type TransportCommand = Exclude<EngineCommand, { type: 'load' }>
+type TransportCommand = Exclude<EngineCommand, { type: 'load' | 'mixer' | 'fx' }>
 
 /**
  * One deck's playback: where it is in the track, how fast it moves, and the
@@ -33,6 +33,10 @@ export class DeckTransport {
   private playing = false
   /** Cue button held at the cue point: sounds like playing, returns on release. */
   private cueHold = false
+
+  private looping = false
+  private loopStart = 0
+  private loopEnd = 0
 
   private scratching = false
   private scratchPending = 0
@@ -70,6 +74,7 @@ export class DeckTransport {
     this.srcRate = sampleRate
     this.ratio = sampleRate / this.outRate
     this.cue = 0
+    this.clearLoop()
     this.scratching = false
     this.scratchPending = 0
     this.scratchRemain = 0
@@ -89,6 +94,25 @@ export class DeckTransport {
     this.length = 0
     this.srcRate = 0
     this.cue = 0
+    this.clearLoop()
+  }
+
+  private clearLoop(): void {
+    this.looping = false
+    this.loopStart = 0
+    this.loopEnd = 0
+  }
+
+  /** Jumping out of a loop leaves it; jumping around inside keeps it. */
+  private leaveLoopIfOutside(): void {
+    if (this.pos < this.loopStart || this.pos >= this.loopEnd) this.looping = false
+  }
+
+  get positionSec(): number {
+    return this.srcRate > 0 ? this.pos / this.srcRate : 0
+  }
+  get speed(): number {
+    return this.rate
   }
 
   apply(cmd: TransportCommand): void {
@@ -120,6 +144,7 @@ export class DeckTransport {
           // At the very end there is nothing to preview or mark: go back to the cue.
           this.playing = false
           this.jump(this.cue)
+          this.leaveLoopIfOutside()
         } else if (Math.abs(this.pos - this.cue) < 0.5) {
           if (this.pos < this.length) this.cueHold = true
         } else {
@@ -134,6 +159,34 @@ export class DeckTransport {
         return
       case 'seek':
         if (Number.isFinite(cmd.seconds)) this.jump(cmd.seconds * this.srcRate)
+        this.leaveLoopIfOutside()
+        return
+      case 'shift':
+        if (Number.isFinite(cmd.seconds)) this.jump(this.pos + cmd.seconds * this.srcRate)
+        this.leaveLoopIfOutside()
+        return
+      case 'hotCue': {
+        const to = cmd.seconds * this.srcRate
+        if (!(to >= 0 && to < this.length)) return
+        this.jump(to)
+        this.leaveLoopIfOutside()
+        this.cueHold = false
+        this.playing = true
+        return
+      }
+      case 'loop': {
+        const start = Math.max(0, cmd.startSec * this.srcRate)
+        const end = Math.min(this.length, cmd.endSec * this.srcRate)
+        // A loop shorter than the smoothing on each jump would never be heard.
+        if (!(end - start >= this.srcRate * RAMP_SECONDS * 2)) return
+        this.loopStart = start
+        this.loopEnd = end
+        this.looping = true
+        if (this.pos >= end) this.jump(start + ((this.pos - start) % (end - start)))
+        return
+      }
+      case 'loopOff':
+        this.looping = false
         return
       case 'scratchStart':
         this.scratching = true
@@ -230,6 +283,11 @@ export class DeckTransport {
 
       if (step !== 0) {
         let next = this.pos + step
+        if (this.looping && !this.scratching && this.pos < this.loopEnd && next >= this.loopEnd) {
+          const over = next - this.loopEnd
+          this.jump(this.loopStart + over)
+          next = this.pos
+        }
         if (next <= 0) {
           next = 0
           this.scratchPending = 0
@@ -246,7 +304,7 @@ export class DeckTransport {
     }
   }
 
-  state(): DeckState {
+  state(): Omit<DeckState, 'level'> {
     const loaded = this.left !== null
     const sr = loaded ? this.srcRate : 1
     return {
@@ -256,7 +314,10 @@ export class DeckTransport {
       durationSec: loaded ? this.length / sr : 0,
       cueSec: loaded ? this.cue / sr : 0,
       rate: this.rate,
-      scratching: this.scratching
+      scratching: this.scratching,
+      looping: this.looping,
+      loopStartSec: loaded ? this.loopStart / sr : 0,
+      loopEndSec: loaded ? this.loopEnd / sr : 0
     }
   }
 

@@ -232,11 +232,11 @@ function recheckDevices(): void {
 onmessage = (ev: MessageEvent<EngineRequest>): void => {
   const m = ev.data
   if (m.type === 'cmd') {
-    if (m.cmd.type !== 'scratchMove' && m.cmd.type !== 'nudge' && m.cmd.type !== 'setRate') {
+    if (!['scratchMove', 'nudge', 'setRate', 'mixer'].includes(m.cmd.type)) {
       lastCommand = m.cmd.type
       lastCommandAt = performance.now()
     }
-    if (!core.apply(m.cmd)) post({ type: 'loadRefused', deck: m.cmd.deck })
+    if (!core.apply(m.cmd) && m.cmd.type === 'load') post({ type: 'loadRefused', deck: m.cmd.deck })
     // With no sound card the loop is stopped, so report changes directly.
     if (output === null) post({ type: 'state', state: core.state() })
   } else if (m.type === 'devicesChanged') {

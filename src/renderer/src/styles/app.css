@@ -283,6 +283,14 @@ body {
 .wave.dropping {
   background: var(--raised);
 }
+/* Dragging the big waveform scratches, like the top of the jog wheel. */
+.wave.scrub {
+  cursor: grab;
+  touch-action: none;
+}
+.wave.scrub:active {
+  cursor: grabbing;
+}
 .deck-head {
   display: flex;
   justify-content: space-between;

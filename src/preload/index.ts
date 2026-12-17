@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
-import type { StartResult } from '../main/recording'
+import type { RecordFormat, StartResult } from '../main/recording'
 import type {
   Analysis,
   ImportResult,
@@ -36,7 +36,8 @@ const api = {
     }
   },
   recording: {
-    start: (): Promise<StartResult> => ipcRenderer.invoke('recording:start'),
+    start: (format: RecordFormat): Promise<StartResult> =>
+      ipcRenderer.invoke('recording:start', format),
     /** Returns the length on disk so far, in seconds. */
     append: (samples: Float32Array, sampleRate: number): Promise<number> =>
       ipcRenderer.invoke('recording:append', samples, sampleRate),

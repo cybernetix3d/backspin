@@ -1,5 +1,5 @@
-appId: com.electron.app
-productName: scaffold
+appId: com.circleforward.backspin
+productName: Backspin
 directories:
   buildResources: build
 files:
@@ -11,14 +11,26 @@ files:
   - '!{tsconfig.json,tsconfig.node.json,tsconfig.web.json}'
 asarUnpack:
   - resources/**
+# The optional native sound output (Windows), when it has been built. See README.
+extraResources:
+  - from: native
+    to: native
+    filter:
+      - '*.node'
 win:
-  executableName: scaffold
+  executableName: Backspin
+  icon: build/icon.ico
 nsis:
   artifactName: ${name}-${version}-setup.${ext}
   shortcutName: ${productName}
   uninstallDisplayName: ${productName}
   createDesktopShortcut: always
+  createStartMenuShortcut: true
+  installerIcon: build/icon.ico
+  uninstallerIcon: build/icon.ico
+  installerHeaderIcon: build/icon.ico
 mac:
+  icon: build/icon.icns
   entitlementsInherit: build/entitlements.mac.plist
   extendInfo:
     - NSCameraUsageDescription: Application requests access to the device's camera.
@@ -33,8 +45,9 @@ linux:
     - AppImage
     - snap
     - deb
-  maintainer: electronjs.org
-  category: Utility
+  icon: build/icon.png
+  maintainer: cybernetix3d
+  category: AudioVideo
 appImage:
   artifactName: ${name}-${version}.${ext}
 npmRebuild: false

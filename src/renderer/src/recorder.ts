@@ -1,8 +1,13 @@
 // Records the set: the engine hands over the master mix, the main process writes it down.
 import type { Engine } from '../../audio/engine'
+import type { RecordFormat } from '../../main/recording'
+
+const FORMAT_KEY = 'record-format'
 
 export interface RecorderView {
   on: boolean
+  /** What the next recording is saved as. Kept between sessions. */
+  format: RecordFormat
   /** Length safely on disk, in whole seconds. */
   seconds: number
   /** File name of the last finished recording. */
@@ -17,7 +22,13 @@ const PROBLEMS = {
 const WRITE_FAILED = 'Recording stopped, could not write to disk'
 
 export class Recorder {
-  private view: RecorderView = { on: false, seconds: 0, saved: null, problem: null }
+  private view: RecorderView = {
+    on: false,
+    format: localStorage.getItem(FORMAT_KEY) === 'mp3' ? 'mp3' : 'wav',
+    seconds: 0,
+    saved: null,
+    problem: null
+  }
   private busy = false
   private readonly listeners = new Set<() => void>()
 
@@ -29,13 +40,20 @@ export class Recorder {
     if (this.view.on || this.busy) return
     this.busy = true
     try {
-      const result = await window.api.recording.start()
+      const result = await window.api.recording.start(this.view.format)
       if (result !== 'ok') return this.patch({ problem: PROBLEMS[result] })
       this.patch({ on: true, seconds: 0, saved: null, problem: null })
       this.engine.record(true)
     } finally {
       this.busy = false
     }
+  }
+
+  /** Only between recordings. */
+  setFormat(format: RecordFormat): void {
+    if (this.view.on || this.busy) return
+    localStorage.setItem(FORMAT_KEY, format)
+    this.patch({ format })
   }
 
   /** The engine answers with the last piece, and the file is finished once that is written. */

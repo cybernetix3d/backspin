@@ -17,8 +17,9 @@ import { parseKey } from '../shared/key'
 import type { Analysis, ImportResult } from '../shared/library'
 import { parseRekordboxXml } from '../shared/rekordbox'
 import { AUDIO_EXTENSIONS } from '../shared/types'
+import icon from '../../resources/icon.png?asset'
 import { isAudioPath, Library, type Tags } from './library'
-import { Recording } from './recording'
+import { Recording, RECORD_FORMATS, type RecordFormat } from './recording'
 
 const ALLOWED_PERMISSIONS = new Set(['midi', 'midiSysex', 'media', 'speaker-selection'])
 
@@ -128,8 +129,9 @@ function startRecording(): Recording {
     if (awake !== null) powerSaveBlocker.stop(awake)
     awake = null
   }
-  ipcMain.handle('recording:start', () => {
-    const result = recording.start()
+  ipcMain.handle('recording:start', (_event, format: unknown) => {
+    const chosen = RECORD_FORMATS.find((f) => f === format) ?? ('wav' satisfies RecordFormat)
+    const result = recording.start(chosen)
     if (result === 'ok') awake ??= powerSaveBlocker.start('prevent-display-sleep')
     return result
   })
@@ -160,6 +162,8 @@ function createWindow(recording: Recording): void {
     show: false,
     backgroundColor: '#0e0e0f',
     autoHideMenuBar: true,
+    // Installed copies take theirs from the app itself; this covers Linux and `npm run dev`.
+    icon,
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
       contextIsolation: true,
@@ -214,7 +218,8 @@ function createWindow(recording: Recording): void {
 }
 
 app.whenReady().then(() => {
-  electronApp.setAppUserModelId('com.djapp.local')
+  // Matches appId in electron-builder.yml, so Windows groups the window under the shortcut's icon.
+  electronApp.setAppUserModelId('com.circleforward.backspin')
 
   const ses = session.defaultSession
   ses.setPermissionRequestHandler((_wc, permission, callback) =>

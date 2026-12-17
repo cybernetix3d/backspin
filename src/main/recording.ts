@@ -1,7 +1,21 @@
-// Writes a set to disk while it is being played. The file is complete and
-// playable after every piece, so a crash or power cut loses under a second.
+// Writes a set to disk while it is being played, as WAV or MP3. The file is complete
+// and playable after every piece, so a crash or power cut loses under a second.
+import { Mp3Encoder } from '@breezystack/lamejs'
 import { closeSync, mkdirSync, openSync, statfsSync, writeSync } from 'fs'
 import { join } from 'path'
+
+/** WAV: 24-bit, as played. MP3: 320 kbps, about 144 MB an hour, to share. */
+export type RecordFormat = 'wav' | 'mp3'
+export const RECORD_FORMATS: readonly RecordFormat[] = ['wav', 'mp3']
+const MP3_KBPS = 320
+/** The rates MP3 can hold. Faster sound cards are halved to fit. */
+const MP3_RATES = [32000, 44100, 48000]
+/**
+ * MP3 is encoded this many samples at a time (two of its frames, about 50 ms of sound, 2 ms of
+ * work), with a break between, so the main process never stops for long. Sound plays in the
+ * window's audio thread, so this cannot cause dropouts either way.
+ */
+const MP3_SLICE = 1152 * 2
 
 const HEADER_BYTES = 44
 const CHANNELS = 2
@@ -16,10 +30,21 @@ export type StartResult = 'ok' | 'disk-full' | 'cannot-write'
 export class Recording {
   private file: number | null = null
   private dataBytes = 0
+  /** Sound has gone into the current file. */
+  private begun = false
   private rate = 0
   private seconds = 0
   private base = ''
   private part = 1
+  private format: RecordFormat = 'wav'
+  private mp3: Mp3Encoder | null = null
+  /** MP3 only: how many sound card samples make one in the file. */
+  private squeeze = 1
+  /** MP3 only: sound waiting to be encoded, oldest first. */
+  private queue: { left: Int16Array; right: Int16Array; at: number }[] = []
+  private pumping = false
+  private failed: unknown = null
+  private waiting: (() => void)[] = []
   /** The latest recording's file. */
   path: string | null = null
 
@@ -32,8 +57,10 @@ export class Recording {
     return this.file !== null
   }
 
-  start(now = new Date()): StartResult {
+  start(format: RecordFormat = 'wav', now = new Date()): StartResult {
     this.stop()
+    this.format = format
+    this.failed = null
     try {
       mkdirSync(this.folder, { recursive: true })
       const disk = statfsSync(this.folder)
@@ -52,39 +79,116 @@ export class Recording {
     }
   }
 
-  /** Adds interleaved stereo. Returns the length safely written so far, in seconds. Throws if the disk refuses. */
+  /**
+   * Adds interleaved stereo. Returns the length safely written so far, in seconds (for MP3,
+   * handed over: it reaches the disk within moments). Throws if the disk refuses.
+   */
   append(samples: Float32Array, sampleRate: number): number {
+    if (this.failed !== null) throw this.failed
     let file = this.file
     if (file === null) return this.seconds
-    const bytes = samples.length * BYTES_PER_SAMPLE
+    const mp3 = this.format === 'mp3'
+    const bytes = mp3 ? 0 : samples.length * BYTES_PER_SAMPLE
     const full = this.dataBytes + bytes > this.maxDataBytes
-    if (this.dataBytes > 0 && (full || sampleRate !== this.rate)) {
+    if (this.begun && (full || sampleRate !== this.rate)) {
       this.stop()
       file = this.open(`${this.base} part ${++this.part}`)
     }
     this.rate = sampleRate
-    writeAll(file, to24Bit(samples), HEADER_BYTES + this.dataBytes)
-    this.dataBytes += bytes
-    writeAll(file, header(this.dataBytes, sampleRate), 0)
+    this.begun = true
+    if (mp3) {
+      this.mp3 ??= this.encoder(sampleRate)
+      this.queue.push({ ...to16Bit(samples, this.squeeze), at: 0 })
+      if (!this.pumping) {
+        this.pumping = true
+        setImmediate(this.pump)
+      }
+    } else {
+      writeAll(file, to24Bit(samples), HEADER_BYTES + this.dataBytes)
+      this.dataBytes += bytes
+      writeAll(file, header(this.dataBytes, sampleRate), 0)
+    }
     this.seconds += samples.length / CHANNELS / sampleRate
     return this.seconds
   }
 
   stop(): void {
     if (this.file === null) return
-    closeSync(this.file)
-    this.file = null
+    try {
+      // What is still waiting, then the last part of a frame the encoder holds.
+      while (this.queue.length > 0) this.encodeSlice()
+      if (this.mp3 !== null) this.write(bytes(this.mp3.flush()))
+    } finally {
+      this.mp3 = null
+      this.queue = []
+      closeSync(this.file)
+      this.file = null
+      this.settle()
+    }
+  }
+
+  /** Resolves once everything handed over so far is on disk. */
+  written(): Promise<void> {
+    if (!this.pumping) return Promise.resolve()
+    return new Promise((resolve) => this.waiting.push(resolve))
+  }
+
+  private pump = (): void => {
+    if (this.file === null || this.queue.length === 0) return this.settle()
+    try {
+      this.encodeSlice()
+    } catch (err) {
+      this.failed = err
+      this.queue = []
+      return this.settle()
+    }
+    setImmediate(this.pump)
+  }
+
+  private settle(): void {
+    this.pumping = false
+    for (const resolve of this.waiting.splice(0)) resolve()
+  }
+
+  private encodeSlice(): void {
+    const next = this.queue[0]
+    const end = Math.min(next.left.length, next.at + MP3_SLICE)
+    const out = this.mp3!.encodeBuffer(
+      next.left.subarray(next.at, end),
+      next.right.subarray(next.at, end)
+    )
+    next.at = end
+    if (end === next.left.length) this.queue.shift()
+    this.write(bytes(out))
+  }
+
+  /** MP3 frames go on the end. */
+  private write(data: Buffer): void {
+    if (this.file === null || data.length === 0) return
+    writeAll(this.file, data, this.dataBytes)
+    this.dataBytes += data.length
+  }
+
+  private encoder(sampleRate: number): Mp3Encoder {
+    this.squeeze = 1
+    while (!MP3_RATES.includes(sampleRate / this.squeeze) && sampleRate / this.squeeze > 48000)
+      this.squeeze *= 2
+    const rate = sampleRate / this.squeeze
+    if (!MP3_RATES.includes(rate)) throw new Error(`MP3 cannot hold ${sampleRate} Hz`)
+    return new Mp3Encoder(CHANNELS, rate, MP3_KBPS)
   }
 
   /** Never writes over an earlier recording. */
   private open(name: string): number {
     for (let n = 1; ; n++) {
-      const path = join(this.folder, n === 1 ? `${name}.wav` : `${name} (${n}).wav`)
+      const ext = `.${this.format}`
+      const path = join(this.folder, n === 1 ? `${name}${ext}` : `${name} (${n})${ext}`)
       try {
         const file = openSync(path, 'wx')
         this.file = file
         this.path = path
         this.dataBytes = 0
+        this.begun = false
         return file
       } catch (err) {
         if ((err as NodeJS.ErrnoException).code !== 'EEXIST') throw err
@@ -97,6 +201,29 @@ function writeAll(file: number, data: Buffer, at: number): void {
   for (let done = 0; done < data.length;) {
     done += writeSync(file, data, done, data.length - done, at + done)
   }
+}
+
+/** The encoder hands back an Int8Array, whatever its types say. */
+const bytes = (a: ArrayBufferView): Buffer => Buffer.from(a.buffer, a.byteOffset, a.byteLength)
+
+/** Interleaved stereo in, 16-bit left and right out. `squeeze` samples are averaged into one. */
+function to16Bit(samples: Float32Array, squeeze: number): { left: Int16Array; right: Int16Array } {
+  const frames = Math.floor(samples.length / CHANNELS / squeeze)
+  const left = new Int16Array(frames)
+  const right = new Int16Array(frames)
+  const to16 = (v: number): number => Math.round(Math.max(-1, Math.min(1, v)) * 32767)
+  for (let f = 0; f < frames; f++) {
+    let l = 0
+    let r = 0
+    for (let k = 0; k < squeeze; k++) {
+      const i = (f * squeeze + k) * CHANNELS
+      l += samples[i]
+      r += samples[i + 1]
+    }
+    left[f] = to16(l / squeeze)
+    right[f] = to16(r / squeeze)
+  }
+  return { left, right }
 }
 
 function to24Bit(samples: Float32Array): Buffer {

@@ -24,6 +24,10 @@ The Record button is at the top right. One click starts it; stopping takes two, 
   and headphone cueing is not in it. A microphone on the FLX4 is not recorded: the app never receives it.
 - Saves 24-bit WAV to `Music/Backspin Recordings`, about 950 MB an hour. It will not start with under 1 GB free.
   Carries on in a second file near the 4 GB limit (about 4 hours).
+- Or MP3 at 320 kbps (about 144 MB an hour): the WAV/MP3 switch beside Record, kept between sessions. Encoded with
+  `@breezystack/lamejs` (LGPL, built into the main process bundle) in slices of about 2 ms, so nothing waits on it.
+  Sound plays in the window's audio thread, so it cannot cause dropouts. Faster sound cards (88.2 or 96 kHz) are
+  halved to fit MP3. On a test recording: 0 dropouts in 15 seconds with no recording, WAV or MP3.
 - The file is complete after every third of a second, so a crash keeps the set. Closing the window asks first.
 - Code: `src/audio/core/master-tap.ts` (collects), `src/main/recording.ts` (writes),
   `src/renderer/src/recorder.ts` and `RecordButton.tsx`.

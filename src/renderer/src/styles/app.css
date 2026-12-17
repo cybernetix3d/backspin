@@ -97,6 +97,34 @@ body {
   white-space: nowrap;
   cursor: pointer;
 }
+/* WAV or MP3, beside Record: a small two-way switch */
+.record-format {
+  display: inline-flex;
+  padding: 2px;
+  border-radius: 999px;
+  background: var(--panel);
+}
+.record-format button {
+  padding: 3px 9px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-faint);
+  font: 700 11px/1.3 var(--body);
+  letter-spacing: 0.04em;
+  cursor: pointer;
+}
+.record-format button:hover {
+  color: var(--text);
+}
+.record-format button[aria-pressed='true'] {
+  background: var(--raised);
+  color: var(--text);
+}
+.record-format button:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: 1px;
+}
 .record:hover {
   background: var(--line);
 }
@@ -287,7 +315,8 @@ body {
 }
 .states {
   display: flex;
-  gap: 6px;
+  flex-wrap: wrap;
+  gap: 5px 6px;
   margin-top: 6px;
 }
 /* A long notice runs over the numbers' labels for a moment rather than moving the deck. */
@@ -394,9 +423,13 @@ body {
   color: var(--text-dim);
   font: 400 11px/1 var(--body);
 }
+/*
+ * The display font has no fixed-width digits, so the times get their own fixed room. Otherwise
+ * the waveform between them changes width as they count, and jitters.
+ */
 .strip-time {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-columns: minmax(3.3em, max-content) minmax(0, 1fr) minmax(3.6em, max-content);
   align-items: center;
   gap: 10px;
   font: 700 17px/1 var(--display);
@@ -404,6 +437,7 @@ body {
 }
 .strip-time .left {
   color: var(--text-dim);
+  text-align: right;
 }
 .strip {
   position: relative;
@@ -412,6 +446,7 @@ body {
   overflow: hidden;
   background: var(--floor);
   cursor: pointer;
+  touch-action: none;
 }
 .strip canvas {
   width: 100%;
@@ -891,10 +926,9 @@ body {
 }
 .row {
   display: grid;
-  grid-template-columns: 38px minmax(0, 1.5fr) minmax(0, 2.6fr) minmax(
-      0,
-      1.6fr
-    ) 104px 78px 62px minmax(0, 1.1fr) minmax(0, 1.2fr) 54px 96px 102px;
+  grid-template-columns:
+    38px minmax(0, 1.5fr) minmax(0, 2.6fr) minmax(0, 1.6fr)
+    104px 78px 62px minmax(0, 1.1fr) minmax(0, 1.2fr) 54px 96px 102px;
   align-items: center;
   height: 36px;
   border-radius: var(--r-s);
@@ -908,10 +942,9 @@ body {
 /* In a narrow window the less important columns make way. */
 @container (max-width: 1050px) {
   .row {
-    grid-template-columns: 38px minmax(0, 1.4fr) minmax(0, 2.6fr) minmax(
-        0,
-        1.6fr
-      ) 104px 78px 62px minmax(0, 1fr) 102px;
+    grid-template-columns:
+      38px minmax(0, 1.4fr) minmax(0, 2.6fr) minmax(0, 1.6fr)
+      104px 78px 62px minmax(0, 1fr) 102px;
   }
   .row > .extra {
     display: none;
@@ -919,17 +952,15 @@ body {
 }
 /* A playlist adds its own numbering at the front. */
 .table.numbered .row {
-  grid-template-columns: 40px 38px minmax(0, 1.5fr) minmax(0, 2.6fr) minmax(
-      0,
-      1.6fr
-    ) 104px 78px 62px minmax(0, 1.1fr) minmax(0, 1.2fr) 54px 96px 102px;
+  grid-template-columns:
+    40px 38px minmax(0, 1.5fr) minmax(0, 2.6fr) minmax(0, 1.6fr)
+    104px 78px 62px minmax(0, 1.1fr) minmax(0, 1.2fr) 54px 96px 102px;
 }
 @container (max-width: 1050px) {
   .table.numbered .row {
-    grid-template-columns: 40px 38px minmax(0, 1.4fr) minmax(0, 2.6fr) minmax(
-        0,
-        1.6fr
-      ) 104px 78px 62px minmax(0, 1fr) 102px;
+    grid-template-columns:
+      40px 38px minmax(0, 1.4fr) minmax(0, 2.6fr) minmax(0, 1.6fr)
+      104px 78px 62px minmax(0, 1fr) 102px;
   }
 }
 /* In a rekordbox playlist, but the file is not on this computer */

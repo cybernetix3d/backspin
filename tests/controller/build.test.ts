@@ -108,6 +108,20 @@ describe('marking', () => {
     ])
   })
 
+  test('a rejected drop stays hidden when found again a beat away', () => {
+    b.press(0, 0, true, 64.4)
+    b.setFound(0, grid, [64.5, 160])
+    expect(b.view(0).drops.map((f) => f.sec)).toEqual([160])
+  })
+
+  test('a grid shift cancels an armed build softly', () => {
+    b.press(0, 0, false, 30)
+    sent = []
+    b.setFound(0, grid, [64, 160])
+    expect(sent).toEqual([{ type: 'buildOff', deck: 0, soft: true }])
+    expect(b.view(0).armed).toBeNull()
+  })
+
   test('a grid shift moves marks to the nearest bar and saves them', () => {
     b.setTrack(0, grid, [], { marks: [102], rejected: [] })
     b.setFound(0, { bpm: 120, firstBeatSec: 0, firstBarSec: 0.5 }, [])

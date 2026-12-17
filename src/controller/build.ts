@@ -68,6 +68,10 @@ export class BuildControl {
   /** The drops were found again, after the beat grid was moved. Marks go to the nearest bar of the new grid. */
   setFound(deck: DeckId, grid: BeatGrid | null, found: number[]): void {
     const d = this.own[deck]
+    // The drop it aims at may no longer sit on a bar.
+    if (d.armed !== null) this.send({ type: 'buildOff', deck, soft: true })
+    d.armed = null
+    d.building = false
     d.grid = grid
     d.found = sorted(found)
     if (grid !== null) {
@@ -120,8 +124,12 @@ export class BuildControl {
   /** The DJ's marks, and the found drops that are not thrown out and not near a mark. */
   private flags(d: DeckBuild): DropFlag[] {
     const near = d.grid === null ? 0 : MARK_BARS * barSec(d.grid)
+    // Found again after a grid shift, a thrown-out drop may sit a beat away: still thrown out.
+    const same = d.grid === null ? 0 : barSec(d.grid) / 2
     const kept = d.found.filter(
-      (sec) => !d.rejected.includes(sec) && !d.marks.some((m) => Math.abs(m - sec) < near)
+      (sec) =>
+        !d.rejected.some((r) => Math.abs(r - sec) <= same) &&
+        !d.marks.some((m) => Math.abs(m - sec) < near)
     )
     return [
       ...d.marks.map((sec) => ({ sec, marked: true })),

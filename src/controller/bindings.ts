@@ -43,6 +43,9 @@ type Pressed = Extract<
 /** Turns controller events into engine commands, and engine state into lights. */
 export class Bindings {
   onLoadRequest: (deck: DeckId) => void = () => {}
+  /** Steps of the browse knob, positive for down the list. */
+  onBrowse: (steps: number) => void = () => {}
+  onBrowsePress: () => void = () => {}
 
   private state: EngineState | null = null
   private readonly touching = [false, false]
@@ -105,8 +108,11 @@ export class Bindings {
         this.perf.fxDeck(ev.deck, ev.on)
         return
       case 'browseTurn':
+        this.onBrowse(ev.ticks)
+        return
       case 'browsePress':
-        return // for the library, in a later phase
+        if (ev.down) this.onBrowsePress()
+        return
       default:
         if (ev.down) this.press(ev)
     }

@@ -1,36 +1,49 @@
 /// <reference lib="webworker" />
-// Works out waveform shapes off the main thread. The audio is handed in and
-// handed straight back (moved, not copied), so the page never stalls.
+// Works out waveform shapes, tempo and key off the main thread. The audio is
+// handed in and handed straight back (moved, not copied), so the page never stalls.
+import { computeBands, shrinkBands, type Bands } from './bands'
 import { findBeatGrid, type BeatGrid } from './beatgrid'
-import { computePeaks } from './peaks'
+import { findKey } from './key'
 
 export interface PeaksRequest {
   id: number
   channels: Float32Array[]
   sampleRate: number
   zoomSamplesPerBucket: number
-  overviewBuckets: number
+  overviewPoints: number
+  /** Finding the key takes a moment, so it is skipped when already known. */
+  wantKey: boolean
 }
 export interface PeaksReply {
   id: number
   channels: Float32Array[]
   /** Null when no steady beat was found. */
   grid: BeatGrid | null
-  zoom: { min: Float32Array; max: Float32Array; samplesPerBucket: number }
-  overview: { min: Float32Array; max: Float32Array; samplesPerBucket: number }
+  /** Null when there is no clear key, or it was not asked for. */
+  key: number | null
+  zoom: Bands
+  overview: Bands
 }
 
+const buffers = ({ low, mid, high }: Bands): ArrayBuffer[] =>
+  [low, mid, high].map((b) => b.buffer as ArrayBuffer)
+
 onmessage = (ev: MessageEvent<PeaksRequest>): void => {
-  const { id, channels, sampleRate, zoomSamplesPerBucket, overviewBuckets } = ev.data
-  const length = channels.length === 0 ? 0 : channels[0].length
-  const zoom = computePeaks(channels, zoomSamplesPerBucket)
-  const overview = computePeaks(channels, Math.max(1, Math.ceil(length / overviewBuckets)))
-  const reply: PeaksReply = { id, channels, grid: findBeatGrid(channels, sampleRate), zoom, overview }
+  const { id, channels, sampleRate, zoomSamplesPerBucket, overviewPoints, wantKey } = ev.data
+  const zoom = computeBands(channels, sampleRate, zoomSamplesPerBucket)
+  const overview = shrinkBands(zoom, overviewPoints)
+  const key = wantKey ? findKey(channels, sampleRate) : null
+  const reply: PeaksReply = {
+    id,
+    channels,
+    grid: findBeatGrid(channels, sampleRate),
+    key,
+    zoom,
+    overview
+  }
   postMessage(reply, [
     ...channels.map((c) => c.buffer as ArrayBuffer),
-    zoom.min.buffer as ArrayBuffer,
-    zoom.max.buffer as ArrayBuffer,
-    overview.min.buffer as ArrayBuffer,
-    overview.max.buffer as ArrayBuffer
+    ...buffers(zoom),
+    ...buffers(overview)
   ])
 }

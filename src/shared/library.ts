@@ -1,0 +1,202 @@
+// What the library knows about a track, and how the list is searched and sorted.
+
+import { keyName, wheelName, wheelOrder } from './key'
+
+export type TrackStatus =
+  /** Not analysed yet, or the file has changed since. */
+  'new' | 'ready' | 'unreadable' | 'too-long'
+
+export interface LibraryTrack {
+  path: string
+  title: string
+  artist: string
+  album: string
+  genre: string
+  year: number | null
+  /** Kind of file and quality, such as "MP3 320". */
+  format: string
+  /** From the file's tags if it has one there, otherwise worked out. See shared/key.ts. */
+  key: number | null
+  hasArt: boolean
+  /** Null until known. */
+  durationSec: number | null
+  /** Null when not analysed, or when there is no steady beat. */
+  bpm: number | null
+  /** When the file arrived on this computer, in ms. */
+  addedAt: number
+  /** Changes whenever the file does, so old analysis is never kept for a new file. */
+  version: string
+  status: TrackStatus
+  /** A tiny waveform: PREVIEW_POINTS of bass, then of mids, then of highs, each 0 to 255. */
+  preview: Uint8Array | null
+}
+
+export interface LibraryFolder {
+  path: string
+  /** False when it cannot be reached, such as an unplugged drive. Its tracks are kept. */
+  found: boolean
+}
+
+export interface LibraryContents {
+  folders: LibraryFolder[]
+  tracks: LibraryTrack[]
+}
+
+/** Sent to the window as things change. */
+export interface LibraryChange {
+  folders?: LibraryFolder[]
+  tracks?: LibraryTrack[]
+  removed?: string[]
+  scanning?: boolean
+}
+
+export interface Analysis {
+  status: Exclude<TrackStatus, 'new'>
+  durationSec: number | null
+  bpm: number | null
+  key: number | null
+  preview: Uint8Array | null
+}
+
+export const PREVIEW_POINTS = 160
+
+export type SortKey =
+  | 'title'
+  | 'artist'
+  | 'bpm'
+  | 'key'
+  | 'genre'
+  | 'album'
+  | 'year'
+  | 'format'
+  | 'durationSec'
+  | 'addedAt'
+export interface Sort {
+  key: SortKey
+  down: boolean
+}
+
+/** True when `path` is the folder itself or anything inside it. */
+export function isInside(path: string, folder: string): boolean {
+  if (path === folder) return true
+  if (!path.startsWith(folder)) return false
+  return /[\\/]$/.test(folder) || /[\\/]/.test(path[folder.length])
+}
+
+export function fileName(path: string): string {
+  return path.split(/[\\/]/).filter(Boolean).pop() ?? path
+}
+
+function plain(text: string): string {
+  return text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
+}
+
+/** Everything a search can match, ready to compare against. */
+export function searchText(t: LibraryTrack): string {
+  const bpm = t.bpm === null ? '' : String(Math.round(t.bpm))
+  const key = t.key === null ? '' : `${wheelName(t.key)} ${keyName(t.key)}`
+  return plain(
+    `${t.title}\n${t.artist}\n${t.album}\n${t.genre}\n${t.year ?? ''}\n${key}\n${fileName(t.path)}\n${bpm}`
+  )
+}
+
+/** Every word has to appear somewhere, in any order. */
+export function matcher(query: string): (text: string) => boolean {
+  const words = plain(query).split(/\s+/).filter(Boolean)
+  return (text) => words.every((w) => text.includes(w))
+}
+
+const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' })
+
+/** A sorted copy. Tracks with nothing in that column always go last. */
+export function sortTracks(tracks: LibraryTrack[], { key, down }: Sort): LibraryTrack[] {
+  const way = down ? -1 : 1
+  const empty = (t: LibraryTrack): boolean => t[key] === null || t[key] === ''
+  return [...tracks].sort((a, b) => {
+    if (empty(a) !== empty(b)) return empty(a) ? 1 : -1
+    if (key === 'key' && a.key !== null && b.key !== null && a.key !== b.key) {
+      return (wheelOrder(a.key) - wheelOrder(b.key)) * way
+    }
+    const x = a[key]
+    const y = b[key]
+    const order =
+      typeof x === 'string' && typeof y === 'string'
+        ? collator.compare(x, y)
+        : Number(x ?? 0) - Number(y ?? 0)
+    return order * way || collator.compare(a.title, b.title) || (a.path < b.path ? -1 : 1)
+  })
+}
+
+export interface FolderRow {
+  path: string
+  name: string
+  depth: number
+  count: number
+  root: boolean
+  found: boolean
+}
+
+/**
+ * The folder list: every added folder, with the subfolders opened along the way
+ * to the chosen one. Counts include everything further down.
+ */
+export function folderRows(
+  folders: LibraryFolder[],
+  tracks: LibraryTrack[],
+  chosen: string | null
+): FolderRow[] {
+  const rows: FolderRow[] = []
+  const open = (
+    path: string,
+    inside: LibraryTrack[],
+    depth: number,
+    folder: LibraryFolder
+  ): void => {
+    rows.push({
+      path,
+      name: fileName(path),
+      depth,
+      count: inside.length,
+      root: depth === 0,
+      found: folder.found
+    })
+    if (chosen === null || !isInside(chosen, path)) return
+    const children = new Map<string, LibraryTrack[]>()
+    const start = /[\\/]$/.test(path) ? path.length : path.length + 1
+    for (const t of inside) {
+      const end = t.path.slice(start).search(/[\\/]/)
+      if (end < 0) continue
+      const child = t.path.slice(0, start + end)
+      const list = children.get(child)
+      if (list === undefined) children.set(child, [t])
+      else list.push(t)
+    }
+    for (const child of [...children.keys()].sort(collator.compare)) {
+      open(child, children.get(child) ?? [], depth + 1, folder)
+    }
+  }
+  for (const f of [...folders].sort((a, b) =>
+    collator.compare(fileName(a.path), fileName(b.path))
+  )) {
+    open(
+      f.path,
+      tracks.filter((t) => isInside(t.path, f.path)),
+      0,
+      f
+    )
+  }
+  return rows
+}
+
+/** Squeezes a waveform into a few bytes for the list. All three must have PREVIEW_POINTS points or fewer. */
+export function makePreview(bands: {
+  low: Float32Array
+  mid: Float32Array
+  high: Float32Array
+}): Uint8Array {
+  const out = new Uint8Array(PREVIEW_POINTS * 3)
+  ;[bands.low, bands.mid, bands.high].forEach((band, b) =>
+    band.forEach((v, i) => (out[b * PREVIEW_POINTS + i] = Math.round(Math.min(1, v) * 255)))
+  )
+  return out
+}

@@ -17,7 +17,7 @@ const CLEAR = 2
 const KICK_BINS = 16
 const VOTE_BEATS = 24
 
-interface Onsets {
+export interface Onsets {
   /** How sharply the low end, and everything together, get louder at each hop. */
   low: Float32Array
   all: Float32Array
@@ -27,7 +27,7 @@ interface Onsets {
   eLow: Float32Array
 }
 
-function onsets(channels: Float32Array[], sampleRate: number): Onsets {
+export function onsets(channels: Float32Array[], sampleRate: number): Onsets {
   const l = channels[0]
   const r = channels.length > 1 ? channels[1] : l
   const frames = Math.floor(l.length / HOP)
@@ -109,7 +109,8 @@ function stack(low: Float32Array, all: Float32Array, period: number): Stack {
     bins[(bin + 1) % FOLD_BINS] += v * part
   }
   const at = (i: number): number => bins[(i + FOLD_BINS) % FOLD_BINS]
-  const smooth = (i: number): number => at(i - 2) + 2 * at(i - 1) + 3 * at(i) + 2 * at(i + 1) + at(i + 2)
+  const smooth = (i: number): number =>
+    at(i - 2) + 2 * at(i - 1) + 3 * at(i) + 2 * at(i + 1) + at(i + 2)
   let peak = 0
   let total = 0
   for (let i = 0; i < FOLD_BINS; i++) {
@@ -122,10 +123,13 @@ function stack(low: Float32Array, all: Float32Array, period: number): Stack {
 /** Returns null when there is no clear steady beat. */
 export function findBeatGrid(channels: Float32Array[], sampleRate: number): BeatGrid | null {
   if (channels.length === 0 || channels[0].length < sampleRate * 4) return null
-  const heard = onsets(channels, sampleRate)
+  return gridFromOnsets(onsets(channels, sampleRate), sampleRate / HOP)
+}
+
+/** `fps` is hops per second. */
+export function gridFromOnsets(heard: Onsets, fps: number): BeatGrid | null {
   const { all } = heard
   const n = all.length
-  const fps = sampleRate / HOP
 
   // Rough tempo: how well the track lines up with itself one to four beats later.
   const maxLag = Math.min(n - 1, Math.ceil((fps * 60 * 4) / MIN_BPM) + 2)
@@ -154,14 +158,32 @@ export function findBeatGrid(channels: Float32Array[], sampleRate: number): Beat
   // likeliest few and keep the one whose hits land most squarely on top of each other.
   const tried: number[] = []
   let chosen: Fit | null = null
-  for (const { bpm } of guesses) {
-    if (tried.some((t) => Math.abs(t / bpm - 1) < 0.03)) continue
-    const found = fit(heard, fps, bpm)
-    if (chosen === null || found.clarity > chosen.clarity) chosen = found
+  const attempt = (bpm: number): void => {
+    if (tried.some((t) => Math.abs(t / bpm - 1) < 0.03)) return
     tried.push(bpm)
-    if (tried.length === MAX_GUESSES) break
+    const found = fit(heard, fps, bpm)
+    if (chosen === null || likely(found) > likely(chosen)) chosen = found
   }
-  return chosen === null || chosen.clarity < CLEAR ? null : chosen.grid
+  for (const { bpm } of guesses) {
+    if (tried.length === MAX_GUESSES) break
+    attempt(bpm)
+  }
+  // A winner outside the usual range may be a rhythm over the real beat: always hear that out.
+  const first = chosen as Fit | null
+  if (first === null) return null
+  for (const ratio of [3 / 2, 4 / 3, 3 / 4, 2 / 3]) {
+    const bpm = first.grid.bpm * ratio
+    const usual = (t: number): boolean => t >= 112 && t <= 145
+    if (!usual(first.grid.bpm) && usual(bpm)) attempt(bpm)
+  }
+  const last = chosen as Fit | null
+  return last === null || last.clarity < CLEAR ? null : last.grid
+}
+
+/** How clear the beat is, leaning towards the tempos most club music has when two are about as clear. */
+function likely({ grid, clarity }: Fit): number {
+  const octaves = Math.log2(grid.bpm / 125)
+  return clarity * Math.exp(-0.9 * octaves * octaves)
 }
 
 interface Fit {
@@ -189,12 +211,16 @@ function fit(heard: Onsets, fps: number, rough: number): Fit {
     if (Math.abs(bpm / rough - 1) > 0.03) continue
     const fold = stack(low, all, (fps * 60) / bpm)
     // An equally strong hit halfway between beats: the real tempo is twice as fast.
-    if (bpm * 2 <= MAX_BPM && fold.smooth(fold.peak + FOLD_BINS / 2) > 0.7 * fold.smooth(fold.peak)) bpm *= 2
+    if (bpm * 2 <= MAX_BPM && fold.smooth(fold.peak + FOLD_BINS / 2) > 0.7 * fold.smooth(fold.peak))
+      bpm *= 2
     const kick = findKick(heard, (fps * 60) / bpm)
     // Most tracks are made at a whole number, so that wins a near tie.
     const clarity = kick.clarity * (Number.isInteger(option) ? 1.02 : 1)
     if (best === null || clarity > best.clarity) {
-      best = { grid: { bpm: Math.round(bpm * 1000) / 1000, firstBeatSec: (kick.at * 60) / bpm }, clarity }
+      best = {
+        grid: { bpm: Math.round(bpm * 1000) / 1000, firstBeatSec: (kick.at * 60) / bpm },
+        clarity
+      }
     }
   }
   return best ?? { grid: { bpm: rough, firstBeatSec: 0 }, clarity: 0 }
@@ -267,7 +293,13 @@ function findKick({ eLow, click }: Onsets, period: number): { at: number; clarit
 }
 
 /** Lays the beats between two hops on top of each other. */
-function foldRange(env: Float32Array, from: number, to: number, period: number, shape = (v: number): number => v): Float64Array {
+function foldRange(
+  env: Float32Array,
+  from: number,
+  to: number,
+  period: number,
+  shape = (v: number): number => v
+): Float64Array {
   const bins = new Float64Array(FOLD_BINS)
   for (let i = from; i < to; i++) {
     const where = ((i % period) / period) * FOLD_BINS

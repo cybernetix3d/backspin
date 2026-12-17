@@ -38,6 +38,17 @@ describe('Bindings', () => {
     expect(sent[1]).toEqual({ type: 'pause', deck: 0 })
   })
 
+  test('the browse knob turns and presses', () => {
+    const seen: (number | 'press')[] = []
+    b.onBrowse = (n) => seen.push(n)
+    b.onBrowsePress = () => seen.push('press')
+    b.handle({ type: 'browseTurn', ticks: -2 })
+    b.handle({ type: 'browsePress', down: true })
+    b.handle({ type: 'browsePress', down: false })
+    expect(seen).toEqual([-2, 'press'])
+    expect(sent).toEqual([])
+  })
+
   test('cue press and release', () => {
     b.handle({ type: 'cue', deck: 1, down: true })
     b.handle({ type: 'cue', deck: 1, down: false })

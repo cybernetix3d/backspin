@@ -33,6 +33,13 @@ const SHORTEST_LOOP_BEATS = 1 / 16
 const LONGEST_LOOP_BEATS = 64
 /** After sync is turned off, the fader takes over again once it is this close to the current tempo. */
 const PICKUP = 0.002
+/** A jog nudge can move the beats apart by at most this share of real time. Anything faster was a jump. */
+const FASTEST_NUDGE = 0.25
+const JUMP_SLACK_SEC = 0.004
+/** After lining up, how long to wait for the deck's reported position to catch up. */
+const SETTLE_MS = 150
+/** Why sync could not be turned on. */
+export type SyncProblem = 'no-beat' | 'other-empty' | 'other-no-beat'
 
 export interface DeckPerformance {
   grid: BeatGrid | null
@@ -80,6 +87,9 @@ export class Performance {
   /** A deck's hot cues changed and should be saved. */
   onHotCues: (deck: DeckId, cues: HotCues) => void = () => {}
 
+  /** Sync was asked for but cannot work. */
+  onSyncProblem: (deck: DeckId, why: SyncProblem) => void = () => {}
+
   readonly fx = { kind: 0, beats: 2, on: false, decks: [true, true] as [boolean, boolean] }
   smartFader = false
   smartCfx = false
@@ -89,6 +99,10 @@ export class Performance {
   /** Each deck's real tempo in BPM when Smart Fader was switched on. */
   private smartFrom: [number, number] | null = null
   private lastCross = -1
+  /** Beats between the synced deck and the one it follows: 0, plus any nudging since. Kept through jumps. */
+  private held = 0
+  private heldAt = 0
+  private settleUntil = 0
 
   constructor(
     private readonly send: (cmd: EngineCommand) => void,
@@ -106,7 +120,12 @@ export class Performance {
     d.hotCues = hotCues.slice()
     d.loopIn = null
     this.stopSmartFader()
-    if (grid === null) d.synced = false
+    if (grid === null) {
+      for (const each of this.own) {
+        if (each.synced) each.waiting = true
+        each.synced = false
+      }
+    }
     if (d.synced) this.matchTempo(deck)
     else if (this.own[other(deck)].synced) this.matchTempo(other(deck))
     this.updateFx()
@@ -117,8 +136,9 @@ export class Performance {
     for (const deck of DECKS) {
       const started = s[deck].playing && !this.own[deck].playing
       this.own[deck].playing = s[deck].playing
-      if (started && this.own[deck].synced) this.alignBeats(deck)
+      if (started) this.alignBeats(this.own[other(deck)].synced ? other(deck) : deck)
     }
+    this.keepAligned()
   }
 
   /** Call whenever a knob, fader or headphone button changes. */
@@ -175,7 +195,13 @@ export class Performance {
       return
     }
     const master = this.own[other(deck)]
-    if (d.grid === null || master.grid === null) return
+    if (d.grid === null) return this.onSyncProblem(deck, 'no-beat')
+    if (master.grid === null) {
+      return this.onSyncProblem(
+        deck,
+        this.state?.[other(deck)].loaded ? 'other-no-beat' : 'other-empty'
+      )
+    }
     if (master.synced) {
       master.synced = false
       master.waiting = true
@@ -194,7 +220,7 @@ export class Performance {
   /** How many of this track's beats go into one of `bpm`'s: 1, or 2 or a half when that is closer. */
   private beatRatio(deck: DeckId, bpm: number): number {
     const own = this.own[deck].grid?.bpm ?? bpm
-    const distance = (k: number): number => Math.abs(Math.log(((bpm * k) / own)))
+    const distance = (k: number): number => Math.abs(Math.log((bpm * k) / own))
     return [1, 2, 0.5].reduce((best, k) => (distance(k) < distance(best) - 1e-9 ? k : best))
   }
 
@@ -213,19 +239,72 @@ export class Performance {
     this.send({ type: 'setRate', deck, rate })
   }
 
-  /** Nudges this deck so its beats land on the other's. Only while both play: there is nothing to line up otherwise. */
-  private alignBeats(deck: DeckId): void {
+  /** How far this deck's beats are behind the other's, in the other's beats. Null unless both are playing. */
+  private beatsBehind(deck: DeckId): number | null {
     const s = this.state
     const mine = this.own[deck].grid
     const theirs = this.own[other(deck)].grid
-    if (s === null || mine === null || theirs === null) return
-    if (!s[deck].playing || !s[other(deck)].playing) return
-    const target = this.bpm(other(deck)) ?? theirs.bpm
-    const ratio = this.beatRatio(deck, target)
-    const myBeats = ((s[deck].positionSec - mine.firstBeatSec) * mine.bpm) / 60 / ratio
+    if (s === null || mine === null || theirs === null) return null
+    if (!s[deck].playing || !s[other(deck)].playing) return null
+    const myBeats =
+      ((s[deck].positionSec - mine.firstBeatSec) * mine.bpm) / 60 / this.ratioNow(deck)
     const theirBeats = ((s[other(deck)].positionSec - theirs.firstBeatSec) * theirs.bpm) / 60
-    const seconds = (nearest(theirBeats - myBeats) * ratio * 60) / mine.bpm
+    return nearest(theirBeats - myBeats)
+  }
+
+  private ratioNow(deck: DeckId): number {
+    return this.beatRatio(deck, this.bpm(other(deck)) ?? DEFAULT_BPM)
+  }
+
+  /**
+   * Lines a synced deck's beats up with the other's, or `held` beats away from them.
+   * Only while both play: there is nothing to line up otherwise.
+   */
+  private alignBeats(deck: DeckId, held = 0): void {
+    if (!this.own[deck].synced && this.smartFrom === null) return
+    const behind = this.beatsBehind(deck)
+    const { grid } = this.own[deck]
+    if (behind === null || grid === null) return
+    const beat = (this.ratioNow(deck) * 60) / grid.bpm
+    let seconds = nearest(behind - held) * beat
+    // There is nothing before the start of a track: go to the next beat instead.
+    if ((this.state?.[deck].positionSec ?? 0) + seconds < 0) seconds += beat
+    this.held = held
+    this.settleUntil = Date.now() + SETTLE_MS
     this.send({ type: 'shift', deck, seconds })
+  }
+
+  /** Hot cues, scratching, seeking and short loops all throw the beats out. Puts them back straight after. */
+  private keepAligned(): void {
+    const deck = DECKS.find((d) => this.own[d].synced)
+    const s = this.state
+    const now = Date.now()
+    if (deck === undefined || s === null || now < this.settleUntil) {
+      this.heldAt = now
+      return
+    }
+    const busy = DECKS.some((d) => s[d].scratching || (s[d].looping && !this.loopKeepsBeat(d)))
+    const behind = busy ? null : this.beatsBehind(deck)
+    if (behind === null) return
+    const moved = nearest(behind - this.held)
+    const beatSec = 60 / (this.bpm(other(deck)) ?? DEFAULT_BPM)
+    const elapsed = Math.min(0.2, (now - this.heldAt) / 1000)
+    this.heldAt = now
+    if (Math.abs(moved) * beatSec > elapsed * FASTEST_NUDGE + JUMP_SLACK_SEC)
+      this.alignBeats(deck, this.held)
+    else this.held = behind
+  }
+
+  /** True when going round the loop lands on a beat of the other deck's again. */
+  private loopKeepsBeat(deck: DeckId): boolean {
+    const s = this.state?.[deck]
+    if (s === undefined) return true
+    const follower = DECKS.find((d) => this.own[d].synced) ?? deck
+    const beats =
+      (s.loopEndSec - s.loopStartSec) /
+      this.beatSec(deck) /
+      (deck === follower ? this.ratioNow(deck) : 1)
+    return beats > 0.5 && Math.abs(beats - Math.round(beats)) < 0.01
   }
 
   // ---- hot cues, loops, jumps ----
@@ -391,7 +470,12 @@ export class Performance {
         type: 'fx',
         deck,
         // Turned off, the tail keeps the loudness it had.
-        fx: { ...wanted, depth: this.lastDepth[deck], bpm: grid?.bpm ?? 0, firstBeatSec: grid?.firstBeatSec ?? 0 }
+        fx: {
+          ...wanted,
+          depth: this.lastDepth[deck],
+          bpm: grid?.bpm ?? 0,
+          firstBeatSec: grid?.firstBeatSec ?? 0
+        }
       })
     }
   }
@@ -430,7 +514,9 @@ export class Performance {
     if (this.smartFrom === null) return
     const [a, b] = this.smartFrom
     // Compare like with like: 87 and 174 BPM are the same beat.
-    const near = [b, b * 2, b / 2].reduce((best, c) => (Math.abs(Math.log(c / a)) < Math.abs(Math.log(best / a)) ? c : best))
+    const near = [b, b * 2, b / 2].reduce((best, c) =>
+      Math.abs(Math.log(c / a)) < Math.abs(Math.log(best / a)) ? c : best
+    )
     const bpm = a + (near - a) * x
     for (const deck of DECKS) this.setRateTo(deck, bpm)
   }

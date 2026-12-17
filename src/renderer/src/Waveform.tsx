@@ -1,10 +1,13 @@
 import { useEffect, useRef } from 'react'
 import type { DeckId } from '../../shared/types'
+import { drawBands } from './bandsDraw'
+import { useDeckDrop } from './drop'
 import type { DeckTrack, Session } from './session'
 import { cssVar, fitCanvas, livePosition, useFrame } from './useFrame'
 
 /** Seconds of playing time shown across the scrolling waveform. */
 const ZOOM_SECONDS = 8
+const cueFont = "'Hanken Grotesk', sans-serif"
 
 interface Props {
   session: Session
@@ -15,12 +18,17 @@ interface Props {
 /** The big scrolling waveform: the track moves under a fixed centre playhead. */
 export function ZoomWave({ session, deck, track }: Props): React.JSX.Element {
   const canvasRef = useRef<HTMLCanvasElement>(null)
-  const colors = useRef({ main: '', cue: '', pads: [] as string[] })
+  const colors = useRef({ accent: '', ink: '', text: '' })
   const letter = deck === 0 ? 'a' : 'b'
+  const { dropping, dropProps } = useDeckDrop(session, deck)
 
   useEffect(() => {
-    colors.current = { main: cssVar(`--${letter}`), cue: cssVar('--text'), pads: [1, 2, 3, 4, 5, 6, 7, 8].map((i) => cssVar(`--c${i}`)) }
-  }, [letter])
+    colors.current = {
+      accent: cssVar('--accent'),
+      ink: cssVar('--accent-ink'),
+      text: cssVar('--text')
+    }
+  }, [])
 
   const last = useRef({ pos: -1, track: null as DeckTrack | null, cue: -1, rate: 1, marks: '' })
 
@@ -33,7 +41,15 @@ export function ZoomWave({ session, deck, track }: Props): React.JSX.Element {
     const was = last.current
     const cues = session.perf.decks[deck].hotCues
     const marks = `${cues.join()} ${s.looping} ${s.loopStartSec} ${s.loopEndSec}`
-    if (!resized && was.marks === marks && was.pos === pos && was.track === track && was.cue === s.cueSec && was.rate === s.rate) return
+    if (
+      !resized &&
+      was.marks === marks &&
+      was.pos === pos &&
+      was.track === track &&
+      was.cue === s.cueSec &&
+      was.rate === s.rate
+    )
+      return
     was.rate = s.rate
     was.marks = marks
     was.pos = pos
@@ -47,64 +63,66 @@ export function ZoomWave({ session, deck, track }: Props): React.JSX.Element {
     g.clearRect(0, 0, w, h)
     if (track === null) return
 
-    const { min, max, samplesPerBucket } = track.zoom
+    const { zoom } = track
     const dpr = window.devicePixelRatio || 1
-    const bucketsPerSec = track.sampleRate / samplesPerBucket
+    const bucketsPerSec = track.sampleRate / zoom.samplesPerBucket
     // The width always shows the same playing time, so a faster track is squeezed
     // and a slower one stretched: beats on the two decks line up when tempos match.
     const span = ZOOM_SECONDS * Math.min(4, Math.max(0.25, s.rate))
     const pxPerSec = w / span
-    const pxPerBucket = pxPerSec / bucketsPerSec
     const t0 = pos - span / 2
     const first = Math.max(0, Math.floor(t0 * bucketsPerSec))
-    const lastBucket = Math.min(min.length - 1, Math.ceil((t0 + span) * bucketsPerSec))
-    const mid = h / 2
-    const scale = mid * 0.94
-    const barWidth = Math.max(1, pxPerBucket + 0.5)
+    const lastBucket = Math.min(zoom.low.length - 1, Math.ceil((t0 + span) * bucketsPerSec))
 
-    g.fillStyle = colors.current.main
-    g.beginPath()
-    for (let b = first; b <= lastBucket; b++) {
-      const x = (b / bucketsPerSec - t0) * pxPerSec
-      const top = mid - max[b] * scale
-      const height = Math.max(1, (max[b] - min[b]) * scale)
-      g.rect(x, top, barWidth, height)
+    if (s.looping) {
+      g.fillStyle = colors.current.accent
+      g.globalAlpha = 0.25
+      g.fillRect((s.loopStartSec - t0) * pxPerSec, 0, (s.loopEndSec - s.loopStartSec) * pxPerSec, h)
+      g.globalAlpha = 1
     }
-    g.fill()
+    drawBands(g, zoom, first, lastBucket, (b) => (b / bucketsPerSec - t0) * pxPerSec)
 
     const line = (sec: number, width: number): number => {
       const x = (sec - t0) * pxPerSec
       if (x > -width && x < w) g.fillRect(x, 0, width * dpr, h)
       return x
     }
-    // Beats, so the two decks can be lined up by eye
+    // Beats, so the two decks can be lined up by eye: a faint line with a clear tick at each end
     if (track.grid !== null) {
       const beat = 60 / track.grid.bpm
-      g.fillStyle = colors.current.cue
-      g.globalAlpha = 0.28
       const from = Math.max(0, Math.ceil((t0 - track.grid.firstBeatSec) / beat))
-      for (let b = from; track.grid.firstBeatSec + b * beat < Math.min(t0 + span, track.durationSec); b++) {
-        line(track.grid.firstBeatSec + b * beat, 1)
+      g.fillStyle = colors.current.text
+      for (
+        let b = from;
+        track.grid.firstBeatSec + b * beat < Math.min(t0 + span, track.durationSec);
+        b++
+      ) {
+        g.globalAlpha = 0.22
+        const x = line(track.grid.firstBeatSec + b * beat, 1)
+        g.globalAlpha = 0.9
+        g.fillRect(x, 0, 1.5 * dpr, 5 * dpr)
+        g.fillRect(x, h - 5 * dpr, 1.5 * dpr, 5 * dpr)
       }
       g.globalAlpha = 1
     }
-    if (s.looping) {
-      g.fillStyle = colors.current.main
-      g.globalAlpha = 0.22
-      g.fillRect((s.loopStartSec - t0) * pxPerSec, 0, (s.loopEndSec - s.loopStartSec) * pxPerSec, h)
-      g.globalAlpha = 1
-    }
+    // Hot cues: a lettered flag, like the pads
+    g.font = `700 ${10 * dpr}px ${cueFont}`
+    g.textAlign = 'center'
+    g.textBaseline = 'middle'
     cues.forEach((at, i) => {
       if (at === null) return
-      g.fillStyle = colors.current.pads[i]
+      g.fillStyle = colors.current.accent
       const x = line(at, 2)
-      if (x > -20 * dpr && x < w) g.fillRect(x, 0, 13 * dpr, 13 * dpr)
+      if (x < -20 * dpr || x > w) return
+      g.fillRect(x, 0, 14 * dpr, 14 * dpr)
+      g.fillStyle = colors.current.ink
+      g.fillText('ABCDEFGH'[i], x + 7 * dpr, 7.5 * dpr)
     })
 
     // The cue point
     const cueX = (s.cueSec - t0) * pxPerSec
     if (cueX >= 0 && cueX <= w) {
-      g.fillStyle = colors.current.cue
+      g.fillStyle = colors.current.text
       g.globalAlpha = 0.85
       g.fillRect(cueX, 0, Math.max(1, dpr), h)
       g.beginPath()
@@ -117,7 +135,7 @@ export function ZoomWave({ session, deck, track }: Props): React.JSX.Element {
   })
 
   return (
-    <div className={`wave ${letter}`}>
+    <div className={`wave ${letter}${dropping ? ' dropping' : ''}`} {...dropProps}>
       <canvas ref={canvasRef} aria-hidden="true" />
       {track === null ? <p className="wave-empty">Deck {letter.toUpperCase()} is empty</p> : null}
       {track !== null ? <div className="playhead" /> : null}
@@ -131,7 +149,6 @@ export function Overview({ session, deck, track }: Props): React.JSX.Element {
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const headRef = useRef<HTMLDivElement>(null)
   const playedRef = useRef<HTMLDivElement>(null)
-  const letter = deck === 0 ? 'a' : 'b'
 
   // The waveform itself only changes with the track or the window size.
   useEffect(() => {
@@ -142,31 +159,17 @@ export function Overview({ session, deck, track }: Props): React.JSX.Element {
       const g = canvas.getContext('2d')
       if (g === null) return
       const w = canvas.width
-      const h = canvas.height
-      g.clearRect(0, 0, w, h)
+      g.clearRect(0, 0, w, canvas.height)
       if (track === null) return
-      const { min, max } = track.overview
-      const mid = h / 2
-      g.fillStyle = cssVar(`--${letter}`)
-      g.beginPath()
-      for (let x = 0; x < w; x++) {
-        const from = Math.floor((x / w) * min.length)
-        const to = Math.max(from + 1, Math.floor(((x + 1) / w) * min.length))
-        let lo = 0
-        let hi = 0
-        for (let i = from; i < to && i < min.length; i++) {
-          if (min[i] < lo) lo = min[i]
-          if (max[i] > hi) hi = max[i]
-        }
-        g.rect(x, mid - hi * mid * 0.94, 1, Math.max(1, (hi - lo) * mid * 0.94))
-      }
-      g.fill()
+      const { overview } = track
+      const points = overview.low.length
+      drawBands(g, overview, 0, points - 1, (i) => (i / points) * w)
     }
     draw()
     const observer = new ResizeObserver(draw)
     observer.observe(canvas)
     return () => observer.disconnect()
-  }, [track, letter])
+  }, [track])
 
   useFrame((now) => {
     const s = session.engine.state[deck]

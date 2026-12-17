@@ -1,9 +1,21 @@
-import { app, BrowserWindow, dialog, ipcMain, powerSaveBlocker, session } from 'electron'
+import {
+  app,
+  BrowserWindow,
+  dialog,
+  ipcMain,
+  nativeImage,
+  powerSaveBlocker,
+  session
+} from 'electron'
 import { existsSync } from 'fs'
 import { readFile, writeFile } from 'fs/promises'
 import { extname, join } from 'path'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
+import { parseFile } from 'music-metadata'
+import { parseKey } from '../shared/key'
+import type { Analysis } from '../shared/library'
 import { AUDIO_EXTENSIONS } from '../shared/types'
+import { isAudioPath, Library, type Tags } from './library'
 
 const ALLOWED_PERMISSIONS = new Set(['midi', 'midiSysex', 'media', 'speaker-selection'])
 
@@ -14,8 +26,61 @@ app.commandLine.appendSwitch('disable-background-timer-throttling')
 app.commandLine.appendSwitch('disable-backgrounding-occluded-windows')
 app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion')
 
-function isAudioPath(path: string): boolean {
-  return AUDIO_EXTENSIONS.includes(extname(path).slice(1).toLowerCase())
+const COVER_SIZE = 128
+
+function smallCover(data: Uint8Array | undefined): Uint8Array | undefined {
+  if (data === undefined) return undefined
+  const image = nativeImage.createFromBuffer(Buffer.from(data))
+  if (image.isEmpty()) return undefined
+  const { width, height } = image.getSize()
+  const shortest = width < height ? { width: COVER_SIZE } : { height: COVER_SIZE }
+  return image.resize({ ...shortest, quality: 'good' }).toJPEG(82)
+}
+
+async function readTags(path: string): Promise<Tags> {
+  const { common, format } = await parseFile(path)
+  const kind = extname(path).slice(1).toUpperCase()
+  // Compressed files are judged by bitrate, the others by bit depth.
+  const quality = format.lossless
+    ? format.bitsPerSample && `${format.bitsPerSample} bit`
+    : format.bitrate && Math.round(format.bitrate / 1000)
+  const key = common.key === undefined ? null : parseKey(common.key)
+  return {
+    title: common.title,
+    artist: common.artist,
+    album: common.album,
+    genre: common.genres?.join(', '),
+    year: common.year,
+    key: key ?? undefined,
+    format: quality ? `${kind} ${quality}` : kind,
+    durationSec: format.duration,
+    art: smallCover(common.picture?.[0]?.data)
+  }
+}
+
+/** Opens the library and answers the window's requests about it. */
+function startLibrary(): void {
+  const library = new Library(join(app.getPath('userData'), 'library.db'), readTags, (change) => {
+    for (const w of BrowserWindow.getAllWindows()) w.webContents.send('library:changed', change)
+  })
+  const strings = (v: unknown): string[] =>
+    Array.isArray(v) ? v.filter((p) => typeof p === 'string') : []
+
+  ipcMain.handle('library:contents', () => library.contents())
+  ipcMain.handle('library:art', (_event, path: unknown) => library.art(String(path)))
+  ipcMain.handle('library:pickFolder', async () => {
+    const result = await dialog.showOpenDialog({ properties: ['openDirectory', 'multiSelections'] })
+    if (!result.canceled) await library.add(result.filePaths)
+  })
+  ipcMain.handle('library:add', (_event, paths: unknown) => library.add(strings(paths)))
+  ipcMain.handle('library:remove', (_event, path: unknown) => library.remove(String(path)))
+  ipcMain.handle('library:scan', () => library.scan())
+  ipcMain.handle(
+    'library:saveAnalysis',
+    (_event, path: unknown, version: unknown, analysis: Analysis) =>
+      library.saveAnalysis(String(path), String(version), analysis)
+  )
+  app.on('will-quit', () => library.close())
 }
 
 function createWindow(): void {
@@ -25,7 +90,7 @@ function createWindow(): void {
     minWidth: 1100,
     minHeight: 700,
     show: false,
-    backgroundColor: '#100f18',
+    backgroundColor: '#0e0e0f',
     autoHideMenuBar: true,
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
@@ -112,6 +177,10 @@ app.whenReady().then(() => {
     app.quit()
   })
 
+  // Developer aid: DJ_NO_CONTROLLER=1 leaves the FLX4 alone, for trying a second copy of the app.
+  ipcMain.handle('ignoreController', (): boolean => Boolean(process.env['DJ_NO_CONTROLLER']))
+
+  startLibrary()
   powerSaveBlocker.start('prevent-app-suspension')
   createWindow()
 

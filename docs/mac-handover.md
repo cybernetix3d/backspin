@@ -56,6 +56,7 @@ because the native output module (`native/`) is Windows-only.
   follows edge speed, and Tim says it feels about right. 100-minute two-deck run: 0 dropouts.
   No click on load while the other deck plays (the Windows fault does not show here).
   `spike/` deleted 2026-12-15 (it is in git history before that date if ever needed). 
+- Library and tabbed panels built 2026-12-16, see `docs/library-and-panels.md`.
 - Sync, pads, loops and effects built 2026-12-16, see `docs/performance-controls.md`.
 - Phase 2 (mixer and headphone cue) built 2026-12-16, see `docs/2026-12-16-phase-2-mixer-design.md`.
   Next: Tim runs `docs/phase2-checklist.md` on the Mac, then on the Windows PC.
@@ -70,8 +71,8 @@ because the native output module (`native/`) is Windows-only.
 ## How Tim works
 
 - He dictates; read typos tolerantly. Discuss before anything non-trivial, be brief, plain language.
-- No coloured stripes on the edges of cards or panels. The approved look is `docs/design/mockup.html`
-  and `src/renderer/src/styles/tokens.css`.
+- No coloured stripes on the edges of cards or panels. The approved look is `src/renderer/src/styles/tokens.css`
+  (FLX4 colours, no neon).
 - No attribution lines in commits. Ask before pushing.
 
 ## Developer aids

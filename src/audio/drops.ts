@@ -5,7 +5,7 @@ import { barStart, BEATS_PER_BAR, BEATS_PER_PHRASE, type BeatGrid } from './beat
 
 /** The typical loud level of a track: this share of its bars are quieter. */
 export const LOUD_PERCENTILE = 0.6
-/** The bars before a drop count as quiet when their bass is under this share of the loud level. */
+/** The bars before a drop count as quiet when their bass is under this share of the bass after it. */
 export const QUIET_RATIO = 1 / 3
 /** How many bars of bass must follow a drop. */
 export const AFTER_BARS = 8
@@ -13,8 +13,6 @@ export const AFTER_BARS = 8
 export const BEFORE_BARS = 4
 /** Drops closer together than this are one drop. */
 export const MIN_GAP_BARS = 32
-/** The bass after a drop must reach this share of the loud level. */
-const BACK_RATIO = 0.8
 
 /**
  * Where the bass comes back in, in seconds, earliest first. Each is a phrase start with a quiet
@@ -50,8 +48,9 @@ export function findDrops(low: Float32Array, secPerBucket: number, grid: BeatGri
   for (let k = first; ; k++) {
     const t = origin + k * phrase
     if (t + AFTER_BARS * bar > durationSec + 1e-6) break
-    if (average(t - BEFORE_BARS * bar, t) >= loud * QUIET_RATIO) continue
-    if (average(t, t + AFTER_BARS * bar) < loud * BACK_RATIO) continue
+    const after = average(t, t + AFTER_BARS * bar)
+    if (after < loud * (1 - 1e-9)) continue
+    if (average(t - BEFORE_BARS * bar, t) >= after * QUIET_RATIO) continue
     const last = drops[drops.length - 1]
     if (last !== undefined && t - last < MIN_GAP_BARS * bar - 1e-6) continue
     drops.push(t)

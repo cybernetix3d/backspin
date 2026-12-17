@@ -14,8 +14,16 @@ function bass(seconds: number, quiet: [number, number][]): Float32Array {
 describe('findDrops', () => {
   test('finds the drop after a breakdown', () => {
     const drops = findDrops(bass(192, [[64, 96]]), BUCKET, GRID, 192)
-    expect(drops).toContain(96)
+    expect(drops).toEqual([96])
     expect(96 % 8).toBe(0)
+  })
+
+  test('ignores a return to only half the loud level', () => {
+    const low = bass(192, [[64, 96]])
+    low.fill(0.5, Math.round(96 / BUCKET), Math.round(112 / BUCKET))
+    low.fill(0.5, Math.round(128 / BUCKET), Math.round(192 / BUCKET))
+    low.fill(0.1, Math.round(64 / BUCKET), Math.round(96 / BUCKET))
+    expect(findDrops(low, BUCKET, GRID, 192)).toEqual([])
   })
 
   test('ignores a phrase where the bass was already there', () => {

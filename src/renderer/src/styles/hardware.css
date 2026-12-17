@@ -1,0 +1,445 @@
+/*
+ * Hardware look: keys, key colours, the browse box and the movable panels.
+ * 2026-12-17, Tim: the buttons looked like web pills; they should feel like DJ equipment.
+ * A key is a small moulded block with an LED. Unlit, its label is grey with a hint of its
+ * colour; lit, the LED and label glow in the action's colour (see tokens.css), like the FLX4's
+ * backlit buttons. Colours and fonts come from tokens.css only.
+ */
+
+/* ---------- keys ---------- */
+.hw {
+  --c: var(--text-dim);
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  height: 28px;
+  padding: 0 11px;
+  border: 0;
+  border-radius: 4px;
+  background: linear-gradient(var(--key-top), var(--key-bottom));
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.08),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.4),
+    0 0 0 1px var(--key-edge),
+    0 2px 3px rgba(0, 0, 0, 0.55);
+  color: color-mix(in srgb, var(--c) 22%, var(--key-unlit));
+  font: 700 14px/1 var(--display);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background 0.12s ease-out,
+    color 0.12s ease-out,
+    text-shadow 0.12s ease-out;
+}
+.hw:hover {
+  background: linear-gradient(var(--key-top-hover), var(--key-bottom-hover));
+  color: color-mix(in srgb, var(--c) 30%, var(--text));
+}
+.hw:active {
+  transform: translateY(1px);
+  box-shadow:
+    inset 0 1px 3px rgba(0, 0, 0, 0.7),
+    0 0 0 1px var(--key-edge);
+}
+.hw:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: 2px;
+}
+.hw:disabled {
+  cursor: default;
+  opacity: 0.4;
+  transform: none;
+}
+.hw .led {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--key-edge);
+  box-shadow: inset 0 1px 1px rgba(0, 0, 0, 0.7);
+}
+.hw.on {
+  color: var(--c);
+  background: linear-gradient(
+    color-mix(in srgb, var(--c) 18%, var(--key-top)),
+    color-mix(in srgb, var(--c) 9%, var(--key-bottom))
+  );
+  /* The light the LED gives off, not decoration: it is the "on" a DJ looks for */
+  text-shadow: 0 0 10px color-mix(in srgb, var(--c) 55%, transparent);
+}
+.hw.on .led {
+  background: var(--c);
+  box-shadow:
+    0 0 7px 1px color-mix(in srgb, var(--c) 75%, transparent),
+    inset 0 -1px 1px rgba(0, 0, 0, 0.25);
+}
+.hw svg {
+  width: 12px;
+  height: 12px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.hw.small {
+  height: 24px;
+  padding: 0 9px;
+  font-size: 13px;
+  letter-spacing: 0.06em;
+}
+.c-master {
+  --c: var(--accent);
+}
+.c-grid {
+  --c: var(--jump);
+}
+.c-rec {
+  --c: var(--red);
+}
+
+/* Several keys in one recessed housing, as on a mixer */
+.housing {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 6px;
+  background: var(--housing);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.8);
+}
+.housing .hw {
+  height: 24px;
+  padding: 0 9px;
+  font-size: 13px;
+  letter-spacing: 0.05em;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.07),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.4);
+}
+.housing .hw[aria-current='true'],
+.housing .hw[aria-pressed='true'] {
+  color: var(--text);
+  background: linear-gradient(var(--line), var(--raised));
+}
+.housing .hw svg {
+  width: 11px;
+  height: 11px;
+}
+.housing-label {
+  color: color-mix(in srgb, var(--c) 45%, var(--text-faint));
+  font: 700 12px/1 var(--display);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+/* ---------- keys in colour ---------- */
+/* --h is the key's hue from keyTint() in palette.ts */
+.camelot {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 22px;
+  padding: 0 7px;
+  border-radius: 4px;
+  background: oklch(0.29 0.06 var(--h));
+  color: oklch(0.82 0.13 var(--h));
+  font: 700 16px/1 var(--display);
+  white-space: nowrap;
+}
+.camelot i {
+  color: oklch(0.76 0.05 var(--h));
+  font: 500 12px/1 var(--body);
+  font-style: normal;
+}
+/* It mixes with a deck: filled, with the deck's letter */
+.camelot.match {
+  background: oklch(0.8 0.14 var(--h));
+  color: var(--ink);
+  box-shadow: 0 0 0 1.5px oklch(0.9 0.11 var(--h));
+}
+.camelot.match i {
+  color: color-mix(in srgb, var(--ink) 80%, transparent);
+}
+.camelot em {
+  display: grid;
+  place-items: center;
+  width: 15px;
+  height: 15px;
+  border-radius: 3px;
+  background: var(--ink);
+  color: oklch(0.86 0.13 var(--h));
+  font: 800 11px/1 var(--display);
+  font-style: normal;
+}
+
+/* ---------- the browse box ---------- */
+/* Over the waveforms while the browse knob turns, so the chosen track is always in view. */
+.browse {
+  position: fixed;
+  left: 50%;
+  top: 52px;
+  z-index: 20;
+  width: min(600px, calc(100vw - 40px));
+  padding: 8px 10px 10px;
+  border-radius: var(--r-m);
+  background: color-mix(in srgb, var(--floor) 96%, transparent);
+  box-shadow:
+    0 0 0 1px var(--line),
+    0 18px 40px rgba(0, 0, 0, 0.6);
+  transform: translateX(-50%);
+  pointer-events: none;
+  transition:
+    opacity 0.25s ease-out,
+    transform 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+}
+.browse[data-shown='false'] {
+  opacity: 0;
+  transform: translate(-50%, -6px);
+}
+.browse .near {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  height: 22px;
+  padding: 3px 8px;
+  color: var(--text-faint);
+  font-size: 12px;
+}
+.browse .near span:first-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.browse .now {
+  display: grid;
+  grid-template-columns: 60px minmax(0, 1fr) auto;
+  gap: 14px;
+  align-items: center;
+  margin: 2px 0;
+  padding: 8px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--accent) 12%, var(--floor));
+  box-shadow: inset 0 0 0 1.5px var(--accent);
+}
+.browse .now .cover {
+  width: 60px;
+  height: 60px;
+}
+.browse h4 {
+  margin: 0;
+  font: 650 19px/1.2 var(--body);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.browse .now p {
+  margin: 3px 0 0;
+  color: var(--text-dim);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.browse .facts {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.browse .facts .bpm {
+  text-align: right;
+  font: 800 26px/0.9 var(--display);
+}
+.browse .facts small {
+  display: block;
+  margin-top: 4px;
+  color: var(--text-faint);
+  font: 400 11px/1 var(--body);
+}
+.browse .facts .camelot {
+  height: 30px;
+  font-size: 20px;
+}
+.browse .foot {
+  display: flex;
+  justify-content: space-between;
+  padding: 6px 8px 0;
+  color: var(--text-faint);
+  font-size: 12px;
+}
+.browse .foot b {
+  color: var(--text);
+  font: 700 14px/1 var(--display);
+  letter-spacing: 0.06em;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------- movable panels ---------- */
+.deck-grid {
+  display: grid;
+  min-height: 0;
+  min-width: 0;
+}
+.deck-col {
+  display: grid;
+  min-height: 0;
+  min-width: 0;
+}
+.slot {
+  position: relative;
+  min-height: 0;
+  min-width: 0;
+  border-radius: var(--r-l);
+}
+.slot > :not(.grip) {
+  height: 100%;
+}
+/* Dragged by its dots onto another panel, the two swap places. */
+.grip {
+  position: absolute;
+  top: 6px;
+  right: 50%;
+  z-index: 2;
+  width: 34px;
+  height: 14px;
+  margin-right: -17px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: radial-gradient(circle, var(--text-faint) 1.1px, transparent 1.6px) 1px 1px / 6px 6px
+    content-box;
+  cursor: grab;
+  opacity: 0;
+  touch-action: none;
+  transition: opacity 0.15s ease-out;
+}
+.slot:hover > .grip,
+.grip:focus-visible {
+  opacity: 0.8;
+}
+.grip:focus-visible {
+  outline: 2px solid var(--text);
+}
+.deck-grid.moving .grip {
+  cursor: grabbing;
+}
+.slot.lifted {
+  opacity: 0.45;
+}
+.slot.target::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: var(--r-l);
+  box-shadow: inset 0 0 0 2px var(--accent);
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
+  pointer-events: none;
+}
+.locked .grip,
+.locked .edge {
+  display: none;
+}
+/* The gaps between panels are what you drag to resize them. */
+.edge {
+  position: relative;
+  touch-action: none;
+}
+.edge.across {
+  cursor: col-resize;
+}
+.edge.down {
+  cursor: row-resize;
+}
+.edge::after {
+  content: '';
+  position: absolute;
+  border-radius: 999px;
+  background: var(--line);
+  opacity: 0;
+  transition: opacity 0.15s ease-out;
+}
+.edge.across::after {
+  top: calc(50% - 20px);
+  left: calc(50% - 2px);
+  width: 4px;
+  height: 40px;
+}
+.edge.down::after {
+  left: calc(50% - 20px);
+  top: calc(50% - 2px);
+  width: 40px;
+  height: 4px;
+}
+.edge:hover::after,
+.edge:focus-visible::after,
+.edge:active::after {
+  opacity: 1;
+}
+.edge:focus-visible {
+  outline: none;
+}
+
+/* ---------- the panels menu in the top bar ---------- */
+.panel-menu {
+  position: relative;
+}
+.panel-menu .menu {
+  position: absolute;
+  right: 0;
+  top: 36px;
+  z-index: 30;
+  display: grid;
+  gap: 2px;
+  min-width: 220px;
+  padding: 6px;
+  border-radius: var(--r-m);
+  background: var(--panel);
+  box-shadow:
+    0 0 0 1px var(--line),
+    0 14px 30px rgba(0, 0, 0, 0.55);
+}
+.panel-menu .menu button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 10px;
+  border: 0;
+  border-radius: var(--r-s);
+  background: none;
+  color: var(--text-dim);
+  font: 500 13px/1.3 var(--body);
+  text-align: left;
+  cursor: pointer;
+}
+.panel-menu .menu button:hover {
+  background: var(--raised);
+  color: var(--text);
+}
+.panel-menu .menu button:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: -2px;
+}
+.panel-menu .menu .led {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--key-edge);
+  box-shadow: inset 0 1px 1px rgba(0, 0, 0, 0.7);
+}
+.panel-menu .menu [aria-checked='true'] {
+  color: var(--text);
+}
+.panel-menu .menu [aria-checked='true'] .led {
+  background: var(--green);
+  box-shadow: 0 0 6px 1px color-mix(in srgb, var(--green) 60%, transparent);
+}
+.panel-menu .menu hr {
+  width: 100%;
+  margin: 4px 0;
+  border: 0;
+  border-top: 1px solid var(--line);
+}

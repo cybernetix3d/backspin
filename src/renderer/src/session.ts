@@ -14,6 +14,7 @@ import { MixerState } from '../../controller/mixer'
 import { PADS, Performance, type HotCues } from '../../controller/performance'
 import type { DeckId, HotCue, OutputInfo } from '../../shared/types'
 import { Recorder } from './recorder'
+import { Browse } from './browse'
 import { Layout } from './layout'
 import { savedDrops, saveDrops } from './dropStore'
 import { LibraryStore } from './library'
@@ -173,6 +174,7 @@ export class Session {
 
   /** Which panels are showing. */
   readonly layout = new Layout()
+  readonly browse = new Browse()
   readonly recorder: Recorder
   readonly library = new LibraryStore(() => this.view.decks.some((d) => d.loading))
 
@@ -278,8 +280,9 @@ export class Session {
     )
     bindings.onLoadRequest = (deck): void => this.loadChosen(deck)
     bindings.onBrowse = (steps): void => {
-      // The first turn only brings the library up, so nothing moves unseen.
-      if (this.layout.showLibrary()) this.library.move(steps)
+      this.library.move(steps)
+      // The browse box shows the chosen track unless the library has the whole screen.
+      if (this.layout.view.tab !== 'library') this.browse.poke()
     }
     bindings.onBrowsePress = (): void => this.layout.toggleLibrary()
     this.engine.subscribe((s) => bindings.onState(s))
@@ -326,7 +329,7 @@ export class Session {
   private loadChosen(deck: DeckId): void {
     if (this.library.isEmpty) return void this.pickAndLoad(deck)
     // Show what is about to be loaded before loading it.
-    if (!this.layout.showLibrary()) return
+    if (!this.layout.libraryShown() && !this.browse.shown) return this.browse.poke()
     const { chosen } = this.library.view
     if (chosen === null) this.notify(deck, NOTICES.nothingChosen)
     else void this.loadPath(deck, chosen)

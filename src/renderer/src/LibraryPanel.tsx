@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
-import { keyAtRate, keyName, keysMatch, wheelName } from '../../shared/key'
+import { deckKeys, mixesWith, type DeckKey } from './deckKeys'
+import { KeyChip } from './KeyChip'
 import { PREVIEW_POINTS, type LibraryTrack, type SortKey } from '../../shared/library'
 import type { DeckId } from '../../shared/types'
 import { drawBands } from './bandsDraw'
@@ -158,18 +159,9 @@ function TrackList({ session }: { session: Session }): React.JSX.Element {
   const [win, setWin] = useState({ top: 0, height: 600 })
   const { rows, chosen } = view
   // Keys on the decks right now, to mark the tracks that mix well with them.
-  const [deckKeys, setDeckKeys] = useState('')
-  useFrame(() => {
-    const { state } = session.engine
-    const loaded = ([0, 1] as DeckId[]).filter((d) => session.view.decks[d].track !== null)
-    const playing = loaded.filter((d) => state[d].playing)
-    const keys = (playing.length > 0 ? playing : loaded).flatMap((d) => {
-      const key = session.view.decks[d].track?.key ?? null
-      return key === null ? [] : [keyAtRate(key, state[d].rate)]
-    })
-    setDeckKeys(keys.join())
-  })
-  const wanted = deckKeys === '' ? [] : deckKeys.split(',').map(Number)
+  const [keysText, setKeysText] = useState('[]')
+  useFrame(() => setKeysText(JSON.stringify(deckKeys(session))))
+  const wanted = JSON.parse(keysText) as DeckKey[]
 
   useEffect(() => {
     const el = scroller.current
@@ -187,9 +179,11 @@ function TrackList({ session }: { session: Session }): React.JSX.Element {
     const el = scroller.current
     const at = library.view.rows.findIndex((t) => t.path === library.view.chosen)
     if (el === null || at < 0) return
-    if (at * ROW_H < el.scrollTop) el.scrollTop = at * ROW_H
-    else if ((at + 1) * ROW_H > el.scrollTop + el.clientHeight)
-      el.scrollTop = (at + 1) * ROW_H - el.clientHeight
+    // A row of the tracks either side stays in view, so the chosen one is never on the edge.
+    const margin = Math.max(0, Math.min(ROW_H, (el.clientHeight - ROW_H) / 2))
+    if (at * ROW_H - margin < el.scrollTop) el.scrollTop = at * ROW_H - margin
+    else if ((at + 1) * ROW_H + margin > el.scrollTop + el.clientHeight)
+      el.scrollTop = (at + 1) * ROW_H + margin - el.clientHeight
   }, [moves, library])
 
   // A different folder or search starts from the top.
@@ -320,7 +314,7 @@ function TrackList({ session }: { session: Session }): React.JSX.Element {
                   index={first + i}
                   number={view.numbers?.get(t.path) ?? null}
                   chosen={t.path === chosen}
-                  mixes={t.key !== null && wanted.some((k) => keysMatch(k, t.key as number))}
+                  mixes={mixesWith(t.key, wanted)}
                   onDecks={([0, 1] as DeckId[]).filter((d) => decks[d].track?.path === t.path)}
                 />
               ))}
@@ -339,8 +333,8 @@ function TrackRow(props: {
   /** Its place in the open playlist, or null outside playlists. */
   number: number | null
   chosen: boolean
-  /** Its key goes with what is on the decks. */
-  mixes: boolean
+  /** The decks its key goes with. */
+  mixes: DeckId[]
   onDecks: DeckId[]
 }): React.JSX.Element {
   const { track, session, index, number, chosen, mixes, onDecks } = props
@@ -400,16 +394,8 @@ function TrackRow(props: {
         {track.artist}
       </span>
       <Bpm track={track} />
-      <span
-        role="cell"
-        className={`key${mixes ? ' mixes' : ''}`}
-        title={mixes ? 'Mixes well with what is on the decks' : undefined}
-      >
-        {track.key === null ? null : (
-          <>
-            <b>{wheelName(track.key)}</b> {keyName(track.key)}
-          </>
-        )}
+      <span role="cell" className="key">
+        <KeyChip keyNum={track.key} decks={mixes} />
       </span>
       <span role="cell" className="num dim">
         {lengthText(track.durationSec)}

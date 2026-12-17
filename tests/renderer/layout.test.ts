@@ -1,8 +1,10 @@
 import { expect, test } from 'vitest'
-import { Layout } from '../../src/renderer/src/layout'
+import { DEFAULT_ARRANGEMENT, Layout } from '../../src/renderer/src/layout'
 import { addedText, lengthText } from '../../src/renderer/src/libraryText'
 
-function storage(start: string | null = null): Pick<Storage, 'getItem' | 'setItem'> & { saved: string | null } {
+function storage(
+  start: string | null = null
+): Pick<Storage, 'getItem' | 'setItem'> & { saved: string | null } {
   return {
     saved: start,
     getItem() {
@@ -14,11 +16,12 @@ function storage(start: string | null = null): Pick<Storage, 'getItem' | 'setIte
   }
 }
 
-test('the browse knob brings up the library, and pressing it goes back', () => {
+test('pressing the browse knob brings up the library, and pressing it again goes back', () => {
   const l = new Layout(storage())
-  expect(l.showLibrary()).toBe(false)
+  expect(l.libraryShown()).toBe(false)
+  l.toggleLibrary()
   expect(l.view.tab).toBe('library')
-  expect(l.showLibrary()).toBe(true)
+  expect(l.libraryShown()).toBe(true)
   l.toggleLibrary()
   expect(l.view.tab).toBe('controller')
 })
@@ -36,8 +39,12 @@ test('the layout is remembered, and nonsense is ignored', () => {
   const l = new Layout(s)
   l.show('both')
   l.setSplit(5)
-  expect(new Layout(s).view).toEqual({ tab: 'both', split: 0.75 })
-  expect(new Layout(storage('{"tab":"gone","split":"x"}')).view).toEqual({ tab: 'controller', split: 0.55 })
+  expect(new Layout(s).view).toEqual({ tab: 'both', split: 0.75, arrangement: DEFAULT_ARRANGEMENT })
+  expect(new Layout(storage('{"tab":"gone","split":"x"}')).view).toEqual({
+    tab: 'controller',
+    split: 0.55,
+    arrangement: DEFAULT_ARRANGEMENT
+  })
   expect(new Layout(storage('{')).view.tab).toBe('controller')
 })
 
@@ -49,4 +56,59 @@ test('lengths and dates read naturally', () => {
   expect(addedText(new Date(2026, 11, 15, 23).getTime(), now)).toBe('Yesterday')
   expect(addedText(new Date(2026, 11, 9).getTime(), now)).toBe('9 Dec')
   expect(addedText(new Date(2024, 1, 3).getTime(), now)).toBe('3 Feb 2024')
+})
+
+test('the mixer starts up the middle, with every panel showing', () => {
+  const { arrangement } = new Layout(storage()).view
+  expect(arrangement.columns[1]).toEqual(['mixer'])
+  expect(arrangement.hidden).toEqual([])
+})
+
+test('dragging one panel onto another swaps them, and it is remembered', () => {
+  const s = storage()
+  const l = new Layout(s)
+  l.swap('mixer', 'pads-a')
+  expect(l.view.arrangement.columns).toEqual([
+    ['deck-a', 'mixer'],
+    ['pads-a'],
+    ['deck-b', 'pads-b']
+  ])
+  expect(new Layout(s).view.arrangement.columns[1]).toEqual(['pads-a'])
+})
+
+test('a locked layout does not move or resize, but panels can still be shown', () => {
+  const l = new Layout(storage())
+  l.setLocked(true)
+  l.swap('mixer', 'pads-a')
+  l.setWidths([3, 1, 1])
+  l.setSizes({ 'deck-a': 3 })
+  expect(l.view.arrangement.columns).toEqual(DEFAULT_ARRANGEMENT.columns)
+  expect(l.view.arrangement.widths).toEqual(DEFAULT_ARRANGEMENT.widths)
+  expect(l.view.arrangement.sizes['deck-a']).toBe(DEFAULT_ARRANGEMENT.sizes['deck-a'])
+  l.toggleHidden('pads-a')
+  expect(l.view.arrangement.hidden).toEqual(['pads-a'])
+})
+
+test('no panel can be dragged down to nothing', () => {
+  const l = new Layout(storage())
+  l.setWidths([0, 9, -2])
+  expect(l.view.arrangement.widths).toEqual([0.3, 4, 0.3])
+})
+
+test('putting the panels back keeps the lock', () => {
+  const l = new Layout(storage())
+  l.swap('mixer', 'deck-b')
+  l.toggleHidden('pads-b')
+  l.setLocked(true)
+  l.resetArrangement()
+  expect(l.view.arrangement).toEqual({ ...DEFAULT_ARRANGEMENT, locked: true })
+})
+
+test('a saved arrangement that is missing a panel is not used', () => {
+  const broken = JSON.stringify({
+    tab: 'controller',
+    split: 0.5,
+    arrangement: { columns: [['deck-a'], ['mixer'], ['deck-b']], widths: [1, 1, 1] }
+  })
+  expect(new Layout(storage(broken)).view.arrangement).toEqual(DEFAULT_ARRANGEMENT)
 })

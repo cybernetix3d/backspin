@@ -21,7 +21,7 @@ body {
 .app {
   height: 100vh;
   display: grid;
-  grid-template-rows: 40px minmax(100px, 17vh) auto minmax(0, 1fr);
+  grid-template-rows: 40px minmax(100px, 17vh) minmax(0, 1fr);
 }
 .app-message {
   height: 100vh;
@@ -47,9 +47,11 @@ body {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 3px 10px;
-  border-radius: 999px;
-  background: var(--panel);
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 4px;
+  background: var(--floor);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.6);
   color: var(--text-dim);
   font-size: 12px;
   white-space: nowrap;
@@ -68,7 +70,7 @@ body {
 .notice {
   display: inline-flex;
   padding: 3px 10px;
-  border-radius: 999px;
+  border-radius: 4px;
   font-size: 12px;
 }
 
@@ -85,40 +87,55 @@ body {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 7px;
-  min-width: 92px;
-  padding: 4px 14px;
+  gap: 8px;
+  min-width: 96px;
+  height: 28px;
+  padding: 0 12px;
   border: 0;
-  border-radius: 999px;
-  background: var(--raised);
+  border-radius: 4px;
+  background: linear-gradient(var(--key-top), var(--key-bottom));
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.08),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.4),
+    0 0 0 1px var(--key-edge),
+    0 2px 3px rgba(0, 0, 0, 0.55);
   color: var(--text);
-  font: 600 13px/1.4 var(--body);
+  font: 700 14px/1 var(--display);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
   cursor: pointer;
 }
-/* WAV or MP3, beside Record: a small two-way switch */
+.record:active {
+  transform: translateY(1px);
+}
+/* WAV or MP3, beside Record: two keys in one housing */
 .record-format {
   display: inline-flex;
+  gap: 2px;
   padding: 2px;
-  border-radius: 999px;
-  background: var(--panel);
+  border-radius: 6px;
+  background: var(--housing);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.8);
 }
 .record-format button {
-  padding: 3px 9px;
+  height: 24px;
+  padding: 0 9px;
   border: 0;
-  border-radius: 999px;
+  border-radius: 4px;
   background: transparent;
   color: var(--text-faint);
-  font: 700 11px/1.3 var(--body);
-  letter-spacing: 0.04em;
+  font: 700 13px/1 var(--display);
+  letter-spacing: 0.08em;
   cursor: pointer;
 }
 .record-format button:hover {
   color: var(--text);
 }
 .record-format button[aria-pressed='true'] {
-  background: var(--raised);
+  background: linear-gradient(var(--key-top-hover), var(--key-bottom));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
   color: var(--text);
 }
 .record-format button:focus-visible {
@@ -126,20 +143,25 @@ body {
   outline-offset: 1px;
 }
 .record:hover {
-  background: var(--line);
+  background: linear-gradient(var(--key-top-hover), var(--key-bottom-hover));
 }
 .record .dot {
-  width: 9px;
-  height: 9px;
+  width: 7px;
+  height: 7px;
   border-radius: 50%;
-  background: var(--red);
+  background: color-mix(in srgb, var(--red) 45%, var(--key-edge));
 }
+/* Recording: the LED and the label light red, as a REC button does */
 .record.on {
-  background: var(--red-deep);
-  color: #fff;
+  background: linear-gradient(
+    color-mix(in srgb, var(--red) 22%, var(--key-top)),
+    color-mix(in srgb, var(--red) 12%, var(--key-bottom))
+  );
+  color: color-mix(in srgb, var(--red) 40%, var(--text));
 }
 .record.on .dot {
-  background: #fff;
+  background: var(--red);
+  box-shadow: 0 0 7px 1px color-mix(in srgb, var(--red) 75%, transparent);
 }
 .record:focus-visible,
 .show-recording:focus-visible {
@@ -154,31 +176,36 @@ body {
 .tabs {
   display: flex;
   gap: 2px;
-  padding: 3px;
-  border-radius: 999px;
-  background: var(--floor);
+  padding: 2px;
+  border-radius: 6px;
+  background: var(--housing);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.8);
 }
 .tabs button {
-  padding: 4px 16px;
+  height: 26px;
+  padding: 0 14px;
   border: 0;
-  border-radius: 999px;
+  border-radius: 4px;
   background: none;
-  color: var(--text-dim);
-  font: 600 13px/1.4 var(--body);
+  color: var(--text-faint);
+  font: 700 14px/1 var(--display);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
   cursor: pointer;
 }
 .tabs button:hover {
   color: var(--text);
 }
 .tabs button[aria-current='true'] {
-  background: var(--raised);
+  background: linear-gradient(var(--key-top-hover), var(--key-bottom));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
   color: var(--text);
 }
 .panels {
   display: grid;
   grid-template-rows: minmax(0, 1fr);
   min-height: 0;
-  padding: 0 10px 10px;
+  padding: 10px;
 }
 .divider-bar {
   position: relative;
@@ -250,17 +277,11 @@ body {
 }
 
 /* ---------- decks ---------- */
-.controller {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.08fr) minmax(0, 1fr);
-  gap: 10px;
-  min-height: 0;
-}
 .strips {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: 10px;
-  padding: 10px;
+  padding-bottom: 10px;
 }
 .strip-card,
 .deck,
@@ -272,11 +293,20 @@ body {
   min-height: 0;
 }
 .strip-card {
+  container: deck / inline-size;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: auto 30px;
-  gap: 8px;
-  padding: 10px 14px;
+  grid-template-rows: auto auto 30px;
+  align-content: start;
+  gap: 10px;
+  padding: 12px 14px;
+}
+/* A whole deck panel: the transport sits under the overview and takes the room left. */
+.strip-card.whole {
+  grid-template-rows: auto auto 30px minmax(72px, 1fr);
+}
+.strip-card .transport {
+  min-height: 72px;
 }
 .strip-card.dropping,
 .deck.dropping,
@@ -292,154 +322,119 @@ body {
   cursor: grabbing;
 }
 .deck-head {
-  display: flex;
-  justify-content: space-between;
+  display: grid;
+  grid-template-columns: 56px minmax(0, 1fr) auto;
   gap: 12px;
+  align-items: center;
 }
-.strip-card .about {
-  align-self: center;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--text-faint);
-  font-size: 12px;
+.deck-head .cover {
+  width: 56px;
+  height: 56px;
 }
 .track {
-  flex: 1;
   min-width: 0;
 }
 .track h2 {
   margin: 0;
-  font: 650 16px/1.2 var(--body);
+  font: 650 17px/1.2 var(--body);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.track h2 span {
-  margin-left: 10px;
+.track .about {
+  margin: 3px 0 0;
+  min-height: 1.4em;
   color: var(--text-dim);
-  font-weight: 400;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
+.track .about span {
+  color: var(--text-faint);
+}
+/* Play state, the keys a DJ uses all set, then the ones used now and then. */
 .states {
   display: flex;
   flex-wrap: wrap;
-  gap: 5px 6px;
-  margin-top: 6px;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
 }
-/* A long notice runs over the numbers' labels for a moment rather than moving the deck. */
-.numbers {
-  flex: none;
+.states .spacer {
+  flex: 1;
 }
+.state {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 66px;
+  color: var(--text-faint);
+  font: 700 12px/1 var(--display);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+.state.playing {
+  color: var(--green);
+}
+.state svg {
+  width: 9px;
+  height: 10px;
+  fill: currentColor;
+}
+/* A long notice runs over the keys beside it for a moment rather than moving the deck. */
 .states .notice {
   position: relative;
   z-index: 1;
   white-space: nowrap;
   background: linear-gradient(var(--warn-tint), var(--warn-tint)), var(--panel);
 }
-.strip-card .chip {
-  background: var(--floor);
-}
-.strip-card .chip.on {
-  background: var(--accent-tint);
-  color: var(--accent);
-}
-.strip-card .chip.playing {
-  background: color-mix(in srgb, var(--green) 16%, transparent);
-  color: var(--green);
-}
-.strip-card .chip.load {
-  border: 0;
-  background: var(--raised);
-  color: var(--text);
-  font: 600 12px/1.4 var(--body);
-  cursor: pointer;
-}
-.chip.load:hover {
-  background: var(--line);
-}
-/* Beat Sync and Master: outlined in their colour when off, filled with it when on. */
-.c-master {
-  --c: var(--accent);
-}
-.c-grid {
-  --c: var(--jump);
+.build-count[hidden] {
+  display: none;
 }
 .grid-shift {
   display: inline-flex;
   align-items: center;
-  gap: 3px;
+  gap: 8px;
 }
-.grid-shift small {
-  margin-right: 2px;
-  color: color-mix(in srgb, var(--c) 80%, var(--text));
-  font: 700 10px/1 var(--body);
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-}
-.strip-card .grid-shift .chip.toggle {
-  padding: 3px 7px;
-  letter-spacing: 0;
-}
-/* Moved by hand: the buttons fill in lightly, so it shows at a glance. */
-.strip-card .grid-shift.moved .chip.toggle {
-  background: color-mix(in srgb, var(--c) 18%, transparent);
-}
-/* The armed build's countdown: outlined while it waits, filled while it plays. */
-.strip-card .chip.build-count {
-  border: 1px solid var(--c);
-  background: transparent;
-  color: var(--c);
-  font: 700 11px/1.4 var(--body);
-  letter-spacing: 0.04em;
-  white-space: nowrap;
-}
-.strip-card .chip.build-count[hidden] {
-  display: none;
-}
-.strip-card .chip.build-count.on {
-  background: var(--c);
-  color: var(--accent-ink);
-}
-.strip-card .chip.toggle:disabled {
-  opacity: 0.35;
-  cursor: default;
-  background: transparent;
-}
-.strip-card .chip.toggle {
-  border: 1px solid color-mix(in srgb, var(--c) 45%, transparent);
-  background: transparent;
-  color: color-mix(in srgb, var(--c) 80%, var(--text));
-  font: 700 11px/1.4 var(--body);
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  cursor: pointer;
-}
-.strip-card .chip.toggle:hover {
-  background: color-mix(in srgb, var(--c) 14%, transparent);
-}
-.strip-card .chip.toggle.on {
-  border-color: var(--c);
-  background: var(--c);
-  color: var(--floor);
-}
-.strip-card .chip.toggle:focus-visible {
-  outline: 2px solid var(--text);
-  outline-offset: 2px;
-}
-.chip.load:focus-visible {
-  outline: 2px solid var(--text);
-  outline-offset: 2px;
+/* Narrow decks keep every key, and lose the words around them. */
+@container deck (max-width: 600px) {
+  .grid-shift .housing-label,
+  .state .word {
+    display: none;
+  }
+  .state {
+    min-width: 0;
+  }
+  .number {
+    font-size: 28px;
+  }
 }
 .numbers {
   display: flex;
   gap: 14px;
   text-align: right;
 }
+/* A narrow deck puts its key, BPM and tempo on their own line under the title. */
+@container deck (max-width: 440px) {
+  .deck-head {
+    grid-template-columns: 44px minmax(0, 1fr);
+  }
+  .deck-head .cover {
+    width: 44px;
+    height: 44px;
+  }
+  .deck-head .numbers {
+    grid-column: 1 / -1;
+    justify-content: space-between;
+  }
+}
 .number {
   color: var(--text);
   font: 800 34px/0.9 var(--display);
   font-variant-numeric: tabular-nums;
+}
+.key-number.tinted > span {
+  color: oklch(0.84 0.13 var(--h));
 }
 .number small {
   display: block;
@@ -508,6 +503,8 @@ body {
   width: 100%;
   height: 100%;
   min-height: 0;
+  /* These draw to fit their panel, so their own shape must not size the panel. */
+  contain: size;
 }
 .surface text,
 .mixer text {
@@ -679,39 +676,52 @@ body {
   stroke: var(--text);
   stroke-width: 2.5;
 }
-.jog .rim {
+.jog .ring {
   fill: var(--floor);
-}
-.jog .dimple {
-  fill: var(--panel);
-}
-.jog .plate {
-  fill: var(--raised);
-}
-.jog.touched .plate {
-  fill: var(--line);
-}
-.jog .groove {
-  fill: none;
   stroke: var(--line);
+  stroke-width: 3;
 }
-.jog .hub {
-  fill: var(--floor);
+.jog.touched .ring {
+  stroke: var(--text-dim);
 }
-.jog .teeth {
-  fill: none;
-  stroke: var(--text-faint);
-  stroke-width: 4;
-  stroke-dasharray: 1 1;
+.jog .spot {
+  fill: var(--accent);
 }
-.jog .mark {
-  stroke: var(--text);
-  stroke-width: 4;
-  stroke-linecap: round;
-}
-.surface .jog-letter {
+.surface .jog-bpm {
   fill: var(--text);
-  font: 800 32px/1 var(--display);
+  font-family: var(--display);
+  font-weight: 700;
+}
+.surface .jog-pitch {
+  fill: var(--text-dim);
+  font-family: var(--body);
+  font-weight: 600;
+}
+/* Loop keys: outlined in the loop colour, filled when on. */
+.key rect {
+  fill: var(--floor);
+  stroke: color-mix(in srgb, var(--c) 40%, var(--floor));
+  stroke-width: 1.5;
+}
+.key:hover rect {
+  fill: var(--ink);
+}
+.press.key .inside {
+  fill: var(--c);
+  font-family: var(--display);
+  font-weight: 700;
+  letter-spacing: 0.06em;
+}
+.press.key.on rect {
+  fill: var(--c);
+}
+.press.key.on .inside {
+  fill: var(--accent-ink);
+}
+.surface .shift text {
+  font-family: var(--display);
+  font-weight: 700;
+  letter-spacing: 0.06em;
 }
 
 /* ---------- mixer ---------- */
@@ -951,8 +961,9 @@ body {
   max-width: 420px;
   padding: 7px 14px;
   border: 0;
-  border-radius: 999px;
-  background: var(--panel);
+  border-radius: 6px;
+  background: var(--housing);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.8);
   color: var(--text);
   font: inherit;
 }
@@ -1055,8 +1066,13 @@ body {
 .rows .row:hover {
   background: var(--panel);
 }
+/* The browse cursor: a lit box in the LOAD buttons' orange, easy to find at a glance. */
 .rows .row.chosen {
-  background: var(--raised);
+  background: color-mix(in srgb, var(--accent) 13%, var(--floor));
+  box-shadow: inset 0 0 0 1.5px var(--accent);
+}
+.rows .row.chosen .title {
+  font-weight: 650;
 }
 .row .num {
   text-align: right;
@@ -1069,14 +1085,8 @@ body {
   color: var(--warn);
 }
 .row .key {
-  color: var(--text-dim);
-}
-.row .key b {
-  color: var(--text);
-  font: 700 17px/1 var(--display);
-}
-.row .key.mixes b {
-  color: var(--green);
+  display: flex;
+  align-items: center;
 }
 .row .art {
   padding: 0 0 0 6px;
@@ -1142,11 +1152,14 @@ body {
 }
 .library .load-to button {
   width: 24px;
-  padding: 3px 0;
-  border-radius: var(--r-s);
-  background: var(--accent-tint);
+  height: 22px;
+  border-radius: 3px;
+  background: linear-gradient(var(--key-top), var(--key-bottom));
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.08),
+    0 0 0 1px var(--key-edge);
   color: var(--accent);
-  font: 800 13px/1.3 var(--display);
+  font: 800 13px/1 var(--display);
 }
 .library .load-to button:hover {
   background: var(--accent);
@@ -1165,14 +1178,20 @@ body {
 .library .empty button {
   display: block;
   margin: 16px auto 0;
-  padding: 8px 18px;
-  border-radius: 999px;
-  background: var(--raised);
+  padding: 8px 16px;
+  border-radius: 4px;
+  background: linear-gradient(var(--key-top), var(--key-bottom));
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.08),
+    0 0 0 1px var(--key-edge),
+    0 2px 3px rgba(0, 0, 0, 0.55);
   color: var(--text);
-  font-weight: 600;
+  font: 700 14px/1 var(--display);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
 }
 .library .empty button:hover {
-  background: var(--line);
+  background: linear-gradient(var(--key-top-hover), var(--key-bottom-hover));
 }
 
 /* ---------- mouse dragging, the backup for the hardware's knobs and faders ---------- */

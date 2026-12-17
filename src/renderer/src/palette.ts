@@ -16,3 +16,13 @@ export const MODE_VAR: Record<PadMode, string> = {
 /** A style that sets the colour an element draws with (`--c` in app.css). */
 export const tint = (cssVar: string): React.CSSProperties =>
   ({ '--c': `var(${cssVar})` }) as React.CSSProperties
+
+/**
+ * A key's colour: each hour of the key wheel has its own hue, going round the colour wheel as the
+ * key wheel goes round, so keys that mix look alike (as in Mixed In Key). Sets `--h` for the
+ * .camelot rules in hardware.css.
+ */
+export const keyHue = (hour: number): number => (165 - (hour - 1) * 30 + 360) % 360
+
+export const keyTint = (hour: number): React.CSSProperties =>
+  ({ '--h': keyHue(hour) }) as React.CSSProperties

@@ -89,7 +89,7 @@ export function DeckStrip({ session, deck, view }: Props): React.JSX.Element {
             >
               Load
             </button>
-            <span className={`chip${playing ? ' on' : ''}`}>{status}</span>
+            <span className={`chip${playing ? ' on playing' : ''}`}>{status}</span>
             {view.notice === null ? (
               <span className="about">{about}</span>
             ) : (

@@ -3,6 +3,7 @@ import { useRef, useState } from 'react'
 import { JUMP_BEATS, LOOP_BEATS, PAD_FX, type PadMode } from '../../controller/performance'
 import { beatsText, FX_NAMES } from '../../shared/fx'
 import type { DeckId } from '../../shared/types'
+import { hotCueVar, MODE_VAR, tint } from './palette'
 import { Press } from './Press'
 import type { Session } from './session'
 import { formatTime, livePosition, useFrame } from './useFrame'
@@ -13,6 +14,8 @@ const MODES: [PadMode, string][] = [
   ['beatjump', 'BEAT JUMP'],
   ['beatloop', 'BEAT LOOP']
 ]
+/** Long hot cue names are cut to fit on a pad. */
+const shorten = (name: string): string => (name.length > 8 ? `${name.slice(0, 7)}…` : name)
 const PAD_X = 92
 const PAD_STEP = 68
 const PAD_W = 62
@@ -67,8 +70,9 @@ export function DeckSurface({
         d.loopIn,
         d.fader01 === null,
         d.range,
-        d.hotCues.join(),
-        [...d.heldPads].join()
+        JSON.stringify(d.hotCues),
+        [...d.heldPads].join(),
+        [...d.pressedPads].join()
       ].join('|')
     )
   })
@@ -77,32 +81,57 @@ export function DeckSurface({
   const d = perf.decks[deck]
   const loopPad = perf.activeLoopPad(deck)
 
-  const pad = (i: number): { text: string; on: boolean; name: string } => {
+  /** What a pad shows. `look` is 'empty' (outline only), 'tint' (coloured surface) or 'lit'. */
+  const pad = (
+    i: number
+  ): { text: string; on: boolean; name: string; look: 'empty' | 'tint' | 'lit'; color: string } => {
+    const color = `var(${MODE_VAR[d.padMode]})`
     if (d.padMode === 'hotcue') {
       const at = d.hotCues[i]
       const letter = 'ABCDEFGH'[i]
       return at === null
-        ? { text: letter, on: false, name: `Set hot cue ${letter}` }
-        : { text: formatTime(at), on: true, name: `Hot cue ${letter}, right-click to clear` }
+        ? {
+            text: letter,
+            on: false,
+            name: `Set hot cue ${letter}`,
+            look: 'empty',
+            color: `var(${hotCueVar(i)})`
+          }
+        : {
+            // A name from rekordbox if it has one, otherwise where it is.
+            text: at.name === '' ? formatTime(at.sec) : shorten(at.name),
+            on: true,
+            name: `Hot cue ${letter}${at.name === '' ? '' : `, ${at.name},`} at ${formatTime(at.sec)}. Stopped, plays while held. Right-click to clear`,
+            look: 'lit',
+            color: at.color ?? `var(${hotCueVar(i)})`
+          }
     }
     if (d.padMode === 'beatjump') {
       const n = JUMP_BEATS[i]
-      return { text: n > 0 ? `+${n}` : String(n), on: false, name: `Jump ${n} beats` }
+      return {
+        text: n > 0 ? `+${n}` : String(n),
+        on: false,
+        name: `Jump ${n} beats`,
+        look: 'tint',
+        color
+      }
     }
     if (d.padMode === 'beatloop') {
       const n = beatsText(LOOP_BEATS[i])
-      return { text: n, on: loopPad === i, name: `Loop ${n} beats` }
+      const on = loopPad === i
+      return { text: n, on, name: `Loop ${n} beats`, look: on ? 'lit' : 'tint', color }
     }
     const fx = PAD_FX[i]
     const text = `${FX_NAMES[fx.kind]}${fx.kind === 'reverb' ? '' : ` ${beatsText(fx.beats)}`}`
-    return { text, on: d.heldPads.has(i), name: `Hold for ${text}` }
+    const on = d.heldPads.has(i)
+    return { text, on, name: `Hold for ${text}`, look: on ? 'lit' : 'tint', color }
   }
 
   return (
     <svg className="surface" viewBox="0 0 420 426">
       <Press
         label="Loop in"
-        className="round lit"
+        className="round lit c-loop"
         x={26}
         y={22}
         on={d.loopIn !== null || s.looping}
@@ -113,7 +142,7 @@ export function DeckSurface({
       </Press>
       <Press
         label="Loop out"
-        className="round lit"
+        className="round lit c-loop"
         x={74}
         y={22}
         on={s.looping}
@@ -124,7 +153,7 @@ export function DeckSurface({
       </Press>
       <Press
         label="4 beat loop, or leave the loop"
-        className="round"
+        className="round c-loop"
         x={124}
         y={22}
         on={s.looping}
@@ -135,7 +164,7 @@ export function DeckSurface({
       </Press>
       <Press
         label="Halve the loop"
-        className="round"
+        className="round c-loop"
         x={278}
         y={22}
         onDown={() => perf.loopScale(deck, 0.5)}
@@ -146,7 +175,7 @@ export function DeckSurface({
       </Press>
       <Press
         label="Double the loop"
-        className="round"
+        className="round c-loop"
         x={322}
         y={22}
         onDown={() => perf.loopScale(deck, 2)}
@@ -236,6 +265,7 @@ export function DeckSurface({
           className="mode"
           x={PAD_X + i * PAD_STEP}
           y={284}
+          style={tint(MODE_VAR[mode])}
           on={d.padMode === mode}
           onDown={() => perf.setPadMode(deck, mode)}
         >
@@ -251,9 +281,10 @@ export function DeckSurface({
           <Press
             key={i}
             label={p.name}
-            className="pad"
+            className={`pad ${p.look}${d.pressedPads.has(i) ? ' held' : ''}`}
             x={PAD_X + (i % 4) * PAD_STEP}
             y={i < 4 ? 308 : 366}
+            style={{ '--c': p.color } as React.CSSProperties}
             on={p.on}
             onDown={() => perf.pad(deck, d.padMode, i, true)}
             onUp={() => perf.pad(deck, d.padMode, i, false)}

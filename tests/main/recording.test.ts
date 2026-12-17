@@ -1,4 +1,4 @@
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'fs'
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
 import { afterEach, beforeEach, expect, test } from 'vitest'
@@ -95,5 +95,8 @@ test('carries on in a new file at the size limit or when the sound card changes 
 })
 
 test('says so when the folder cannot be made', () => {
-  expect(new Recording('/dev/null/nope').start(at)).toBe('cannot-write')
+  // A folder inside a file cannot be made on any system. (/dev/null/nope can, on Windows.)
+  const file = join(dir, 'a-file')
+  writeFileSync(file, '')
+  expect(new Recording(join(file, 'nope')).start(at)).toBe('cannot-write')
 })

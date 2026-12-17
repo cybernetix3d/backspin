@@ -11,7 +11,7 @@ import { Flx4Decoder } from '../../controller/flx4'
 import { MidiLink } from '../../controller/midi'
 import { MixerState } from '../../controller/mixer'
 import { PADS, Performance, type HotCues } from '../../controller/performance'
-import type { DeckId, OutputInfo } from '../../shared/types'
+import type { DeckId, HotCue, OutputInfo } from '../../shared/types'
 import { Recorder } from './recorder'
 import { Layout } from './layout'
 import { LibraryStore } from './library'
@@ -24,16 +24,32 @@ const MIXER_KEY = 'mixer-positions'
 const MIXER_SAVE_MS = 500
 const HOT_CUES_KEY = 'hot-cues:'
 
-function savedHotCues(path: string): HotCues {
-  const none = Array<number | null>(PADS).fill(null)
+const NO_HOT_CUES: HotCues = Array<null>(PADS).fill(null)
+
+/**
+ * Hot cues set or changed in Backspin, or null if there are none for this file. They win
+ * over rekordbox's. Older saves hold only the times.
+ */
+function savedHotCues(path: string): HotCues | null {
+  const text = localStorage.getItem(HOT_CUES_KEY + path)
+  if (text === null) return null
   try {
-    const saved: unknown = JSON.parse(localStorage.getItem(HOT_CUES_KEY + path) ?? '[]')
-    if (!Array.isArray(saved)) return none
-    return none.map((_, i) =>
-      typeof saved[i] === 'number' && saved[i] >= 0 ? (saved[i] as number) : null
-    )
+    const saved: unknown = JSON.parse(text)
+    if (!Array.isArray(saved)) return null
+    return NO_HOT_CUES.map((_, i): HotCue | null => {
+      const c: unknown = saved[i]
+      if (typeof c === 'number') return c >= 0 ? { sec: c, color: null, name: '' } : null
+      if (typeof c !== 'object' || c === null) return null
+      const { sec, color, name } = c as Partial<HotCue>
+      if (typeof sec !== 'number' || !(sec >= 0)) return null
+      return {
+        sec,
+        color: typeof color === 'string' ? color : null,
+        name: typeof name === 'string' ? name : ''
+      }
+    })
   } catch {
-    return none
+    return null
   }
 }
 
@@ -139,6 +155,8 @@ export class Session {
   private readonly listeners = new Set<() => void>()
   private readonly loadToken = [0, 0]
   private readonly previous: (DeckTrack | null)[] = [null, null]
+  /** The hot cues that went with `previous`, to put back if the load is refused. */
+  private readonly previousCues: HotCues[] = [NO_HOT_CUES, NO_HOT_CUES]
   private readonly noticeTimer: (ReturnType<typeof setTimeout> | null)[] = [null, null]
   private readonly peaksWorker = new PeaksWorker()
   private readonly peaksWaiting = new Map<
@@ -192,11 +210,7 @@ export class Session {
       // The deck started playing while the file was being read.
       const track = session.previous[deck]
       session.patchDeck(deck, { track })
-      session.perf.trackLoaded(
-        deck,
-        track?.grid ?? null,
-        track === null ? [] : savedHotCues(track.path)
-      )
+      session.perf.trackLoaded(deck, track?.grid ?? null, session.previousCues[deck])
       session.notify(deck, NOTICES.playing)
     })
     await session.connectController(controllerName)
@@ -296,6 +310,8 @@ export class Session {
       this.notify(deck, message)
     }
 
+    // What rekordbox knew about the track, if it was imported. Asked for while the file is read.
+    const fromRekordbox = window.api.library.rekordboxCues(path).catch(() => null)
     let bytes: ArrayBuffer
     try {
       bytes = await window.api.readFile(path)
@@ -315,24 +331,34 @@ export class Session {
     } catch {
       return fail(NOTICES.unreadable)
     }
+    const rb = await fromRekordbox
     if (token !== this.loadToken[deck]) return // a newer load took over
     if (this.refuseIfPlaying(deck)) {
       this.patchDeck(deck, { loading: false })
       return
     }
     this.previous[deck] = this.view.decks[deck].track
+    this.previousCues[deck] = this.perf.decks[deck].hotCues.slice()
     this.engine.send({
       type: 'load',
       deck,
       channels: peaks.channels,
       sampleRate: decoded.sampleRate
     })
-    this.perf.trackLoaded(deck, peaks.grid, savedHotCues(path))
+    // rekordbox's grid wins: it may have been corrected there.
+    const grid =
+      rb !== null && rb.bpm !== null && rb.firstBeatSec !== null
+        ? { bpm: rb.bpm, firstBeatSec: rb.firstBeatSec }
+        : peaks.grid
+    this.perf.trackLoaded(deck, grid, savedHotCues(path) ?? rb?.hotCues ?? NO_HOT_CUES)
+    // Like a CDJ with Auto Cue: start at the first memory cue.
+    const memory = rb?.memoryCues[0]
+    if (memory !== undefined) this.engine.send({ type: 'setCue', deck, seconds: memory })
     this.patchDeck(deck, {
       loading: false,
       track: {
         path,
-        grid: peaks.grid,
+        grid,
         key: known?.key ?? peaks.key,
         ...splitName(path),
         durationSec: decoded.durationSec,

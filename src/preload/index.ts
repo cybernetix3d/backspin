@@ -1,6 +1,12 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
 import type { StartResult } from '../main/recording'
-import type { Analysis, LibraryChange, LibraryContents } from '../shared/library'
+import type {
+  Analysis,
+  ImportResult,
+  LibraryChange,
+  LibraryContents,
+  RekordboxCues
+} from '../shared/library'
 
 const api = {
   pickAudioFiles: (): Promise<string[]> => ipcRenderer.invoke('pickAudioFiles'),
@@ -20,6 +26,11 @@ const api = {
     scan: (): Promise<void> => ipcRenderer.invoke('library:scan'),
     saveAnalysis: (path: string, version: string, analysis: Analysis): Promise<boolean> =>
       ipcRenderer.invoke('library:saveAnalysis', path, version, analysis),
+    /** Without a path, asks for the file. Null when the dialog was cancelled. */
+    importRekordbox: (path?: string): Promise<ImportResult | { error: string } | null> =>
+      ipcRenderer.invoke('library:importRekordbox', path),
+    rekordboxCues: (path: string): Promise<RekordboxCues | null> =>
+      ipcRenderer.invoke('library:rekordboxCues', path),
     onChange: (cb: (change: LibraryChange) => void): void => {
       ipcRenderer.on('library:changed', (_event, change: LibraryChange) => cb(change))
     }

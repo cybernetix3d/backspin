@@ -107,6 +107,9 @@ export class Bindings {
       case 'fxDeck':
         this.perf.fxDeck(ev.deck, ev.on)
         return
+      case 'fxToggle':
+        this.perf.fxPress(ev.down)
+        return
       case 'browseTurn':
         this.onBrowse(ev.ticks)
         return
@@ -138,8 +141,6 @@ export class Bindings {
         return perf.loopScale(ev.deck, ev.by)
       case 'padMode':
         return perf.setPadMode(ev.deck, ev.mode)
-      case 'fxToggle':
-        return perf.fxToggle()
       case 'fxSelect':
         return perf.fxSelect(ev.step)
       case 'fxBeats':

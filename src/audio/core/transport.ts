@@ -166,12 +166,35 @@ export class DeckTransport {
         this.leaveLoopIfOutside()
         return
       case 'hotCue': {
-        const to = cmd.seconds * this.srcRate
+        let to = cmd.seconds * this.srcRate
         if (!(to >= 0 && to < this.length)) return
+        const grid = cmd.grid
+        if (this.playing && grid !== undefined && grid.beatSec > 0) {
+          // Land at the same point in the beat as now, so the jump stays in time.
+          const phase = (sec: number): number => (sec - grid.firstBeatSec) / grid.beatSec
+          const apart = phase(this.pos / this.srcRate) - phase(cmd.seconds)
+          const beat = grid.beatSec * this.srcRate
+          to += (apart - Math.round(apart)) * beat
+          if (to < 0) to += beat
+          if (!(to < this.length)) return
+        }
         this.jump(to)
         this.leaveLoopIfOutside()
+        if (cmd.gate === true && !this.playing) {
+          // Plays while the pad is held; cueUp returns here. The cue point follows, as on a CDJ.
+          this.cue = to
+          this.cueHold = true
+          return
+        }
         this.cueHold = false
         this.playing = true
+        return
+      }
+      case 'setCue': {
+        const to = cmd.seconds * this.srcRate
+        if (this.playing || this.cueHold || !(to >= 0 && to < this.length)) return
+        this.jump(to)
+        this.cue = to
         return
       }
       case 'loop': {

@@ -1,5 +1,8 @@
 /* Design tokens. Colours follow the DDJ-FLX4 itself (Tim's request, 2026-12-16): charcoal,
-   white markings, and one orange for anything lit. They replace docs/design/mockup.html's.
+   white markings, and orange for cue. They replace docs/design/mockup.html's.
+   2026-12-17, Tim: more colour. Each kind of action has one colour everywhere (sync blue,
+   loops yellow, beat jump teal, effects violet, play green, cue orange), and each hot cue
+   A-H has its own, as in rekordbox, on its pad and its flag on the waveform.
    All interface styling uses these; do not hard-code colours or fonts elsewhere. */
 
 @font-face {
@@ -33,6 +36,22 @@
   --accent-ink: #201103;
   --accent-tint: rgba(245, 154, 62, 0.16);
   --accent-dim: #8a5a2b;
+
+  /* One colour per kind of action. Filled buttons put --accent-ink text on them. */
+  --sync: #5aa2ff;
+  --loop: #f5c842;
+  --jump: #33cdb8;
+  --fx: #a47cff;
+
+  /* Hot cues A to H */
+  --hc-a: #ff5468;
+  --hc-b: #ff8a3d;
+  --hc-c: #f5d142;
+  --hc-d: #7ad35a;
+  --hc-e: #33cdb8;
+  --hc-f: #4b9bff;
+  --hc-g: #9d7bff;
+  --hc-h: #f064c8;
 
   /* Play symbol and level lights */
   --green: #b4cf45;

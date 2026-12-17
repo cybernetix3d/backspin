@@ -16,6 +16,7 @@ import {
   type LibraryChange,
   type LibraryFolder,
   type LibraryTrack,
+  type Playlist,
   type Sort,
   type SortKey
 } from '../../shared/library'
@@ -37,11 +38,31 @@ const SORT_KEYS: SortKey[] = [
   'addedAt'
 ]
 
+/** A line in the playlist list: a playlist, or a folder of them that can be opened. */
+export interface PlaylistRow {
+  id: number
+  name: string
+  depth: number
+  folder: boolean
+  open: boolean
+  count: number
+}
+
 export interface LibraryView {
   folders: FolderRow[]
+  playlists: PlaylistRow[]
   total: number
   /** The folder being looked at, or null for all tracks. */
   folder: string | null
+  /** The playlist being looked at, or null. Then `folder` is null too. */
+  playlist: number | null
+  /** In a playlist: true while it is in its own order, before a column is clicked. */
+  inOrder: boolean
+  /** Each row's place in the playlist, from 1, when a playlist is open. */
+  numbers: Map<string, number> | null
+  importing: boolean
+  /** What the last import did, or why it failed. */
+  importNote: string | null
   query: string
   sort: Sort
   /** What the list shows, in order. */
@@ -66,8 +87,14 @@ function savedSort(): Sort {
 export class LibraryStore {
   view: LibraryView = {
     folders: [],
+    playlists: [],
     total: 0,
     folder: null,
+    playlist: null,
+    inOrder: true,
+    numbers: null,
+    importing: false,
+    importNote: null,
     query: '',
     sort: savedSort(),
     rows: [],
@@ -82,6 +109,10 @@ export class LibraryStore {
   private readonly covers = new Map<string, Promise<string | null>>()
   private readonly texts = new Map<string, string>()
   private roots: LibraryFolder[] = []
+  private lists: Playlist[] = []
+  /** Tracks in playlists whose files are not here. Shown in playlists only. */
+  private readonly missing = new Map<string, LibraryTrack>()
+  private readonly openLists = new Set<number>()
   private sorted: LibraryTrack[] | null = null
   private readonly listeners = new Set<() => void>()
   private redraw = 0
@@ -95,8 +126,8 @@ export class LibraryStore {
 
   async start(): Promise<void> {
     window.api.library.onChange((change) => this.apply(change))
-    const { folders, tracks } = await window.api.library.contents()
-    this.apply({ folders, tracks })
+    const { folders, tracks, playlists, missing } = await window.api.library.contents()
+    this.apply({ folders, tracks, playlists, missing })
     void window.api.library.scan()
   }
 
@@ -117,7 +148,7 @@ export class LibraryStore {
     return cover
   }
   track(path: string): LibraryTrack | undefined {
-    return this.tracks.get(path)
+    return this.tracks.get(path) ?? this.missing.get(path)
   }
 
   // ---- what is shown ----
@@ -126,14 +157,50 @@ export class LibraryStore {
     this.update({ query })
   }
   openFolder(folder: string | null): void {
-    this.update({ folder })
+    this.update({ folder, playlist: null })
+  }
+  /** Opens a playlist, or opens and closes a folder of them. */
+  openPlaylist(id: number): void {
+    const list = this.lists.find((p) => p.id === id)
+    if (list === undefined) return
+    if (list.folder) {
+      if (!this.openLists.delete(id)) this.openLists.add(id)
+      this.update()
+    } else this.update({ playlist: id, folder: null, inOrder: true })
+  }
+  /** Back to the playlist's own order. */
+  playlistOrder(): void {
+    this.update({ inOrder: true })
   }
   sortBy(key: SortKey): void {
-    const { sort } = this.view
-    const next = { key, down: sort.key === key ? !sort.down : key === 'addedAt' }
+    const { sort, playlist, inOrder } = this.view
+    // In a playlist the first click on a column sorts by it as it was last sorted.
+    const keep = playlist !== null && inOrder && sort.key === key
+    const next = keep ? sort : { key, down: sort.key === key ? !sort.down : key === 'addedAt' }
     localStorage.setItem(SORT_KEY, JSON.stringify(next))
     this.sorted = null
-    this.update({ sort: next })
+    this.update({ sort: next, inOrder: false })
+  }
+  /** Asks for a rekordbox collection export, or takes the one given, and brings it in. */
+  async importRekordbox(path?: string): Promise<void> {
+    if (this.view.importing) return
+    this.patch({ importing: true, importNote: null })
+    const result = await window.api.library
+      .importRekordbox(path)
+      .catch(() => ({ error: 'Could not read that file' }))
+    let note: string | null = null
+    if (result !== null && 'error' in result) note = result.error
+    else if (result !== null) {
+      const away = result.tracks - result.found
+      note =
+        `${plural(result.playlists, 'playlist')} and ${plural(result.tracks, 'track')}` +
+        ` with ${plural(result.hotCues, 'hot cue')}.` +
+        (away > 0 ? ` ${plural(away, 'file')} not found on this computer.` : '') +
+        (result.tempoChanges > 0
+          ? ` ${plural(result.tempoChanges, 'track')} change tempo part way: Backspin finds their beat itself.`
+          : '')
+    }
+    this.patch({ importing: false, importNote: note })
   }
   choose(path: string): void {
     this.patch({ chosen: path })
@@ -170,23 +237,73 @@ export class LibraryStore {
     const all = (this.sorted ??= sortTracks([...this.tracks.values()], next.sort))
     const matches = matcher(next.query)
     const { folder } = next
-    const rows = all.filter(
-      (t) => (folder === null || isInside(t.path, folder)) && matches(this.texts.get(t.path) ?? '')
-    )
+    const list = this.lists.find((p) => p.id === next.playlist && !p.folder)
+    if (list === undefined) next.playlist = null
+    let rows: LibraryTrack[]
+    let numbers: Map<string, number> | null = null
+    if (list !== undefined) {
+      // In playlist order. A track that is in it twice is shown once, at its first place.
+      numbers = new Map()
+      const inList: LibraryTrack[] = []
+      for (const path of list.tracks) {
+        const t = this.track(path)
+        if (t === undefined || numbers.has(path)) continue
+        numbers.set(path, numbers.size + 1)
+        inList.push(t)
+      }
+      rows = (next.inOrder ? inList : sortTracks(inList, next.sort)).filter((t) =>
+        matches(this.texts.get(t.path) ?? '')
+      )
+    } else {
+      rows = all.filter(
+        (t) =>
+          (folder === null || isInside(t.path, folder)) && matches(this.texts.get(t.path) ?? '')
+      )
+    }
     let waiting = 0
     for (const t of all) if (t.status === 'new' && !this.skipped.has(t.path + t.version)) waiting++
     this.patch({
       ...part,
       rows,
       waiting,
+      playlist: next.playlist,
+      numbers,
       total: all.length,
       folders: folderRows(this.roots, all, folder),
+      playlists: this.playlistRows(),
       chosen: rows.some((t) => t.path === next.chosen) ? next.chosen : null
     })
   }
 
+  /** The playlist tree, with folders open where they were opened. */
+  private playlistRows(): PlaylistRow[] {
+    const rows: PlaylistRow[] = []
+    const add = (parent: number | null, depth: number): void => {
+      for (const p of this.lists) {
+        if (p.parent !== parent) continue
+        const open = this.openLists.has(p.id)
+        const count = p.folder
+          ? this.lists.filter((c) => c.parent === p.id).length
+          : new Set(p.tracks).size
+        rows.push({ id: p.id, name: p.name, depth, folder: p.folder, open, count })
+        if (p.folder && open) add(p.id, depth + 1)
+      }
+    }
+    add(null, 0)
+    return rows
+  }
+
   private apply(change: LibraryChange): void {
     if (change.folders !== undefined) this.roots = change.folders
+    if (change.playlists !== undefined) this.lists = change.playlists
+    if (change.missing !== undefined) {
+      for (const path of this.missing.keys()) if (!this.tracks.has(path)) this.texts.delete(path)
+      this.missing.clear()
+      for (const t of change.missing) {
+        this.missing.set(t.path, t)
+        if (!this.tracks.has(t.path)) this.texts.set(t.path, searchText(t))
+      }
+    }
     for (const t of change.tracks ?? []) {
       if (this.tracks.get(t.path)?.version !== t.version) this.dropCover(t.path)
       this.tracks.set(t.path, t)
@@ -236,8 +353,10 @@ export class LibraryStore {
         (await window.api.library
           .saveAnalysis(track.path, track.version, result)
           .catch(() => false))
-      // The saved track comes back through apply(); until then, do not pick it again.
-      if (saved && result !== null) this.tracks.set(track.path, { ...track, ...result })
+      // The saved track comes back through apply(), with rekordbox's tempo and key on top.
+      // If it has not yet, mark it done so it is not picked again; never overwrite what came back.
+      if (saved && result !== null && this.tracks.get(track.path) === track)
+        this.tracks.set(track.path, { ...track, ...result })
       else this.skipped.add(track.path + track.version)
       await rest()
     }
@@ -297,3 +416,6 @@ export class LibraryStore {
 function rest(): Promise<void> {
   return new Promise((r) => setTimeout(r, ANALYSIS_REST_MS))
 }
+
+const plural = (n: number, word: string): string =>
+  `${n.toLocaleString()} ${word}${n === 1 ? '' : 's'}`

@@ -1,9 +1,9 @@
 import { beforeEach, describe, expect, test } from 'vitest'
 import { MixerState } from '../../src/controller/mixer'
-import { Performance } from '../../src/controller/performance'
+import { FX_HOLD_MS, Performance } from '../../src/controller/performance'
 import type { DeckState, EngineCommand, EngineState } from '../../src/shared/types'
 
-const none = Array<number | null>(8).fill(null)
+const none = Array<null>(8).fill(null)
 const deck = (over: Partial<DeckState> = {}): DeckState => ({
   loaded: true, playing: true, positionSec: 10, durationSec: 300, cueSec: 0, rate: 1,
   scratching: false, looping: false, loopStartSec: 0, loopEndSec: 0, level: 0, ...over
@@ -72,7 +72,7 @@ describe('Beat Sync', () => {
 describe('pads and loops', () => {
   test('an empty hot cue pad saves the nearest beat, a full one jumps, shift clears', () => {
     const saves: unknown[] = []
-    p.onHotCues = (d, cues) => saves.push([d, cues[2]])
+    p.onHotCues = (d, cues) => saves.push([d, cues[2]?.sec])
     p.onState(st({ positionSec: 10.1 }))
     p.pad(0, 'hotcue', 2, true)
     expect(saves).toEqual([[0, 10]])
@@ -82,10 +82,30 @@ describe('pads and loops', () => {
     expect(p.decks[0].hotCues[2]).toBeNull()
   })
 
+  test('a full hot cue on a stopped deck plays only while held (Gate when paused)', () => {
+    p.onState(st({ playing: false, positionSec: 10.1 }))
+    p.pad(0, 'hotcue', 0, true) // saves
+    p.pad(0, 'hotcue', 0, false)
+    expect(last('cueUp', 0)).toBeUndefined()
+    p.pad(0, 'hotcue', 0, true)
+    expect(last('hotCue')).toMatchObject({ seconds: 10.1, gate: true })
+    p.pad(0, 'hotcue', 0, false)
+    expect(last('cueUp', 0)).toBeDefined()
+  })
+
+  test('a full hot cue on a playing deck jumps in time and keeps playing', () => {
+    p.onState(st({ positionSec: 10.1 }))
+    p.pad(0, 'hotcue', 1, true)
+    p.pad(0, 'hotcue', 1, true)
+    expect(last('hotCue')).toMatchObject({ gate: false, grid: { firstBeatSec: 0, beatSec: 0.5 } })
+    p.pad(0, 'hotcue', 1, false)
+    expect(last('cueUp', 0)).toBeUndefined()
+  })
+
   test('a stopped deck saves its exact spot', () => {
     p.onState(st({ playing: false, positionSec: 10.1 }))
     p.pad(0, 'hotcue', 0, true)
-    expect(p.decks[0].hotCues[0]).toBe(10.1)
+    expect(p.decks[0].hotCues[0]).toEqual({ sec: 10.1, color: null, name: '' })
   })
 
   test('beat jump, beat loop and loop halving count in beats', () => {
@@ -113,6 +133,30 @@ describe('effects and Smart buttons', () => {
     p.pad(0, 'padfx', 3, false)
     expect(last('fx', 0).fx.kind).toBe('echo')
     p.fxToggle()
+    expect(last('fx', 0).fx.kind).toBeNull()
+  })
+
+  test('letting go of the newest pad FX falls back to one still held', () => {
+    p.pad(0, 'padfx', 3, true)
+    p.pad(0, 'padfx', 6, true)
+    expect(last('fx', 0).fx.kind).toBe('flanger')
+    p.pad(0, 'padfx', 6, false)
+    expect(last('fx', 0).fx.kind).toBe('reverb')
+    p.pad(0, 'padfx', 3, false)
+    expect(last('fx', 0).fx.kind).toBeNull()
+  })
+
+  test('Beat FX ON: a tap latches, a hold works only while held', () => {
+    p.fxPress(true, 1000)
+    p.fxPress(false, 1100)
+    expect(p.fx.on).toBe(true)
+    p.fxPress(true, 2000)
+    p.fxPress(false, 2100)
+    expect(p.fx.on).toBe(false)
+    p.fxPress(true, 3000)
+    expect(last('fx', 0).fx.kind).toBe('echo')
+    p.fxPress(false, 3000 + FX_HOLD_MS)
+    expect(p.fx.on).toBe(false)
     expect(last('fx', 0).fx.kind).toBeNull()
   })
 

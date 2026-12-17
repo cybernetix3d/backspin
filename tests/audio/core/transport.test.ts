@@ -332,4 +332,50 @@ describe('loops and hot cues', () => {
     expect(t.state().playing).toBe(true)
     expect(t.state().positionSec).toBeCloseTo(0.5, 6)
   })
+
+  test('setCue moves a stopped deck and its cue point, and leaves a playing one alone', () => {
+    const t = loaded()
+    t.apply({ type: 'setCue', deck, seconds: 0.4 })
+    expect(t.state().positionSec).toBeCloseTo(0.4, 6)
+    expect(t.state().cueSec).toBeCloseTo(0.4, 6)
+    t.apply({ type: 'play', deck })
+    t.apply({ type: 'setCue', deck, seconds: 0.1 })
+    expect(t.state().cueSec).toBeCloseTo(0.4, 6)
+  })
+
+  test('a gated hot cue plays while held, then goes back to it and stops', () => {
+    const t = loaded()
+    t.apply({ type: 'hotCue', deck, seconds: 0.5, gate: true })
+    expect(t.state().playing).toBe(false)
+    expect(t.state().cueSec).toBeCloseTo(0.5, 6)
+    run(t, 10)
+    expect(t.state().positionSec).toBeGreaterThan(0.52)
+    t.apply({ type: 'cueUp', deck })
+    expect(t.state().positionSec).toBeCloseTo(0.5, 6)
+    run(t, 10)
+    expect(t.state().positionSec).toBeCloseTo(0.5, 6)
+  })
+
+  test('pressing play during a gated hot cue keeps it playing', () => {
+    const t = loaded()
+    t.apply({ type: 'hotCue', deck, seconds: 0.5, gate: true })
+    t.apply({ type: 'play', deck })
+    t.apply({ type: 'cueUp', deck })
+    run(t, 10)
+    expect(t.state().playing).toBe(true)
+    expect(t.state().positionSec).toBeGreaterThan(0.52)
+  })
+
+  test('a hot cue on a playing deck keeps its place in the beat', () => {
+    const t = loaded()
+    t.apply({ type: 'seek', deck, seconds: 0.33 })
+    t.apply({ type: 'play', deck })
+    // Beats every 0.1 s: 0.33 is 0.3 into a beat, so a cue at 0.6 lands at 0.63.
+    t.apply({ type: 'hotCue', deck, seconds: 0.6, grid: { firstBeatSec: 0, beatSec: 0.1 } })
+    expect(t.state().positionSec).toBeCloseTo(0.63, 6)
+    // 0.08 into a beat is nearer the next one: land just before the cue.
+    t.apply({ type: 'seek', deck, seconds: 0.18 })
+    t.apply({ type: 'hotCue', deck, seconds: 0.6, grid: { firstBeatSec: 0, beatSec: 0.1 } })
+    expect(t.state().positionSec).toBeCloseTo(0.58, 6)
+  })
 })

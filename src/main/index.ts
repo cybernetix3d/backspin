@@ -14,7 +14,8 @@ import { basename, extname, join } from 'path'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import { parseFile } from 'music-metadata'
 import { parseKey } from '../shared/key'
-import type { Analysis } from '../shared/library'
+import type { Analysis, ImportResult } from '../shared/library'
+import { parseRekordboxXml } from '../shared/rekordbox'
 import { AUDIO_EXTENSIONS } from '../shared/types'
 import { isAudioPath, Library, type Tags } from './library'
 import { Recording } from './recording'
@@ -81,6 +82,39 @@ function startLibrary(): void {
     'library:saveAnalysis',
     (_event, path: unknown, version: unknown, analysis: Analysis) =>
       library.saveAnalysis(String(path), String(version), analysis)
+  )
+  // A rekordbox collection export: chosen in a dialog, or dropped on the library.
+  ipcMain.handle(
+    'library:importRekordbox',
+    async (_event, given: unknown): Promise<ImportResult | { error: string } | null> => {
+      let path = typeof given === 'string' ? given : null
+      if (path === null) {
+        const result = await dialog.showOpenDialog({
+          title: 'Import from rekordbox',
+          message: 'In rekordbox: File > Export Collection in xml format',
+          filters: [{ name: 'rekordbox collection', extensions: ['xml'] }],
+          properties: ['openFile']
+        })
+        if (result.canceled || result.filePaths.length === 0) return null
+        path = result.filePaths[0]
+      }
+      if (extname(path).toLowerCase() !== '.xml') return { error: 'That is not an XML file' }
+      try {
+        const text = await readFile(path, 'utf8')
+        return await library.importRekordbox(parseRekordboxXml(text, process.platform === 'win32'))
+      } catch (err) {
+        console.error('[library] rekordbox import failed:', err)
+        return {
+          error:
+            err instanceof Error && err.message.startsWith('Not a rekordbox')
+              ? 'That file is not a rekordbox collection export'
+              : 'Could not read that file'
+        }
+      }
+    }
+  )
+  ipcMain.handle('library:rekordboxCues', (_event, path: unknown) =>
+    library.rekordboxCues(String(path))
   )
   app.on('will-quit', () => library.close())
 }

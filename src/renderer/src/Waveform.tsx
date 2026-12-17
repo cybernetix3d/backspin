@@ -4,6 +4,7 @@ import { drawBands } from './bandsDraw'
 import { useDeckDrop } from './drop'
 import type { DeckTrack, Session } from './session'
 import { cssVar, fitCanvas, livePosition, useFrame } from './useFrame'
+import { hotCueVar } from './palette'
 
 /** Seconds of playing time shown across the scrolling waveform. */
 const ZOOM_SECONDS = 8
@@ -18,15 +19,16 @@ interface Props {
 /** The big scrolling waveform: the track moves under a fixed centre playhead. */
 export function ZoomWave({ session, deck, track }: Props): React.JSX.Element {
   const canvasRef = useRef<HTMLCanvasElement>(null)
-  const colors = useRef({ accent: '', ink: '', text: '' })
+  const colors = useRef({ loop: '', ink: '', text: '', cues: [] as string[] })
   const letter = deck === 0 ? 'a' : 'b'
   const { dropping, dropProps } = useDeckDrop(session, deck)
 
   useEffect(() => {
     colors.current = {
-      accent: cssVar('--accent'),
+      loop: cssVar('--loop'),
       ink: cssVar('--accent-ink'),
-      text: cssVar('--text')
+      text: cssVar('--text'),
+      cues: Array.from({ length: 8 }, (_, i) => cssVar(hotCueVar(i)))
     }
   }, [])
 
@@ -40,7 +42,7 @@ export function ZoomWave({ session, deck, track }: Props): React.JSX.Element {
     const pos = track === null ? 0 : livePosition(s, session.engine.stateAt, now)
     const was = last.current
     const cues = session.perf.decks[deck].hotCues
-    const marks = `${cues.join()} ${s.looping} ${s.loopStartSec} ${s.loopEndSec}`
+    const marks = `${JSON.stringify(cues)} ${s.looping} ${s.loopStartSec} ${s.loopEndSec}`
     if (
       !resized &&
       was.marks === marks &&
@@ -75,8 +77,8 @@ export function ZoomWave({ session, deck, track }: Props): React.JSX.Element {
     const lastBucket = Math.min(zoom.low.length - 1, Math.ceil((t0 + span) * bucketsPerSec))
 
     if (s.looping) {
-      g.fillStyle = colors.current.accent
-      g.globalAlpha = 0.25
+      g.fillStyle = colors.current.loop
+      g.globalAlpha = 0.22
       g.fillRect((s.loopStartSec - t0) * pxPerSec, 0, (s.loopEndSec - s.loopStartSec) * pxPerSec, h)
       g.globalAlpha = 1
     }
@@ -111,12 +113,19 @@ export function ZoomWave({ session, deck, track }: Props): React.JSX.Element {
     g.textBaseline = 'middle'
     cues.forEach((at, i) => {
       if (at === null) return
-      g.fillStyle = colors.current.accent
-      const x = line(at, 2)
+      // rekordbox's colour for the cue if it came with one
+      g.fillStyle = at.color ?? colors.current.cues[i]
+      const x = line(at.sec, 2)
       if (x < -20 * dpr || x > w) return
       g.fillRect(x, 0, 14 * dpr, 14 * dpr)
       g.fillStyle = colors.current.ink
       g.fillText('ABCDEFGH'[i], x + 7 * dpr, 7.5 * dpr)
+      if (at.name !== '') {
+        g.textAlign = 'left'
+        g.fillStyle = colors.current.text
+        g.fillText(at.name, x + 18 * dpr, 7.5 * dpr)
+        g.textAlign = 'center'
+      }
     })
 
     // The cue point

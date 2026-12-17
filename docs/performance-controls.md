@@ -8,11 +8,24 @@ faders and jogs only show the hardware.
 ## How they behave
 
 - **Beat Sync** matches tempo and lines the beats up, then follows the other deck's tempo. It lines up beats, not bars. After sync is turned off the tempo fader does nothing until it is moved across the current tempo.
-- **Hot cues:** an empty pad saves the spot (nearest beat while playing), a full one jumps there and plays. Shift+pad or right-click clears it. Saved per file on this computer.
-- **Pad FX** play while held. **Beat FX:** Echo, Reverb, Flanger, Trans.
+- **Hot cues** (as rekordbox, with "Gate when paused" on): an empty pad saves the spot (nearest beat while playing).
+  A full pad on a playing deck jumps there and keeps playing, landing at the same point in the beat so the mix
+  stays in time. On a stopped deck it plays only while the pad is held, then goes back to the hot cue and stops;
+  press Play while holding to keep it playing. The cue point moves to that hot cue, as on a CDJ.
+  Shift+pad or right-click clears it. Saved per file on this computer.
+- **Pad FX** play while held. Hold two and the newest wins; let it go and the other comes back.
+- **Beat FX:** Echo, Reverb, Flanger, Trans. ON/OFF: a tap turns it on and leaves it on (tap again for off);
+  held for 0.4 s or more it is on only while held.
 - **Smart Fader** (our own version, not rekordbox's): the crossfader also glides the tempo from A's to B's and swaps the bass around the middle.
 - **Smart CFX** (our own version): turning CFX also adds echo.
 - **Keyboard:** deck A: Z cue, X play, C sync, V loop, pads 1-4 and Q-R. Deck B: . cue, / play, comma sync, M loop, pads 7-0 and U-P.
+
+## Colours (2026-12-17)
+
+One colour per kind of action, the same everywhere: cue orange, play green, sync and Smart Fader blue, loops
+yellow (buttons, beat loop pads, the loop on the waveform), beat jump teal, effects violet (pad FX, Beat FX,
+Smart CFX). Each hot cue A to H has its own colour, on its pad and on its flag on the waveform. A pad held down,
+on screen or on the controller, gets a white outline. The FLX4's own pad lights are unchanged (on or off only).
 
 ## Not built
 

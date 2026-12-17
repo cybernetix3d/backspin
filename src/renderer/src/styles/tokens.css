@@ -2,7 +2,7 @@
    white markings, and orange for cue. They replace docs/design/mockup.html's.
    2026-12-17, Tim: more colour. Each kind of action has one colour everywhere (sync blue,
    loops yellow, beat jump teal, effects violet, play green, cue orange), and each hot cue
-   A-H has its own, as in rekordbox, on its pad and its flag on the waveform.
+   A-H has its own, as in rekordbox, on its pad and its flag on the waveform. Builds are rose.
    All interface styling uses these; do not hard-code colours or fonts elsewhere. */
 
 @font-face {
@@ -42,6 +42,8 @@
   --loop: #f5c842;
   --jump: #33cdb8;
   --fx: #a47cff;
+  /* Build-ups: the BUILD pads, drop flags and the armed build on the waveforms */
+  --build: #ec6f9b;
   /* Bar starts on the waveform, as rekordbox's red grid markers */
   --bar: #ff3d50;
 

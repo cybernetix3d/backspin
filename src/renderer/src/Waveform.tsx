@@ -6,6 +6,8 @@ import type { DeckTrack, Session } from './session'
 import { cssVar, fitCanvas, livePosition, useFrame } from './useFrame'
 import { barStart, BEATS_PER_BAR, BEATS_PER_PHRASE } from '../../audio/beatgrid'
 import { hotCueVar } from './palette'
+import { drawDropFlags, dropsKey, shadeBuild } from './dropsDraw'
+import { OverviewDrops } from './OverviewDrops'
 
 /** Seconds of playing time shown across the scrolling waveform. */
 const ZOOM_SECONDS = 8
@@ -44,7 +46,8 @@ export function ZoomWave({ session, deck, track }: Props): React.JSX.Element {
     const pos = track === null ? 0 : livePosition(s, session.engine.stateAt, now)
     const was = last.current
     const cues = session.perf.decks[deck].hotCues
-    const marks = `${JSON.stringify(cues)} ${s.looping} ${s.loopStartSec} ${s.loopEndSec}`
+    const drops = session.perf.builds.view(deck)
+    const marks = `${JSON.stringify(cues)} ${s.looping} ${s.loopStartSec} ${s.loopEndSec} ${dropsKey(drops, now)}`
     if (
       !resized &&
       was.marks === marks &&
@@ -84,6 +87,7 @@ export function ZoomWave({ session, deck, track }: Props): React.JSX.Element {
       g.fillRect((s.loopStartSec - t0) * pxPerSec, 0, (s.loopEndSec - s.loopStartSec) * pxPerSec, h)
       g.globalAlpha = 1
     }
+    shadeBuild(g, drops, (sec) => (sec - t0) * pxPerSec, h)
     drawBands(g, zoom, first, lastBucket, (b) => (b / bucketsPerSec - t0) * pxPerSec)
 
     const line = (sec: number, width: number): number => {
@@ -137,6 +141,8 @@ export function ZoomWave({ session, deck, track }: Props): React.JSX.Element {
         g.textAlign = 'center'
       }
     })
+
+    drawDropFlags(g, drops, (sec) => (sec - t0) * pxPerSec, w, h, true, now)
 
     // The cue point
     const cueX = (s.cueSec - t0) * pxPerSec
@@ -224,6 +230,7 @@ export function Overview({ session, deck, track }: Props): React.JSX.Element {
       }}
     >
       <canvas ref={canvasRef} aria-hidden="true" />
+      <OverviewDrops session={session} deck={deck} track={track} />
       {track !== null ? (
         <>
           <div className="strip-played" ref={playedRef} />

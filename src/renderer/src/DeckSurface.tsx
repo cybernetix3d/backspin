@@ -2,6 +2,7 @@
 import { useRef, useState } from 'react'
 import { JUMP_BEATS, LOOP_BEATS, PAD_FX, type PadMode } from '../../controller/performance'
 import { beatsText, FX_NAMES } from '../../shared/fx'
+import { buildName } from './buildText'
 import type { DeckId } from '../../shared/types'
 import { dragClass, dragProps } from './drag'
 import { hotCueVar, MODE_VAR, tint } from './palette'
@@ -13,13 +14,17 @@ const MODES: [PadMode, string][] = [
   ['hotcue', 'HOT CUE'],
   ['padfx', 'PAD FX'],
   ['beatjump', 'BEAT JUMP'],
-  ['beatloop', 'BEAT LOOP']
+  ['beatloop', 'BEAT LOOP'],
+  ['build', 'BUILD']
 ]
 /** Long hot cue names are cut to fit on a pad. */
 const shorten = (name: string): string => (name.length > 8 ? `${name.slice(0, 7)}…` : name)
 const PAD_X = 92
 const PAD_STEP = 68
 const PAD_W = 62
+/** The mode buttons share the width of the four pad columns. */
+const MODE_STEP = (3 * PAD_STEP + PAD_W + 4) / MODES.length
+const MODE_W = MODE_STEP - 4
 const JOG = { x: 206, y: 164 }
 const TEMPO_TOP = 250
 const TEMPO_BOTTOM = 404
@@ -42,6 +47,7 @@ export function DeckSurface({
   useFrame((now) => {
     const s = session.engine.state[deck]
     const d = perf.decks[deck]
+    const build = perf.builds.view(deck)
     const angle =
       Math.round(((livePosition(s, session.engine.stateAt, now) / SECONDS_PER_TURN) % 1) * 3600) /
       10
@@ -69,6 +75,8 @@ export function DeckSurface({
         d.padMode,
         d.shift,
         d.loopIn,
+        JSON.stringify(build.armed),
+        build.building,
         d.fader01 === null,
         d.range,
         JSON.stringify(d.hotCues),
@@ -81,11 +89,21 @@ export function DeckSurface({
   const s = session.engine.state[deck]
   const d = perf.decks[deck]
   const loopPad = perf.activeLoopPad(deck)
+  const build = perf.builds.view(deck)
 
-  /** What a pad shows. `look` is 'empty' (outline only), 'tint' (coloured surface) or 'lit'. */
+  /**
+   * What a pad shows. `look` is 'empty' (outline only), 'tint' (coloured surface), 'lit', or
+   * 'armed' (blinking between the two).
+   */
   const pad = (
     i: number
-  ): { text: string; on: boolean; name: string; look: 'empty' | 'tint' | 'lit'; color: string } => {
+  ): {
+    text: string
+    on: boolean
+    name: string
+    look: 'empty' | 'tint' | 'lit' | 'armed'
+    color: string
+  } => {
     const color = `var(${MODE_VAR[d.padMode]})`
     if (d.padMode === 'hotcue') {
       const at = d.hotCues[i]
@@ -121,6 +139,21 @@ export function DeckSurface({
       const n = beatsText(LOOP_BEATS[i])
       const on = loopPad === i
       return { text: n, on, name: `Loop ${n} beats`, look: on ? 'lit' : 'tint', color }
+    }
+    if (d.padMode === 'build') {
+      const text = buildName(i)
+      const armed = build.armed?.pad === i
+      // Waiting for its start it blinks, as on the FLX4; playing it is lit.
+      const look = !armed ? 'tint' : build.building ? 'lit' : 'armed'
+      return {
+        text,
+        on: armed && build.building,
+        name: armed
+          ? `${text} is armed for the next drop. Press again to cancel`
+          : `${text}: arm a build into the next drop. Shift-click marks a drop here, or removes one`,
+        look,
+        color
+      }
     }
     const fx = PAD_FX[i]
     const text = `${FX_NAMES[fx.kind]}${fx.kind === 'reverb' ? '' : ` ${beatsText(fx.beats)}`}`
@@ -264,14 +297,14 @@ export function DeckSurface({
           key={mode}
           label={`${label} pads`}
           className="mode"
-          x={PAD_X + i * PAD_STEP}
+          x={PAD_X + i * MODE_STEP}
           y={284}
           style={tint(MODE_VAR[mode])}
           on={d.padMode === mode}
           onDown={() => perf.setPadMode(deck, mode)}
         >
-          <rect width={PAD_W} height={18} rx={4} />
-          <text className="inside" x={PAD_W / 2} y={12.3}>
+          <rect width={MODE_W} height={18} rx={4} />
+          <text className="inside" x={MODE_W / 2} y={12.3}>
             {label}
           </text>
         </Press>
@@ -287,7 +320,7 @@ export function DeckSurface({
             y={i < 4 ? 308 : 366}
             style={{ '--c': p.color } as React.CSSProperties}
             on={p.on}
-            onDown={() => perf.pad(deck, d.padMode, i, true)}
+            onDown={(shift) => perf.pad(deck, d.padMode, i, true, shift || d.shift)}
             onUp={() => perf.pad(deck, d.padMode, i, false)}
             onClear={() => d.padMode === 'hotcue' && perf.clearHotCue(deck, i)}
           >

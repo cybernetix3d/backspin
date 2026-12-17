@@ -10,7 +10,7 @@ export const MODE_VAR: Record<PadMode, string> = {
   padfx: '--fx',
   beatjump: '--jump',
   beatloop: '--loop',
-  build: '--fx'
+  build: '--build'
 }
 
 /** A style that sets the colour an element draws with (`--c` in app.css). */

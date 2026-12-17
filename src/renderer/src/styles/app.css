@@ -377,6 +377,22 @@ body {
 .strip-card .grid-shift.moved .chip.toggle {
   background: color-mix(in srgb, var(--c) 18%, transparent);
 }
+/* The armed build's countdown: outlined while it waits, filled while it plays. */
+.strip-card .chip.build-count {
+  border: 1px solid var(--c);
+  background: transparent;
+  color: var(--c);
+  font: 700 11px/1.4 var(--body);
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+}
+.strip-card .chip.build-count[hidden] {
+  display: none;
+}
+.strip-card .chip.build-count.on {
+  background: var(--c);
+  color: var(--accent-ink);
+}
 .strip-card .chip.toggle:disabled {
   opacity: 0.35;
   cursor: default;
@@ -462,6 +478,11 @@ body {
   opacity: 0.6;
   pointer-events: none;
 }
+.strip-drops {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
 .strip-head {
   position: absolute;
   top: 0;
@@ -519,6 +540,9 @@ body {
 }
 .c-fx {
   --c: var(--fx);
+}
+.c-build {
+  --c: var(--build);
 }
 .press.on circle,
 .press.on rect {
@@ -612,6 +636,32 @@ body {
 }
 .pad.empty .inside {
   fill: color-mix(in srgb, var(--c) 60%, var(--floor));
+}
+/* A BUILD pad armed and waiting for its start blinks between lit and its tonal surface. */
+.pad.armed rect {
+  fill: color-mix(in srgb, var(--c) 15%, var(--floor));
+  stroke: var(--c);
+  animation: armed-rect 1s steps(1) infinite;
+}
+.pad.armed .inside {
+  fill: var(--c);
+  animation: armed-text 1s steps(1) infinite;
+}
+@keyframes armed-rect {
+  0% {
+    fill: var(--c);
+  }
+  50% {
+    fill: color-mix(in srgb, var(--c) 15%, var(--floor));
+  }
+}
+@keyframes armed-text {
+  0% {
+    fill: var(--accent-ink);
+  }
+  50% {
+    fill: var(--c);
+  }
 }
 .pad.lit:hover rect {
   fill: color-mix(in srgb, var(--c) 82%, var(--text));

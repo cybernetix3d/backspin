@@ -443,6 +443,35 @@ body {
   color: var(--text-dim);
   font: 400 11px/1 var(--body);
 }
+/* The BPM can be clicked to type a tempo to play at. */
+.bpm-number {
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-s);
+  background: none;
+  text-align: inherit;
+  cursor: text;
+}
+.bpm-number:hover:not(:disabled) small,
+.bpm-number:focus-visible small {
+  color: var(--text);
+}
+.bpm-number:disabled {
+  cursor: default;
+}
+.bpm-number.typing input {
+  width: 3.6em;
+  padding: 0 4px;
+  border: 1px solid var(--accent);
+  border-radius: var(--r-s);
+  background: var(--ink);
+  color: var(--text);
+  font: inherit;
+  text-align: right;
+}
+.bpm-number.typing small {
+  color: var(--accent);
+}
 /*
  * The display font has no fixed-width digits, so the times get their own fixed room. Otherwise
  * the waveform between them changes width as they count, and jitters.
@@ -547,6 +576,9 @@ body {
 .c-fx {
   --c: var(--fx);
 }
+.c-key {
+  --c: var(--keyshift);
+}
 .c-build {
   --c: var(--build);
 }
@@ -554,8 +586,21 @@ body {
 .press.on rect {
   fill: var(--c);
 }
-.shift.on rect {
-  fill: var(--text);
+/* SHIFT changes what the other keys do, so it looks unlike them: an orange key with dark
+   letters, lit brighter with a light ring while it is on. */
+.surface .shift rect {
+  fill: color-mix(in srgb, var(--accent) 72%, var(--panel));
+}
+.surface .shift text {
+  fill: var(--accent-ink);
+}
+.surface .shift:hover rect {
+  fill: color-mix(in srgb, var(--accent) 86%, var(--panel));
+}
+.surface .shift.on rect {
+  fill: var(--accent);
+  stroke: var(--text);
+  stroke-width: 2;
 }
 .press.on .inside,
 .press.on path,

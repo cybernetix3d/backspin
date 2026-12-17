@@ -5,16 +5,30 @@ import { faderToRate, type TempoRange } from '../audio/core/tempo'
 import { shiftGrid, type BeatGrid } from '../audio/beatgrid'
 import { fromCentre } from '../audio/core/curves'
 import { FX_BEATS, FX_KINDS, type FxKind, type FxSetting } from '../shared/fx'
-import type { DeckId, EngineCommand, EngineState, HotCue } from '../shared/types'
+import type { DeckId, EngineCommand, EngineState, HotCue, MemoryCue } from '../shared/types'
 import { BuildControl } from './build'
 import type { MixerState } from './mixer'
 
-export type PadMode = 'hotcue' | 'padfx' | 'beatjump' | 'beatloop' | 'build'
+export type PadMode =
+  'hotcue' | 'padfx' | 'beatjump' | 'sampler' | 'build' | 'padfx2' | 'beatloop' | 'keyshift'
 export type HotCues = (HotCue | null)[]
+
+/**
+ * The FLX4's four pad mode buttons, each with the mode it gives with SHIFT held. Our BUILD
+ * mode takes the place of the FLX4's KEYBOARD (2026-12-17, Tim chose this).
+ */
+export const MODE_KEYS: readonly (readonly [PadMode, PadMode])[] = [
+  ['hotcue', 'build'],
+  ['padfx', 'padfx2'],
+  ['beatjump', 'beatloop'],
+  ['sampler', 'keyshift']
+]
 
 export const PADS = 8
 export const JUMP_BEATS: readonly number[] = [-1, 1, -2, 2, -4, 4, -8, 8]
 export const LOOP_BEATS: readonly number[] = [0.25, 0.5, 1, 2, 4, 8, 16, 32]
+/** Semitones each KEY SHIFT pad moves the key by: up along the top row, down along the bottom. */
+export const KEY_SHIFTS: readonly number[] = [1, 2, 3, 4, -1, -2, -3, -4]
 export const PAD_FX: readonly { kind: FxKind; beats: number }[] = [
   { kind: 'echo', beats: 0.25 },
   { kind: 'echo', beats: 0.5 },
@@ -24,6 +38,17 @@ export const PAD_FX: readonly { kind: FxKind; beats: number }[] = [
   { kind: 'trans', beats: 0.5 },
   { kind: 'flanger', beats: 4 },
   { kind: 'flanger', beats: 16 }
+]
+/** PAD FX 2, with SHIFT on the PAD FX key: rolls along the top row, then brakes and more. */
+export const PAD_FX2: readonly { kind: FxKind; beats: number }[] = [
+  { kind: 'roll', beats: 0.125 },
+  { kind: 'roll', beats: 0.25 },
+  { kind: 'roll', beats: 0.5 },
+  { kind: 'roll', beats: 1 },
+  { kind: 'brake', beats: 1 },
+  { kind: 'brake', beats: 4 },
+  { kind: 'trans', beats: 0.125 },
+  { kind: 'echo', beats: 2 }
 ]
 export const TEMPO_RANGES: readonly TempoRange[] = [0.06, 0.1, 0.16, 1]
 
@@ -55,14 +80,24 @@ export interface DeckPerformance {
   shift: boolean
   /** Loop in has been pressed and loop out has not. */
   loopIn: number | null
+  /** SHIFT was clicked on screen: it stays on for the next pad or mode key, then lets go. */
+  shiftLatched: boolean
   /** Pads held down, in the order they were pressed. */
   heldPads: ReadonlySet<number>
   /** Pads held down in any mode, so the screen can show the press. */
   pressedPads: ReadonlySet<number>
   /** The hot cue pad being held on a stopped deck (Gate when paused), or null. */
   gatePad: number | null
+  /** The track's memory cues and saved loops, earliest first. */
+  memoryCues: readonly MemoryCue[]
+  /** Key lock (master tempo): the tempo changes without the key moving. */
+  keyLock: boolean
+  /** Semitones the key is moved by, -12 to 12. */
+  keyShift: number
 }
 interface DeckInternal extends DeckPerformance {
+  /** SHIFT held on the controller. `shift` is this or the on-screen latch. */
+  shiftHeld: boolean
   rate: number
   /** The fader is somewhere else than the tempo in use, until it is moved across it. */
   waiting: boolean
@@ -80,8 +115,13 @@ const newDeck = (): DeckInternal => ({
   range: 0.1,
   fader01: null,
   shift: false,
+  shiftHeld: false,
+  shiftLatched: false,
   loopIn: null,
   gatePad: null,
+  memoryCues: [],
+  keyLock: false,
+  keyShift: 0,
   rate: 1,
   waiting: false,
   heldPads: new Set(),
@@ -97,6 +137,8 @@ const nearest = (beats: number): number => beats - Math.round(beats)
 export class Performance {
   /** A deck's hot cues changed and should be saved. */
   onHotCues: (deck: DeckId, cues: HotCues) => void = () => {}
+  /** A deck's memory cues changed and should be saved. */
+  onMemoryCues: (deck: DeckId, cues: readonly MemoryCue[]) => void = () => {}
   /** The beat grid was moved by this many beats, to be kept for the track. */
   onGridShifted: (deck: DeckId, grid: BeatGrid, beats: number) => void = () => {}
 
@@ -146,6 +188,8 @@ export class Performance {
     d.grid = grid
     d.hotCues = hotCues.slice()
     d.loopIn = null
+    // Key shift belongs to the track that was playing; key lock is the deck's own setting.
+    if (d.keyShift !== 0) this.setKeyShift(deck, 0)
     this.stopSmartFader()
     if (grid === null) {
       for (const each of DECKS) {
@@ -184,8 +228,43 @@ export class Performance {
     }
   }
 
+  /** SHIFT on the controller, held or let go. */
   setShift(deck: DeckId, down: boolean): void {
-    this.own[deck].shift = down
+    const d = this.own[deck]
+    d.shiftHeld = down
+    d.shift = down || d.shiftLatched
+  }
+
+  /**
+   * The on-screen SHIFT key. A mouse cannot hold SHIFT and press a pad at once, so a click
+   * turns it on for the next pad or mode key (as a phone keyboard's shift does), and a
+   * second click turns it off again.
+   */
+  toggleShiftLatch(deck: DeckId): void {
+    const d = this.own[deck]
+    d.shiftLatched = !d.shiftLatched
+    d.shift = d.shiftHeld || d.shiftLatched
+  }
+
+  private releaseShiftLatch(deck: DeckId): void {
+    const d = this.own[deck]
+    if (!d.shiftLatched) return
+    d.shiftLatched = false
+    d.shift = d.shiftHeld
+  }
+
+  // ---- key ----
+
+  toggleKeyLock(deck: DeckId): void {
+    const d = this.own[deck]
+    d.keyLock = !d.keyLock
+    this.send({ type: 'keyLock', deck, on: d.keyLock })
+  }
+
+  setKeyShift(deck: DeckId, semitones: number): void {
+    const d = this.own[deck]
+    d.keyShift = Math.max(-12, Math.min(12, Math.round(semitones)))
+    this.send({ type: 'keyShift', deck, semitones: d.keyShift })
   }
 
   // ---- tempo and sync ----
@@ -208,6 +287,25 @@ export class Performance {
       d.waiting = false
     }
     this.setRate(deck, rate)
+  }
+
+  /**
+   * Plays at a typed tempo, such as 125. A deck that is following the master sets the
+   * master's tempo instead, and keeps following it. The tempo range widens if it has to,
+   * and the fader moves to match. Returns the deck that changed, or null without a beat grid.
+   */
+  setBpm(deck: DeckId, bpm: number): DeckId | null {
+    const target = this.follows(deck) ? other(deck) : deck
+    const d = this.own[target]
+    if (d.grid === null || !Number.isFinite(bpm) || bpm <= 0) return null
+    this.stopSmartFader()
+    const rate = Math.max(0.1, Math.min(2, bpm / d.grid.bpm))
+    const shift = Math.abs(rate - 1)
+    d.range = TEMPO_RANGES.find((r) => shift <= r + 1e-9) ?? 1
+    d.fader01 = Math.min(1, Math.max(0, (rate - 1) / (2 * d.range) + 0.5))
+    d.waiting = false
+    this.setRate(target, rate)
+    return target
   }
 
   cycleRange(deck: DeckId): void {
@@ -417,14 +515,23 @@ export class Performance {
       }
       return
     }
+    // The on-screen SHIFT counts too, whichever way the pad was pressed; it lets go here.
+    shift ||= d.shift
     this.setPadMode(deck, mode)
     d.pressedPads.add(index)
     if (!this.hasTrack(deck)) return
-    if (mode === 'padfx') {
+    if (mode === 'padfx' || mode === 'padfx2') {
       // The last pad pressed wins; letting it go falls back to one still held.
       d.heldPads.delete(index)
       d.heldPads.add(index)
       this.updateFx()
+    } else if (mode === 'keyshift') {
+      // The lit pad, or any pad with SHIFT, puts the key back.
+      const n = KEY_SHIFTS[index]
+      this.setKeyShift(deck, shift || d.keyShift === n ? 0 : n)
+    } else if (mode === 'sampler') {
+      if (shift) this.send({ type: 'sampleStop', slot: index })
+      else this.send({ type: 'samplePlay', slot: index, ...this.samplerGrid(deck) })
     } else if (mode === 'beatjump') {
       this.send({ type: 'shift', deck, seconds: JUMP_BEATS[index] * this.beatSec(deck) })
     } else if (mode === 'build') {
@@ -458,6 +565,100 @@ export class Performance {
     }
   }
 
+  /** On a playing deck with a beat grid, samples start on its next beat. */
+  private samplerGrid(deck: DeckId): {
+    grid?: { deck: DeckId; firstBeatSec: number; beatSec: number }
+  } {
+    const { grid } = this.own[deck]
+    if (grid === null || this.state?.[deck].playing !== true) return {}
+    return { grid: { deck, firstBeatSec: grid.firstBeatSec, beatSec: this.beatSec(deck) } }
+  }
+
+  // ---- memory cues ----
+
+  /** The memory cues that go with the track just loaded. */
+  setMemoryCues(deck: DeckId, cues: readonly MemoryCue[]): void {
+    this.own[deck].memoryCues = [...cues].sort((x, y) => x.sec - y.sec)
+  }
+
+  /**
+   * The MEMORY button: marks the place the deck is at (on the beat while playing, as hot
+   * cues are), or saves the loop that is playing. Returns the new cue's place in the list,
+   * or -1 if one was already there.
+   */
+  addMemoryCue(deck: DeckId): number {
+    const s = this.state?.[deck]
+    if (s === undefined || !s.loaded) return -1
+    const cue: MemoryCue = s.looping
+      ? { sec: s.loopStartSec, endSec: s.loopEndSec, name: '' }
+      : { sec: this.pressedAt(deck), endSec: null, name: '' }
+    const d = this.own[deck]
+    const near = d.memoryCues.findIndex(
+      (c) => Math.abs(c.sec - cue.sec) < 0.02 && (c.endSec === null) === (cue.endSec === null)
+    )
+    if (near >= 0) return -1
+    this.setMemoryCues(deck, [...d.memoryCues, cue])
+    this.onMemoryCues(deck, d.memoryCues)
+    return d.memoryCues.indexOf(cue)
+  }
+
+  /** CALL: goes to the memory cue before or after where the deck is. */
+  callMemoryCue(deck: DeckId, direction: -1 | 1): void {
+    const s = this.state?.[deck]
+    if (s === undefined) return
+    const list = this.own[deck].memoryCues
+    // A little slack, so CALL back from just past a cue goes to the one before it.
+    const at = s.positionSec + (direction < 0 ? -0.25 : 0.05)
+    const index =
+      direction > 0 ? list.findIndex((c) => c.sec > at) : list.findLastIndex((c) => c.sec < at)
+    if (index >= 0) this.goToMemoryCue(deck, index)
+  }
+
+  /**
+   * Goes to a memory cue. A stopped deck moves there and makes it its cue point, as a CDJ
+   * does; a playing one jumps there in time with the beat and keeps playing. A saved loop
+   * starts looping.
+   */
+  goToMemoryCue(deck: DeckId, index: number): void {
+    const cue = this.own[deck].memoryCues[index]
+    if (cue === undefined || !this.hasTrack(deck)) return
+    const playing = this.state?.[deck].playing === true
+    if (!playing) this.send({ type: 'setCue', deck, seconds: cue.sec })
+    else this.send({ type: 'hotCue', deck, seconds: cue.sec, ...this.jumpGrid(deck) })
+    if (cue.endSec !== null) {
+      this.send({ type: 'loop', deck, startSec: cue.sec, endSec: cue.endSec })
+    }
+  }
+
+  removeMemoryCue(deck: DeckId, index: number): void {
+    const d = this.own[deck]
+    if (d.memoryCues[index] === undefined) return
+    this.setMemoryCues(
+      deck,
+      d.memoryCues.filter((_, i) => i !== index)
+    )
+    this.onMemoryCues(deck, d.memoryCues)
+  }
+
+  renameMemoryCue(deck: DeckId, index: number, name: string): void {
+    const d = this.own[deck]
+    const cue = d.memoryCues[index]
+    if (cue === undefined) return
+    this.setMemoryCues(
+      deck,
+      d.memoryCues.map((c, i) => (i === index ? { ...c, name: name.trim() } : c))
+    )
+    this.onMemoryCues(deck, d.memoryCues)
+  }
+
+  /** Lets a jump keep the deck's place in the beat, when it has a grid. */
+  private jumpGrid(deck: DeckId): { grid?: { firstBeatSec: number; beatSec: number } } {
+    const { grid } = this.own[deck]
+    return grid === null
+      ? {}
+      : { grid: { firstBeatSec: grid.firstBeatSec, beatSec: 60 / grid.bpm } }
+  }
+
   clearHotCue(deck: DeckId, index: number): void {
     const d = this.own[deck]
     if (d.hotCues[index] === null) return
@@ -467,6 +668,7 @@ export class Performance {
 
   setPadMode(deck: DeckId, mode: PadMode): void {
     const d = this.own[deck]
+    this.releaseShiftLatch(deck)
     if (d.padMode === mode) return
     d.padMode = mode
     d.heldPads.clear()
@@ -567,8 +769,11 @@ export class Performance {
   /** A held pad wins over Beat FX, which wins over Smart CFX. */
   private fxFor(deck: DeckId): Pick<FxSetting, 'kind' | 'beats' | 'depth'> {
     const p = this.mixer.positions
-    const held = [...this.own[deck].heldPads].at(-1)
-    if (held !== undefined) return { ...PAD_FX[held], depth: 0.7 }
+    const d = this.own[deck]
+    const held = [...d.heldPads].at(-1)
+    if (held !== undefined) {
+      return { ...(d.padMode === 'padfx2' ? PAD_FX2 : PAD_FX)[held], depth: 0.7 }
+    }
     if (this.fx.on && this.fx.decks[deck]) {
       return { kind: FX_KINDS[this.fx.kind], beats: FX_BEATS[this.fx.beats], depth: p.fxDepth }
     }

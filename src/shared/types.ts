@@ -9,6 +9,14 @@ export interface HotCue {
   name: string
 }
 
+/** A memory cue: a marked place in the track, or a saved loop when it has an end. */
+export interface MemoryCue {
+  sec: number
+  /** Where the saved loop ends, or null for a plain memory cue. */
+  endSec: number | null
+  name: string
+}
+
 export const AUDIO_EXTENSIONS: readonly string[] = ['mp3', 'flac', 'wav', 'm4a', 'aac']
 
 export type DeckId = 0 | 1
@@ -78,7 +86,11 @@ export type EngineCommand =
    * `grid`, it starts on that deck's next beat instead of at once (quantize), unless the
    * beat is less than 30 ms away.
    */
-  | { type: 'samplePlay'; slot: number; grid?: { deck: DeckId; firstBeatSec: number; beatSec: number } }
+  | {
+      type: 'samplePlay'
+      slot: number
+      grid?: { deck: DeckId; firstBeatSec: number; beatSec: number }
+    }
   | { type: 'sampleStop'; slot: number }
   /** The sampler's level into the master, 0 to 1. */
   | { type: 'samplerVolume'; level: number }

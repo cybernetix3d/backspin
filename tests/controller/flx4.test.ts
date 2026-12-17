@@ -94,7 +94,16 @@ describe('performance controls', () => {
     expect(d([0x97, 0x02, 0x7f])).toEqual({ type: 'pad', deck: 0, mode: 'hotcue', index: 2, down: true, shift: false })
     expect(d([0x9a, 0x07, 0x7f])).toEqual({ type: 'pad', deck: 1, mode: 'hotcue', index: 7, down: true, shift: true })
     expect(d([0x99, 0x64, 0x00])).toEqual({ type: 'pad', deck: 1, mode: 'beatloop', index: 4, down: false, shift: false })
-    expect(d([0x97, 0x30, 0x7f])).toBeNull() // sampler: not built
+    expect(d([0x97, 0x30, 0x7f])).toEqual({ type: 'pad', deck: 0, mode: 'sampler', index: 0, down: true, shift: false })
+    expect(d([0x97, 0x41, 0x7f])).toMatchObject({ mode: 'build', index: 1 })
+    expect(d([0x97, 0x52, 0x7f])).toMatchObject({ mode: 'padfx2', index: 2 })
+    expect(d([0x97, 0x73, 0x7f])).toMatchObject({ mode: 'keyshift', index: 3 })
+  })
+  test('the mode buttons, and with SHIFT the modes under them', () => {
+    expect(d([0x90, 0x22, 0x7f])).toEqual({ type: 'padMode', deck: 0, mode: 'sampler', down: true })
+    expect(d([0x91, 0x69, 0x7f])).toEqual({ type: 'padMode', deck: 1, mode: 'build', down: true })
+    expect(d([0x90, 0x6b, 0x7f])).toMatchObject({ mode: 'padfx2' })
+    expect(d([0x90, 0x6f, 0x7f])).toMatchObject({ mode: 'keyshift' })
   })
   test('sync, loops and effects', () => {
     expect(d([0x91, 0x58, 0x7f])).toEqual({ type: 'sync', deck: 1, down: true })

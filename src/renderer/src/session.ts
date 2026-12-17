@@ -2,6 +2,7 @@
 // loaded on each deck. One of these exists for the life of the window.
 import { savedOutput } from './outputChoice'
 import { decodeTrack } from '../../audio/decode'
+import { SamplerSlots } from './sampler'
 import { Engine } from '../../audio/engine'
 import { shiftGrid, type BeatGrid } from '../../audio/beatgrid'
 import type { Bands } from '../../audio/bands'
@@ -177,6 +178,8 @@ export class Session {
   readonly layout = new Layout()
   readonly browse = new Browse()
   readonly recorder: Recorder
+  /** What is in the sampler's 8 slots. */
+  readonly sampler: SamplerSlots
   readonly library = new LibraryStore(() => this.view.decks.some((d) => d.loading))
 
   private readonly listeners = new Set<() => void>()
@@ -194,6 +197,7 @@ export class Session {
 
   private constructor(readonly engine: Engine) {
     this.recorder = new Recorder(engine)
+    this.sampler = new SamplerSlots(engine)
     this.perf = new Performance((cmd) => engine.send(cmd), this.mixer)
     this.perf.onHotCues = (deck, cues): void => {
       const path = this.view.decks[deck].track?.path

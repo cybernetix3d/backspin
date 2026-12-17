@@ -6,8 +6,8 @@ import type { Arrangement, DeckPanelId } from './layout'
 export const EDGE = 10
 
 export const MIN_W: Record<DeckPanelId, number> = {
-  'deck-a': 360,
-  'deck-b': 360,
+  'deck-a': 420,
+  'deck-b': 420,
   'pads-a': 250,
   'pads-b': 250,
   mixer: 300

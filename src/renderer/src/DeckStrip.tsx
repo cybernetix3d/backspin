@@ -47,6 +47,9 @@ export function DeckStrip({ session, deck, view, children }: Props): React.JSX.E
   const [playing, setPlaying] = useState(false)
   const [synced, setSynced] = useState(false)
   const [master, setMaster] = useState(false)
+  const [keyLock, setKeyLock] = useState(false)
+  /** The BPM being typed, or null when the BPM is just shown. */
+  const [typing, setTyping] = useState<string | null>(null)
   const perf = session.perf
 
   const keyRef = useRef<HTMLSpanElement>(null)
@@ -72,6 +75,7 @@ export function DeckStrip({ session, deck, view, children }: Props): React.JSX.E
     if (s.playing !== playing) setPlaying(s.playing)
     if (perf.decks[deck].synced !== synced) setSynced(perf.decks[deck].synced)
     if ((perf.master === deck) !== master) setMaster(perf.master === deck)
+    if (perf.decks[deck].keyLock !== keyLock) setKeyLock(perf.decks[deck].keyLock)
     const pos = track === null ? 0 : livePosition(s, session.engine.stateAt, now)
     const percent = (s.rate - 1) * 100
     const tempo = `${percent > 0.004 ? '+' : percent < -0.004 ? '-' : ''}${Math.abs(percent).toFixed(2)}`
@@ -138,10 +142,52 @@ export function DeckStrip({ session, deck, view, children }: Props): React.JSX.E
             <span ref={keyRef}>-</span>
             <small ref={keyNameRef}>Key</small>
           </div>
-          <div className="number">
-            <span ref={bpmRef}>-</span>
-            <small>BPM</small>
-          </div>
+          {typing === null ? (
+            <button
+              type="button"
+              className="number bpm-number"
+              title={
+                track?.grid == null
+                  ? 'BPM. Type a tempo once the track has a beat grid'
+                  : synced && !master
+                    ? 'BPM. Click to type a tempo: this deck follows the master, so the master changes'
+                    : 'BPM. Click to type the tempo to play at'
+              }
+              disabled={track?.grid == null}
+              onClick={() => {
+                const now = perf.bpm(deck)
+                setTyping(now === null ? '' : now.toFixed(1))
+              }}
+            >
+              <span ref={bpmRef}>-</span>
+              <small>BPM</small>
+            </button>
+          ) : (
+            <form
+              className="number bpm-number typing"
+              onSubmit={(ev) => {
+                ev.preventDefault()
+                const bpm = Number(typing.replace(',', '.'))
+                if (bpm >= 20 && bpm <= 400) perf.setBpm(deck, bpm)
+                setTyping(null)
+              }}
+            >
+              <input
+                aria-label={`Play deck ${letter.toUpperCase()} at this BPM`}
+                inputMode="decimal"
+                value={typing}
+                autoFocus
+                onFocus={(ev) => ev.currentTarget.select()}
+                onChange={(ev) => setTyping(ev.currentTarget.value)}
+                onBlur={() => setTyping(null)}
+                onKeyDown={(ev) => {
+                  ev.stopPropagation()
+                  if (ev.key === 'Escape') setTyping(null)
+                }}
+              />
+              <small>Enter to play at</small>
+            </form>
+          )}
           <div className="number">
             <span ref={tempoRef}>0.00</span>
             <small>%</small>
@@ -181,6 +227,16 @@ export function DeckStrip({ session, deck, view, children }: Props): React.JSX.E
         >
           <span className="led" />
           Master
+        </button>
+        <button
+          type="button"
+          className={`hw c-key${keyLock ? ' on' : ''}`}
+          aria-pressed={keyLock}
+          title="Key lock: change the tempo without the key changing (rekordbox's Master Tempo)"
+          onClick={() => perf.toggleKeyLock(deck)}
+        >
+          <span className="led" />
+          Key lock
         </button>
         <span className="hw small c-build build-count" ref={buildRef} hidden />
         {view.notice === null ? null : <Notice text={view.notice} />}

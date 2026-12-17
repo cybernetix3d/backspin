@@ -62,7 +62,11 @@ export type ControlEvent =
   | { type: 'sharedKnob'; knob: SharedKnob; value: number }
   | { type: 'phones'; deck: DeckId; down: boolean }
   | { type: 'phonesMaster'; down: boolean }
-  | { type: 'toStart' | 'sync' | 'tempoRange' | 'loopIn' | 'loopOut' | 'loopToggle'; deck: DeckId; down: boolean }
+  | {
+      type: 'toStart' | 'sync' | 'tempoRange' | 'loopIn' | 'loopOut' | 'loopToggle'
+      deck: DeckId
+      down: boolean
+    }
   | { type: 'loopScale'; deck: DeckId; by: 0.5 | 2; down: boolean }
   | { type: 'padMode'; deck: DeckId; mode: PadMode; down: boolean }
   | { type: 'pad'; deck: DeckId; mode: PadMode; index: number; down: boolean; shift: boolean }
@@ -92,7 +96,10 @@ const NOTE_JOG_TOUCH = 0x36
 const NOTE_PHONES = 0x54
 const NOTE_PHONES_MASTER = 0x63
 
-const DECK_BUTTONS: Record<number, 'toStart' | 'sync' | 'tempoRange' | 'loopIn' | 'loopOut' | 'loopToggle'> = {
+const DECK_BUTTONS: Record<
+  number,
+  'toStart' | 'sync' | 'tempoRange' | 'loopIn' | 'loopOut' | 'loopToggle'
+> = {
   0x10: 'loopIn',
   0x11: 'loopOut',
   0x48: 'toStart',
@@ -100,14 +107,29 @@ const DECK_BUTTONS: Record<number, 'toStart' | 'sync' | 'tempoRange' | 'loopIn' 
   0x58: 'sync',
   0x60: 'tempoRange'
 }
+/** The four mode buttons, and with SHIFT held the four modes printed under them. */
 const PAD_MODE_NOTES: Record<number, PadMode> = {
   0x1b: 'hotcue',
   0x1e: 'padfx',
   0x20: 'beatjump',
-  0x6d: 'beatloop'
+  0x22: 'sampler',
+  // KEYBOARD on the FLX4; BUILD here.
+  0x69: 'build',
+  0x6b: 'padfx2',
+  0x6d: 'beatloop',
+  0x6f: 'keyshift'
 }
 /** Pads send a different block of eight notes in each mode. */
-const PAD_BANKS: Record<number, PadMode> = { 0x00: 'hotcue', 0x10: 'padfx', 0x20: 'beatjump', 0x60: 'beatloop' }
+const PAD_BANKS: Record<number, PadMode> = {
+  0x00: 'hotcue',
+  0x10: 'padfx',
+  0x20: 'beatjump',
+  0x30: 'sampler',
+  0x40: 'build',
+  0x50: 'padfx2',
+  0x60: 'beatloop',
+  0x70: 'keyshift'
+}
 
 const CHANNEL_CC: Record<number, ChannelKnob> = {
   0x04: 'trim',
@@ -177,7 +199,8 @@ export class Flx4Decoder {
         if (a === NOTE_SHIFT) return { type: 'shift', deck, down }
         if (a === NOTE_PHONES) return { type: 'phones', deck, down }
         if (a === NOTE_JOG_TOUCH) return { type: 'jogTouch', deck, down }
-        if (a === 0x51 || a === 0x53) return { type: 'loopScale', deck, by: a === 0x51 ? 0.5 : 2, down }
+        if (a === 0x51 || a === 0x53)
+          return { type: 'loopScale', deck, by: a === 0x51 ? 0.5 : 2, down }
         if (a in DECK_BUTTONS) return { type: DECK_BUTTONS[a], deck, down }
         if (a in PAD_MODE_NOTES) return { type: 'padMode', deck, mode: PAD_MODE_NOTES[a], down }
         return null
@@ -246,7 +269,11 @@ export interface Lights {
   loopPad: number
 }
 
-const light = (status: number, note: number, on: boolean): number[] => [status, note, on ? 0x7f : 0x00]
+const light = (status: number, note: number, on: boolean): number[] => [
+  status,
+  note,
+  on ? 0x7f : 0x00
+]
 
 export function encodeDeckLights(deck: DeckId, l: Lights): number[][] {
   const button = 0x90 | deck
@@ -270,7 +297,12 @@ export function encodeDeckLights(deck: DeckId, l: Lights): number[][] {
 }
 
 /** The lights that belong to neither deck. */
-export function encodeSharedLights(l: { master: boolean; fx: boolean; smartFader: boolean; smartCfx: boolean }): number[][] {
+export function encodeSharedLights(l: {
+  master: boolean
+  fx: boolean
+  smartFader: boolean
+  smartCfx: boolean
+}): number[][] {
   return [
     light(0x96, NOTE_PHONES_MASTER, l.master),
     light(0x94, 0x47, l.fx),

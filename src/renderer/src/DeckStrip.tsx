@@ -9,6 +9,14 @@ import type { DeckView, Session } from './session'
 import { formatTime, livePosition, useFrame } from './useFrame'
 import { Overview } from './Waveform'
 
+/** Beats to move the grid by, what the button says, and what it does. */
+const GRID_MOVES: [number, string, string][] = [
+  [-1, '◀1', 'Grid one beat earlier: the bar starts a beat sooner'],
+  [-0.5, '◀½', 'Grid half a beat earlier'],
+  [0.5, '½▶', 'Grid half a beat later'],
+  [1, '1▶', 'Grid one beat later: the bar starts a beat later']
+]
+
 interface Props {
   session: Session
   deck: DeckId
@@ -22,6 +30,9 @@ export function DeckStrip({ session, deck, view }: Props): React.JSX.Element {
   useSyncExternalStore(session.library.subscribe, session.library.getView)
   const info = track === null ? undefined : session.library.track(track.path)
   const [playing, setPlaying] = useState(false)
+  const [synced, setSynced] = useState(false)
+  const [master, setMaster] = useState(false)
+  const perf = session.perf
 
   const keyRef = useRef<HTMLSpanElement>(null)
   const keyNameRef = useRef<HTMLElement>(null)
@@ -35,6 +46,8 @@ export function DeckStrip({ session, deck, view }: Props): React.JSX.Element {
   useFrame((now) => {
     const s = session.engine.state[deck]
     if (s.playing !== playing) setPlaying(s.playing)
+    if (perf.decks[deck].synced !== synced) setSynced(perf.decks[deck].synced)
+    if ((perf.master === deck) !== master) setMaster(perf.master === deck)
     const pos = track === null ? 0 : livePosition(s, session.engine.stateAt, now)
     const percent = (s.rate - 1) * 100
     const tempo = `${percent > 0.004 ? '+' : percent < -0.004 ? '-' : ''}${Math.abs(percent).toFixed(2)}`
@@ -90,6 +103,53 @@ export function DeckStrip({ session, deck, view }: Props): React.JSX.Element {
               Load
             </button>
             <span className={`chip${playing ? ' on playing' : ''}`}>{status}</span>
+            <button
+              type="button"
+              className={`chip toggle c-sync${synced ? ' on' : ''}`}
+              aria-pressed={synced}
+              title={
+                master
+                  ? 'Beat Sync. This deck is master: the other follows it'
+                  : 'Beat Sync: follow the master deck'
+              }
+              onClick={() => perf.toggleSync(deck)}
+            >
+              Beat Sync
+            </button>
+            <button
+              type="button"
+              className={`chip toggle c-master${master ? ' on' : ''}`}
+              aria-pressed={master}
+              title="Master: the deck a synced deck follows"
+              onClick={() => perf.setMaster(deck)}
+            >
+              Master
+            </button>
+            <span
+              className={`grid-shift c-grid${track?.gridShifted === true ? ' moved' : ''}`}
+              role="group"
+              aria-label="Move the beat grid"
+              title={
+                track?.gridShifted === true
+                  ? 'Beat grid moved by hand for this track'
+                  : 'Move the beat grid and its red bar markers. Kept for this track.'
+              }
+            >
+              <small>Grid</small>
+              {GRID_MOVES.map(([beats, text, label]) => (
+                <button
+                  type="button"
+                  key={beats}
+                  className="chip toggle"
+                  aria-label={label}
+                  title={label}
+                  disabled={track?.grid == null}
+                  onClick={() => perf.shiftGrid(deck, beats)}
+                >
+                  {text}
+                </button>
+              ))}
+            </span>
             {view.notice === null ? (
               <span className="about">{about}</span>
             ) : (

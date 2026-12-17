@@ -2,7 +2,7 @@
 // beat jump, pads, Beat FX and the two Smart buttons. The controller and the
 // on-screen buttons both come through here, so they always behave the same.
 import { faderToRate, type TempoRange } from '../audio/core/tempo'
-import type { BeatGrid } from '../audio/beatgrid'
+import { shiftGrid, type BeatGrid } from '../audio/beatgrid'
 import { fromCentre } from '../audio/core/curves'
 import { FX_BEATS, FX_KINDS, type FxKind, type FxSetting } from '../shared/fx'
 import type { DeckId, EngineCommand, EngineState, HotCue } from '../shared/types'
@@ -96,6 +96,8 @@ const nearest = (beats: number): number => beats - Math.round(beats)
 export class Performance {
   /** A deck's hot cues changed and should be saved. */
   onHotCues: (deck: DeckId, cues: HotCues) => void = () => {}
+  /** The beat grid was moved by this many beats, to be kept for the track. */
+  onGridShifted: (deck: DeckId, grid: BeatGrid, beats: number) => void = () => {}
 
   /** Sync was asked for but cannot work. */
   onSyncProblem: (deck: DeckId, why: SyncProblem) => void = () => {}
@@ -105,6 +107,7 @@ export class Performance {
   smartCfx = false
 
   private readonly own: [DeckInternal, DeckInternal] = [newDeck(), newDeck()]
+  private lead: DeckId | null = null
   private state: EngineState | null = null
   /** Each deck's real tempo in BPM when Smart Fader was switched on. */
   private smartFrom: [number, number] | null = null
@@ -123,6 +126,16 @@ export class Performance {
     return this.own
   }
 
+  /**
+   * The deck the other follows when it is synced. As in rekordbox, both decks can be synced: the
+   * master keeps its own tempo and its fader still works. The first deck to play becomes master.
+   * A master that is stopped hands over to the deck that is playing when it gets a new track or
+   * Beat Sync is pressed on it, so the next track joins the mix.
+   */
+  get master(): DeckId | null {
+    return this.lead
+  }
+
   /** A new track is on the deck. */
   trackLoaded(deck: DeckId, grid: BeatGrid | null, hotCues: HotCues): void {
     const d = this.own[deck]
@@ -131,13 +144,17 @@ export class Performance {
     d.loopIn = null
     this.stopSmartFader()
     if (grid === null) {
-      for (const each of this.own) {
-        if (each.synced) each.waiting = true
-        each.synced = false
+      for (const each of DECKS) {
+        if (this.follows(each)) this.own[each].waiting = true
+        this.own[each].synced = false
       }
+      if (this.lead === deck) this.lead = null
+    } else if (this.lead === deck && this.isPlaying(other(deck))) {
+      // A new track joins the one that is playing, as it does in rekordbox.
+      this.handOver(other(deck))
     }
-    if (d.synced) this.matchTempo(deck)
-    else if (this.own[other(deck)].synced) this.matchTempo(other(deck))
+    if (this.follows(deck)) this.matchTempo(deck)
+    else if (this.follows(other(deck))) this.matchTempo(other(deck))
     this.updateFx()
   }
 
@@ -146,7 +163,8 @@ export class Performance {
     for (const deck of DECKS) {
       const started = s[deck].playing && !this.own[deck].playing
       this.own[deck].playing = s[deck].playing
-      if (started) this.alignBeats(this.own[other(deck)].synced ? other(deck) : deck)
+      if (started && this.lead === null && this.own[deck].grid !== null) this.lead = deck
+      if (started) this.alignBeats(this.follows(other(deck)) ? other(deck) : deck)
     }
     this.keepAligned()
   }
@@ -176,7 +194,7 @@ export class Performance {
     const d = this.own[deck]
     const before = d.fader01
     d.fader01 = fader01
-    if (d.synced || this.smartFrom !== null) return
+    if (this.follows(deck) || this.smartFrom !== null) return
     const rate = faderToRate(fader01, d.range)
     if (d.waiting) {
       const was = before === null ? rate : faderToRate(before, d.range)
@@ -190,7 +208,7 @@ export class Performance {
   cycleRange(deck: DeckId): void {
     const d = this.own[deck]
     d.range = TEMPO_RANGES[(TEMPO_RANGES.indexOf(d.range) + 1) % TEMPO_RANGES.length]
-    if (d.fader01 !== null && !d.synced && this.smartFrom === null) {
+    if (d.fader01 !== null && !this.follows(deck) && this.smartFrom === null) {
       d.waiting = false
       this.setRate(deck, faderToRate(d.fader01, d.range))
     }
@@ -198,33 +216,77 @@ export class Performance {
 
   toggleSync(deck: DeckId): void {
     const d = this.own[deck]
+    const o = other(deck)
     this.stopSmartFader()
     if (d.synced) {
+      if (this.follows(deck)) d.waiting = true
       d.synced = false
-      d.waiting = true
       return
     }
-    const master = this.own[other(deck)]
     if (d.grid === null) return this.onSyncProblem(deck, 'no-beat')
-    if (master.grid === null) {
-      return this.onSyncProblem(
-        deck,
-        this.state?.[other(deck)].loaded ? 'other-no-beat' : 'other-empty'
-      )
-    }
-    if (master.synced) {
-      master.synced = false
-      master.waiting = true
-    }
+    const otherReady = this.own[o].grid !== null
+    // A stopped master hands over to a deck that is playing, so syncing a new track follows the mix.
+    if (this.lead === deck && !this.isPlaying(deck) && this.isPlaying(o) && otherReady)
+      this.handOver(o)
+    // Even on the master: with nothing to keep in time with, say so rather than light up.
+    if (!otherReady)
+      return this.onSyncProblem(deck, this.state?.[o].loaded ? 'other-no-beat' : 'other-empty')
+    this.lead ??= o
     d.synced = true
-    this.matchTempo(deck)
-    this.alignBeats(deck)
+    if (this.follows(deck)) {
+      this.matchTempo(deck)
+      this.alignBeats(deck)
+    }
+  }
+
+  /**
+   * Moves the beat grid, for when the beats were found between the kicks. Loops, jumps and Beat
+   * Sync use the new grid at once.
+   */
+  shiftGrid(deck: DeckId, beats: number): void {
+    const d = this.own[deck]
+    if (d.grid === null) return this.onSyncProblem(deck, 'no-beat')
+    d.grid = shiftGrid(d.grid, beats)
+    this.onGridShifted(deck, d.grid, beats)
+    if (this.follows(deck)) this.alignBeats(deck)
+    else if (this.follows(other(deck))) this.alignBeats(other(deck))
+  }
+
+  /** The Master button: this deck leads, and the other follows it if synced. */
+  setMaster(deck: DeckId): void {
+    if (this.own[deck].grid === null) return this.onSyncProblem(deck, 'no-beat')
+    if (this.lead === deck) return
+    this.handOver(deck)
+    const o = other(deck)
+    if (this.follows(o)) {
+      this.matchTempo(o)
+      this.alignBeats(o)
+    }
+  }
+
+  private handOver(deck: DeckId): void {
+    // It was following, so its fader is not where its tempo is: pick the tempo up as usual.
+    if (this.follows(deck)) this.own[deck].waiting = true
+    this.lead = deck
+  }
+
+  /** True when this deck is synced to the other, which is master. */
+  private follows(deck: DeckId): boolean {
+    return this.own[deck].synced && this.lead !== null && this.lead !== deck
+  }
+
+  private follower(): DeckId | undefined {
+    return DECKS.find((d) => this.follows(d))
+  }
+
+  private isPlaying(deck: DeckId): boolean {
+    return this.state?.[deck].playing === true
   }
 
   private setRate(deck: DeckId, rate: number): void {
     this.own[deck].rate = rate
     this.send({ type: 'setRate', deck, rate })
-    if (this.own[other(deck)].synced) this.matchTempo(other(deck))
+    if (this.follows(other(deck))) this.matchTempo(other(deck))
   }
 
   /** How many of this track's beats go into one of `bpm`'s: 1, or 2 or a half when that is closer. */
@@ -271,7 +333,7 @@ export class Performance {
    * Only while both play: there is nothing to line up otherwise.
    */
   private alignBeats(deck: DeckId, held = 0): void {
-    if (!this.own[deck].synced && this.smartFrom === null) return
+    if (!this.follows(deck) && this.smartFrom === null) return
     const behind = this.beatsBehind(deck)
     const { grid } = this.own[deck]
     if (behind === null || grid === null) return
@@ -286,7 +348,7 @@ export class Performance {
 
   /** Hot cues, scratching, seeking and short loops all throw the beats out. Puts them back straight after. */
   private keepAligned(): void {
-    const deck = DECKS.find((d) => this.own[d].synced)
+    const deck = this.follower()
     const s = this.state
     const now = Date.now()
     if (deck === undefined || s === null || now < this.settleUntil) {
@@ -309,7 +371,7 @@ export class Performance {
   private loopKeepsBeat(deck: DeckId): boolean {
     const s = this.state?.[deck]
     if (s === undefined) return true
-    const follower = DECKS.find((d) => this.own[d].synced) ?? deck
+    const follower = this.follower() ?? deck
     const beats =
       (s.loopEndSec - s.loopStartSec) /
       this.beatSec(deck) /

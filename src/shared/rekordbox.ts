@@ -19,6 +19,8 @@ export interface RekordboxTrack {
   bpm: number | null
   /** The beat grid's first beat at or after the start, in seconds. Null without a grid. */
   firstBeatSec: number | null
+  /** Where rekordbox's bars start (its red markers), in seconds. Null without a grid. */
+  firstBarSec: number | null
   /** True when the grid changes tempo part way, which Backspin cannot follow yet. */
   tempoChanges: boolean
   /** Pads A to H. Saved loops on a pad count as a hot cue at their start. */
@@ -127,13 +129,20 @@ function toTrack({ attrs: a, tempos, marks }: TrackParts, windows: boolean): Rek
   memoryCues.sort((x, y) => x - y)
 
   const grid = tempos
-    .map((t) => ({ at: num(t.Inizio), bpm: num(t.Bpm) }))
-    .filter((t): t is { at: number; bpm: number } => t.at !== null && t.bpm !== null && t.bpm > 0)
+    .map((t) => ({ at: num(t.Inizio), bpm: num(t.Bpm), count: num(t.Battito) }))
+    .filter(
+      (t): t is { at: number; bpm: number; count: number | null } =>
+        t.at !== null && t.bpm !== null && t.bpm > 0
+    )
   const first = grid[0]
   let firstBeatSec: number | null = null
+  let firstBarSec: number | null = null
   if (first !== undefined) {
     const beat = 60 / first.bpm
     firstBeatSec = first.at - Math.floor(first.at / beat + 1e-9) * beat
+    // Battito says which beat of the bar this one is, 1 to 4.
+    const count = first.count !== null && first.count >= 1 && first.count <= 4 ? first.count : 1
+    firstBarSec = first.at - (count - 1) * beat
   }
   const bpm = first?.bpm ?? num(a.AverageBpm)
   const kind = (a.Kind ?? '').replace(/\s*File$/i, '').trim()
@@ -151,6 +160,7 @@ function toTrack({ attrs: a, tempos, marks }: TrackParts, windows: boolean): Rek
     durationSec: duration !== null && duration > 0 ? duration : null,
     bpm: bpm !== null && bpm > 0 ? bpm : null,
     firstBeatSec,
+    firstBarSec,
     tempoChanges: grid.some((t) => Math.abs(t.bpm - grid[0].bpm) > 0.01),
     hotCues,
     memoryCues,

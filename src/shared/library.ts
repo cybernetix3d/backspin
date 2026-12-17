@@ -88,6 +88,7 @@ export interface ImportResult {
 export interface RekordboxCues {
   bpm: number | null
   firstBeatSec: number | null
+  firstBarSec: number | null
   hotCues: (HotCue | null)[]
   memoryCues: number[]
 }

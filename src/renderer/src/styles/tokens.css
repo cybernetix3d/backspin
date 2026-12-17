@@ -42,6 +42,8 @@
   --loop: #f5c842;
   --jump: #33cdb8;
   --fx: #a47cff;
+  /* Bar starts on the waveform, as rekordbox's red grid markers */
+  --bar: #ff3d50;
 
   /* Hot cues A to H */
   --hc-a: #ff5468;

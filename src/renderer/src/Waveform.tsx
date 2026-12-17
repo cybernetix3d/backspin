@@ -4,6 +4,7 @@ import { drawBands } from './bandsDraw'
 import { useDeckDrop } from './drop'
 import type { DeckTrack, Session } from './session'
 import { cssVar, fitCanvas, livePosition, useFrame } from './useFrame'
+import { barStart, BEATS_PER_BAR, BEATS_PER_PHRASE } from '../../audio/beatgrid'
 import { hotCueVar } from './palette'
 
 /** Seconds of playing time shown across the scrolling waveform. */
@@ -19,7 +20,7 @@ interface Props {
 /** The big scrolling waveform: the track moves under a fixed centre playhead. */
 export function ZoomWave({ session, deck, track }: Props): React.JSX.Element {
   const canvasRef = useRef<HTMLCanvasElement>(null)
-  const colors = useRef({ loop: '', ink: '', text: '', cues: [] as string[] })
+  const colors = useRef({ loop: '', ink: '', text: '', bar: '', cues: [] as string[] })
   const letter = deck === 0 ? 'a' : 'b'
   const { dropping, dropProps } = useDeckDrop(session, deck)
 
@@ -28,6 +29,7 @@ export function ZoomWave({ session, deck, track }: Props): React.JSX.Element {
       loop: cssVar('--loop'),
       ink: cssVar('--accent-ink'),
       text: cssVar('--text'),
+      bar: cssVar('--bar'),
       cues: Array.from({ length: 8 }, (_, i) => cssVar(hotCueVar(i)))
     }
   }, [])
@@ -89,21 +91,29 @@ export function ZoomWave({ session, deck, track }: Props): React.JSX.Element {
       if (x > -width && x < w) g.fillRect(x, 0, width * dpr, h)
       return x
     }
-    // Beats, so the two decks can be lined up by eye: a faint line with a clear tick at each end
+    // Beats, so the two decks can be lined up by eye: a faint line with a clear tick at each end.
+    // Bars start on a red one, as in rekordbox, and every 16 beats a stronger red one.
     if (track.grid !== null) {
       const beat = 60 / track.grid.bpm
+      const bar = barStart(track.grid)
       const from = Math.max(0, Math.ceil((t0 - track.grid.firstBeatSec) / beat))
-      g.fillStyle = colors.current.text
       for (
         let b = from;
         track.grid.firstBeatSec + b * beat < Math.min(t0 + span, track.durationSec);
         b++
       ) {
-        g.globalAlpha = 0.22
-        const x = line(track.grid.firstBeatSec + b * beat, 1)
-        g.globalAlpha = 0.9
-        g.fillRect(x, 0, 1.5 * dpr, 5 * dpr)
-        g.fillRect(x, h - 5 * dpr, 1.5 * dpr, 5 * dpr)
+        const at = track.grid.firstBeatSec + b * beat
+        const n = Math.round((at - bar) / beat)
+        const inBar = ((n % BEATS_PER_BAR) + BEATS_PER_BAR) % BEATS_PER_BAR
+        const phrase = ((n % BEATS_PER_PHRASE) + BEATS_PER_PHRASE) % BEATS_PER_PHRASE === 0
+        g.fillStyle = inBar === 0 ? colors.current.bar : colors.current.text
+        g.globalAlpha = phrase ? 0.75 : inBar === 0 ? 0.4 : 0.22
+        const x = line(at, phrase ? 2 : 1)
+        const tick = (phrase ? 9 : inBar === 0 ? 7 : 5) * dpr
+        const wide = (phrase ? 3 : inBar === 0 ? 2 : 1.5) * dpr
+        g.globalAlpha = 0.95
+        g.fillRect(x, 0, wide, tick)
+        g.fillRect(x, h - tick, wide, tick)
       }
       g.globalAlpha = 1
     }

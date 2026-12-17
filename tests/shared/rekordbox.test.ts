@@ -9,7 +9,7 @@ const XML = `<?xml version="1.0" encoding="UTF-8"?>
     <TRACK TrackID="11" Name="Babaloop (Extended)" Artist="AJ Christou" Album="" Genre="Tech House"
       Kind="MP3 File" TotalTime="460" Year="2023" AverageBpm="130.00" BitRate="320"
       Location="file://localhost/Users/tim/Desktop/music/Babaloop%20(Extended).mp3" Tonality="C">
-      <TEMPO Inizio="1.234" Bpm="130.00" Metro="4/4" Battito="1"/>
+      <TEMPO Inizio="1.234" Bpm="130.00" Metro="4/4" Battito="2"/>
       <POSITION_MARK Name="" Type="0" Start="30.5" Num="-1"/>
       <POSITION_MARK Name="Drop" Type="0" Start="64.1" Num="2" Red="40" Green="226" Blue="20"/>
       <POSITION_MARK Name="" Type="4" Start="80" End="82" Num="0" Red="255" Green="140" Blue="0"/>
@@ -59,6 +59,8 @@ describe('rekordbox XML', () => {
     })
     // 1.234 s is beat 3 of the track: the first beat is 1.234 - 2 * 60/130.
     expect(a.firstBeatSec).toBeCloseTo(1.234 - (2 * 60) / 130, 9)
+    // Its first beat is beat 2 of a bar, so that bar started a beat earlier.
+    expect(a.firstBarSec).toBeCloseTo(1.234 - 60 / 130, 9)
     expect(b).toMatchObject({
       title: 'Café & "Bar"',
       year: null,

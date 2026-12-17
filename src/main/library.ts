@@ -475,6 +475,8 @@ export class Library {
     return {
       bpm: t.bpm,
       firstBeatSec: t.tempoChanges ? null : t.firstBeatSec,
+      // Imports from before bars were kept have none.
+      firstBarSec: t.tempoChanges ? null : (t.firstBarSec ?? null),
       hotCues: t.hotCues,
       memoryCues: t.memoryCues
     }

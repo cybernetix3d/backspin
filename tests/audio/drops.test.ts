@@ -87,6 +87,18 @@ describe('findDrops', () => {
     expect(findDrops(low, BUCKET, GRID, 240)).toEqual([96.5, 160])
   })
 
+  test.each([
+    [2.5, 97],
+    [3, 97],
+    [2.5, 96],
+    [3, 96]
+  ])('finds a drop at %s times the loud level on its onset beat, %s s', (level, onset) => {
+    // So loud that beats up to 8 bars before the onset already have enough bass after them to pass.
+    const low = bass(192, [[64, onset]])
+    low.fill(level, Math.round(onset / BUCKET), Math.round((onset + 16) / BUCKET))
+    expect(findDrops(low, BUCKET, GRID, 192)).toEqual([onset])
+  })
+
   test('needs a full window', () => {
     const drops = findDrops(bass(192, [[176, 184]]), BUCKET, GRID, 192)
     expect(drops).not.toContain(184)

@@ -23,9 +23,10 @@ export const NEAR_LOUD = 0.9
 /**
  * Where the bass comes back in, in seconds, earliest first. A drop is found where a beat has a quiet
  * stretch of BEFORE_BARS before it and a loud stretch of AFTER_BARS after it, both inside the track.
- * That beat may be a beat or two early or late, so the drop is the beat from a bar before it to
- * BEFORE_BARS after it where the bass steps up most from the beat before to the beat after, among
- * those with a quiet stretch before and nearly loud bass after. Drops are MIN_GAP_BARS apart, less a bar.
+ * That beat may be a beat late, or up to AFTER_BARS early when the drop is much louder than the rest
+ * of the track, so the drop is the beat from a bar before it to AFTER_BARS after it where the bass
+ * steps up most from the beat before to the beat after, among those with a quiet stretch before and
+ * nearly loud bass after. Drops are MIN_GAP_BARS apart, less a bar.
  * `low` is the bass level of the track in buckets of `secPerBucket` seconds.
  */
 export function findDrops(low: Float32Array, secPerBucket: number, grid: BeatGrid, durationSec: number): number[] {
@@ -75,12 +76,14 @@ export function findDrops(low: Float32Array, secPerBucket: number, grid: BeatGri
     const t = grid.firstBeatSec + k * beat
     if (t + AFTER_BARS * bar > durationSec + 1e-6) break
     if (!clear(t) || !passes(t, 1)) continue
-    // The first beat that passes may be a beat or two off: the drop is the biggest step up near it.
+    // The first beat that passes may be off: a beat late, or, before a very loud drop, as much as
+    // AFTER_BARS early (its bass after is enough once the drop is inside it). The drop is the biggest
+    // step up from a bar before it to AFTER_BARS after it; the earliest, if two are the same.
     let best: number | null = null
-    for (let j = k - BEATS_PER_BAR; j <= k + BEFORE_BARS * BEATS_PER_BAR; j++) {
+    for (let j = k - BEATS_PER_BAR; j <= k + AFTER_BARS * BEATS_PER_BAR; j++) {
       const u = grid.firstBeatSec + j * beat
       if (!clear(u) || !passes(u, NEAR_LOUD)) continue
-      if (best === null || step(u) > step(best)) best = u
+      if (best === null || step(u) > step(best) + 1e-9) best = u
     }
     drops.push(best ?? t)
   }

@@ -83,10 +83,11 @@ from two places.
    that the analysis already makes. A beat is a drop when:
    - the bass in the 8 bars after it is strong, at least the track's typical loud bass level, and
    - the bass in the 4 bars before it is much weaker, under about a third of the bass after.
-   - The first beat that passes can be a beat or two off the real drop: early, because a beat before the
-     drop still has a quiet enough stretch before it, or late, because the drop's first beat is a little
-     softer and leaves the bass after it just under the loud level. So every beat from a bar before it to
-     4 bars after it is looked at, counting any with a quiet stretch before and at least 0.9 of the loud
+   - The first beat that passes can be off the real drop. It can be early, because a beat before the drop
+     still has a quiet enough stretch before it; before a drop much louder than the rest of the track, up
+     to 8 bars early, since its 8 bars after are loud enough once the drop is inside them. It can be a beat
+     late, because the drop's first beat is a little softer and leaves the bass after it just under the
+     loud level. So every beat from a bar before it to 8 bars after it is looked at, counting any with a quiet stretch before and at least 0.9 of the loud
      level after, and the drop is the one where the bass steps up most from the beat before it to the
      beat after it (the earliest, on a tie).
    - Two found drops are at least 31 bars apart: 32, less a bar of slack, so a drop found a beat late does

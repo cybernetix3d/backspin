@@ -5,6 +5,28 @@ export interface BeatGrid {
   bpm: number
   /** Time of the first beat at or after the start of the track, in seconds. */
   firstBeatSec: number
+  /**
+   * A time where a bar of 4 beats, and a phrase of 16, starts. Bars run either way from here.
+   * Missing on older grids: then they start at `firstBeatSec`.
+   */
+  firstBarSec?: number
+}
+
+export const BEATS_PER_BAR = 4
+export const BEATS_PER_PHRASE = 16
+
+/** Where a bar and phrase start, in seconds. */
+export const barStart = (grid: BeatGrid): number => grid.firstBarSec ?? grid.firstBeatSec
+
+/**
+ * The whole grid moved by some beats, bar markers and all: one beat when the bars start on the
+ * wrong beat, half a beat when the beats were found between the kicks.
+ */
+export function shiftGrid(grid: BeatGrid, beats: number): BeatGrid {
+  const beat = 60 / grid.bpm
+  const bar = barStart(grid) + beats * beat
+  const first = bar % beat
+  return { bpm: grid.bpm, firstBeatSec: first < 0 ? first + beat : first, firstBarSec: bar }
 }
 
 const HOP = 256
@@ -123,7 +145,108 @@ function stack(low: Float32Array, all: Float32Array, period: number): Stack {
 /** Returns null when there is no clear steady beat. */
 export function findBeatGrid(channels: Float32Array[], sampleRate: number): BeatGrid | null {
   if (channels.length === 0 || channels[0].length < sampleRate * 4) return null
-  return gridFromOnsets(onsets(channels, sampleRate), sampleRate / HOP)
+  const heard = onsets(channels, sampleRate)
+  const fps = sampleRate / HOP
+  const grid = gridFromOnsets(heard, fps)
+  return grid === null ? null : { ...grid, firstBarSec: findBars(heard, fps, grid) }
+}
+
+/** How much one choice must stand out from the next before it beats the first-kick guess. */
+const BAR_CLEAR = 0.06
+const PHRASE_CLEAR = 0.12
+
+/**
+ * Where bars and 16-beat phrases start, in seconds. Club music puts what is new on beat 1: crashes,
+ * fills ending, sounds coming in. So bars start on the beat of the four with the most going on, and
+ * phrases where the sound changes most from one bar to the next. When neither stands out, counting
+ * starts at the first kick, as most tracks open on a downbeat.
+ */
+export function findBars(heard: Onsets, fps: number, grid: BeatGrid): number {
+  const { low, all, click, eLow } = heard
+  const n = all.length
+  const beat = 60 / grid.bpm
+  const beats = Math.floor((n / fps - grid.firstBeatSec) / beat)
+  if (beats < BEATS_PER_PHRASE * 2) return grid.firstBeatSec
+  const frame = (b: number): number => Math.round((grid.firstBeatSec + b * beat) * fps)
+  const peak = (env: Float32Array, b: number): number => {
+    let top = 0
+    for (let i = frame(b) - 2; i <= frame(b) + 2; i++)
+      if (i >= 0 && i < n) top = Math.max(top, env[i])
+    return top
+  }
+  const mean = (env: Float32Array, from: number, to: number): number => {
+    let sum = 0
+    const a = Math.max(0, from)
+    const z = Math.min(n, to)
+    for (let i = a; i < z; i++) sum += env[i]
+    return z > a ? sum / (z - a) : 0
+  }
+
+  const kicks = Array.from({ length: beats }, (_, b) => peak(low, b))
+  const typical = [...kicks].sort((x, y) => x - y)[Math.floor(beats / 2)]
+  const firstKick = Math.max(
+    0,
+    kicks.findIndex((k) => k > 0.5 * typical)
+  )
+
+  // Bars: which beat of the four has the most hits and the brightest ones.
+  const allAvg = mean(all, 0, n) || 1
+  const clickAvg = mean(click, 0, n) || 1
+  const accent = Array.from(
+    { length: beats },
+    (_, b) => peak(all, b) / allAvg + peak(click, b) / clickAvg
+  )
+  const bar = pick(
+    Array.from({ length: BEATS_PER_BAR }, (_, p) => p),
+    (p) => average(accent, firstKick, p, BEATS_PER_BAR),
+    BAR_CLEAR,
+    firstKick % BEATS_PER_BAR
+  )
+
+  // Phrases: which of the four bars in sixteen beats changes the sound most from the bar before.
+  const lowAvg = mean(eLow, 0, n) || 1
+  const change = Array.from({ length: beats }, (_, b) => {
+    const before = [frame(b - BEATS_PER_BAR), frame(b)] as const
+    const after = [frame(b), frame(b + BEATS_PER_BAR)] as const
+    if (b < BEATS_PER_BAR || b + BEATS_PER_BAR >= beats) return 0
+    return (
+      Math.abs(mean(eLow, ...after) - mean(eLow, ...before)) / lowAvg +
+      Math.abs(mean(all, ...after) - mean(all, ...before)) / allAvg
+    )
+  })
+  const kickPhrase = firstKick % BEATS_PER_PHRASE
+  const phrase = pick(
+    Array.from({ length: BEATS_PER_PHRASE / BEATS_PER_BAR }, (_, k) => bar + k * BEATS_PER_BAR),
+    (q) => average(change, firstKick, q, BEATS_PER_PHRASE),
+    PHRASE_CLEAR,
+    kickPhrase % BEATS_PER_BAR === bar ? kickPhrase : bar
+  )
+  return grid.firstBeatSec + phrase * beat
+}
+
+/** The mean of `values` at `phase`, `phase + every`, ... from `from` on. */
+function average(values: number[], from: number, phase: number, every: number): number {
+  let sum = 0
+  let count = 0
+  const start = phase + Math.ceil((from - phase) / every) * every
+  for (let b = start; b < values.length; b += every) {
+    sum += values[b]
+    count++
+  }
+  return count === 0 ? 0 : sum / count
+}
+
+/** The option that scores clearly best, or `fallback` when none stands out. */
+function pick(
+  options: number[],
+  score: (o: number) => number,
+  clear: number,
+  fallback: number
+): number {
+  const scored = options.map((o) => ({ o, s: score(o) })).sort((x, y) => y.s - x.s)
+  const [best, next] = scored
+  const level = scored.reduce((sum, x) => sum + x.s, 0) / scored.length || 1
+  return (best.s - next.s) / level > clear ? best.o : fallback
 }
 
 /** `fps` is hops per second. */

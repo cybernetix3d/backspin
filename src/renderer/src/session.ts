@@ -2,7 +2,7 @@
 // loaded on each deck. One of these exists for the life of the window.
 import { decodeTrack } from '../../audio/decode'
 import { Engine } from '../../audio/engine'
-import type { BeatGrid } from '../../audio/beatgrid'
+import { shiftGrid, type BeatGrid } from '../../audio/beatgrid'
 import type { Bands } from '../../audio/bands'
 import PeaksWorker from '../../audio/peaks.worker?worker'
 import type { PeaksReply, PeaksRequest } from '../../audio/peaks.worker'
@@ -23,6 +23,13 @@ const NOTICE_MS = 4500
 const MIXER_KEY = 'mixer-positions'
 const MIXER_SAVE_MS = 500
 const HOT_CUES_KEY = 'hot-cues:'
+/** How far the beat grid was moved by hand for a file, in beats, within one 16-beat phrase. */
+const GRID_SHIFT_KEY = 'grid-shift:'
+
+function savedGridShift(path: string): number {
+  const beats = Number(localStorage.getItem(GRID_SHIFT_KEY + path))
+  return Number.isFinite(beats) ? beats : 0
+}
 
 const NO_HOT_CUES: HotCues = Array<null>(PADS).fill(null)
 
@@ -92,6 +99,8 @@ export interface DeckTrack {
   path: string
   /** Null when no steady beat was found. */
   grid: BeatGrid | null
+  /** The grid was moved by hand from the one found or imported. */
+  gridShifted: boolean
   /** At normal speed. Null when there is no clear key. */
   key: number | null
   name: string
@@ -171,6 +180,14 @@ export class Session {
     this.perf.onHotCues = (deck, cues): void => {
       const path = this.view.decks[deck].track?.path
       if (path !== undefined) localStorage.setItem(HOT_CUES_KEY + path, JSON.stringify(cues))
+    }
+    this.perf.onGridShifted = (deck, grid, beats): void => {
+      const track = this.view.decks[deck].track
+      if (track === null) return
+      const total = (((savedGridShift(track.path) + beats) % 16) + 16) % 16
+      if (total === 0) localStorage.removeItem(GRID_SHIFT_KEY + track.path)
+      else localStorage.setItem(GRID_SHIFT_KEY + track.path, String(total))
+      this.patchDeck(deck, { track: { ...track, grid, gridShifted: total !== 0 } })
     }
     this.perf.onSyncProblem = (deck, why): void =>
       this.notify(
@@ -346,10 +363,13 @@ export class Session {
       sampleRate: decoded.sampleRate
     })
     // rekordbox's grid wins: it may have been corrected there.
-    const grid =
+    const found =
       rb !== null && rb.bpm !== null && rb.firstBeatSec !== null
-        ? { bpm: rb.bpm, firstBeatSec: rb.firstBeatSec }
+        ? { bpm: rb.bpm, firstBeatSec: rb.firstBeatSec, firstBarSec: rb.firstBarSec ?? undefined }
         : peaks.grid
+    // A grid moved by hand stays moved.
+    const shift = found === null ? 0 : savedGridShift(path)
+    const grid = found === null || shift === 0 ? found : shiftGrid(found, shift)
     this.perf.trackLoaded(deck, grid, savedHotCues(path) ?? rb?.hotCues ?? NO_HOT_CUES)
     // Like a CDJ with Auto Cue: start at the first memory cue.
     const memory = rb?.memoryCues[0]
@@ -359,6 +379,7 @@ export class Session {
       track: {
         path,
         grid,
+        gridShifted: shift !== 0,
         key: known?.key ?? peaks.key,
         ...splitName(path),
         durationSec: decoded.durationSec,

@@ -192,6 +192,7 @@ describe('rekordbox import', () => {
     durationSec: 300,
     bpm: 126.5,
     firstBeatSec: 0.2,
+    firstBarSec: 1.2,
     tempoChanges: false,
     hotCues: [
       { sec: 12, color: '#ff0000', name: 'Intro' },
@@ -252,6 +253,7 @@ describe('rekordbox import', () => {
     expect(l.rekordboxCues(one)).toEqual({
       bpm: 126.5,
       firstBeatSec: 0.2,
+      firstBarSec: 1.2,
       hotCues: rbTrack(one).hotCues,
       memoryCues: [4]
     })

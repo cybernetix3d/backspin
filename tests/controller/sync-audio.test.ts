@@ -184,6 +184,95 @@ describe('what comes out of the speakers with Beat Sync on', () => {
   })
 })
 
+describe('both decks synced, with a master', () => {
+  test('the first deck to play is master, and syncing it too keeps both lit', () => {
+    expect(perf.master).toBe(0)
+    perf.toggleSync(1)
+    perf.toggleSync(0)
+    expect(perf.decks.map((d) => d.synced)).toEqual([true, true])
+    expect(perf.master).toBe(0)
+    run(0.5)
+    expect(apartMs()).toBeLessThan(2)
+  })
+
+  test("the master's fader still sets the tempo, and the other follows", () => {
+    perf.toggleSync(1)
+    perf.toggleSync(0)
+    perf.tempo(0, 0.5)
+    perf.tempo(0, 0.4)
+    expect(perf.bpm(0)).not.toBeCloseTo(124, 1)
+    expect(perf.bpm(1)).toBeCloseTo(perf.bpm(0) ?? 0, 6)
+    // The follower's fader does nothing while it follows.
+    const was = perf.bpm(1)
+    perf.tempo(1, 0.9)
+    expect(perf.bpm(1)).toBe(was)
+    run(0.5)
+    expect(apartMs()).toBeLessThan(2)
+  })
+
+  test("Master moves the lead: the synced deck takes the new master's tempo", () => {
+    // Deck A is master and synced; B plays at its own 128.
+    perf.toggleSync(0)
+    perf.setMaster(1)
+    expect(perf.master).toBe(1)
+    expect(perf.bpm(0)).toBeCloseTo(128, 6)
+    run(0.5)
+    expect(apartMs()).toBeLessThan(2)
+  })
+
+  test('a new track on a master that has stopped follows the deck still playing', () => {
+    perf.toggleSync(1)
+    core.apply({ type: 'pause', deck: 0 })
+    run(0.2)
+    expect(perf.master).toBe(0)
+    load(0, 120, 0.1)
+    expect(perf.master).toBe(1)
+    perf.toggleSync(0)
+    expect(perf.decks.map((d) => d.synced)).toEqual([true, true])
+    expect(perf.bpm(0)).toBeCloseTo(perf.bpm(1) ?? 0, 6)
+  })
+
+  test('turning sync off on the follower gives its fader back', () => {
+    perf.toggleSync(1)
+    perf.toggleSync(1)
+    expect(perf.decks[1].synced).toBe(false)
+    // As before: the fader takes over once it is moved across the tempo in use.
+    perf.tempo(1, 0.5)
+    expect(perf.bpm(1)).toBeCloseTo(124, 6)
+    perf.tempo(1, 0)
+    perf.tempo(1, 1)
+    perf.tempo(1, 0.5)
+    expect(perf.bpm(1)).toBeCloseTo(128, 6)
+  })
+})
+
+describe('moving the beat grid half a beat', () => {
+  test('a synced deck follows the moved grid at once, and moving it back undoes it', () => {
+    perf.toggleSync(1)
+    run(1)
+    expect(apartMs()).toBeLessThan(2)
+    // Deck B's grid now says its beats fall between its clicks, so its clicks land between A's.
+    perf.shiftGrid(1, 0.5)
+    run(0.5)
+    const halfBeatMs = (60 / 124 / 2) * 1000
+    expect(Math.abs(apartMs() - halfBeatMs)).toBeLessThan(3)
+    perf.shiftGrid(1, 0.5)
+    run(0.5)
+    expect(apartMs()).toBeLessThan(2)
+  })
+
+  test("moving the master's grid moves the follower with it", () => {
+    perf.toggleSync(1)
+    run(1)
+    const moved: number[] = []
+    perf.onGridShifted = (_deck, _grid, beats) => moved.push(beats)
+    perf.shiftGrid(0, -0.5)
+    run(0.5)
+    expect(moved).toEqual([-0.5])
+    expect(Math.abs(apartMs() - (60 / 124 / 2) * 1000)).toBeLessThan(3)
+  })
+})
+
 test('says why when sync cannot work', () => {
   const why: unknown[] = []
   perf.onSyncProblem = (deck, problem) => why.push([deck, problem])

@@ -321,6 +321,59 @@ body {
 .chip.load:hover {
   background: var(--line);
 }
+/* Beat Sync and Master: outlined in their colour when off, filled with it when on. */
+.c-master {
+  --c: var(--accent);
+}
+.c-grid {
+  --c: var(--jump);
+}
+.grid-shift {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+.grid-shift small {
+  margin-right: 2px;
+  color: color-mix(in srgb, var(--c) 80%, var(--text));
+  font: 700 10px/1 var(--body);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.strip-card .grid-shift .chip.toggle {
+  padding: 3px 7px;
+  letter-spacing: 0;
+}
+/* Moved by hand: the buttons fill in lightly, so it shows at a glance. */
+.strip-card .grid-shift.moved .chip.toggle {
+  background: color-mix(in srgb, var(--c) 18%, transparent);
+}
+.strip-card .chip.toggle:disabled {
+  opacity: 0.35;
+  cursor: default;
+  background: transparent;
+}
+.strip-card .chip.toggle {
+  border: 1px solid color-mix(in srgb, var(--c) 45%, transparent);
+  background: transparent;
+  color: color-mix(in srgb, var(--c) 80%, var(--text));
+  font: 700 11px/1.4 var(--body);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+.strip-card .chip.toggle:hover {
+  background: color-mix(in srgb, var(--c) 14%, transparent);
+}
+.strip-card .chip.toggle.on {
+  border-color: var(--c);
+  background: var(--c);
+  color: var(--floor);
+}
+.strip-card .chip.toggle:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: 2px;
+}
 .chip.load:focus-visible {
   outline: 2px solid var(--text);
   outline-offset: 2px;

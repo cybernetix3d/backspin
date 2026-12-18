@@ -104,7 +104,17 @@ npx electron-vite build
 DJ_NO_CONTROLLER=1 npx electron . --user-data-dir=<temp folder> --remote-debugging-port=9333
 ```
 
-## Licences
+## Licence
 
-MP3 recording uses [`@breezystack/lamejs`](https://github.com/breezystack/lamejs) (LGPL-3.0). It is built
-into the main process bundle. The app's own code is private.
+Backspin is open source under the [MIT licence](LICENSE). These parts keep their own licences, with the full
+texts in [`licenses/`](licenses):
+
+- MP3 recording uses [`@breezystack/lamejs`](https://github.com/shijinyu/lamejs), a JavaScript port of
+  [LAME](https://lame.sourceforge.io) (LGPL-3.0), unmodified. It is built into the main process bundle. To use
+  a changed copy, replace it in `node_modules` and build the app again.
+- The Big Shoulders and Hanken Grotesk fonts are under the SIL Open Font License 1.1.
+
+Many of the FLX4's MIDI values come from the [Mixxx](https://mixxx.org) project's controller mapping, with thanks.
+
+Backspin is not affiliated with or endorsed by AlphaTheta or Pioneer DJ. DDJ-FLX4 and rekordbox are their
+trademarks.

@@ -11,12 +11,16 @@ files:
   - '!{tsconfig.json,tsconfig.node.json,tsconfig.web.json}'
 asarUnpack:
   - resources/**
-# The optional native sound output (Windows), when it has been built. See README.
+# The optional native sound output (Windows), when it has been built (see README), and the licences.
 extraResources:
   - from: native
     to: native
     filter:
       - '*.node'
+  - from: LICENSE
+    to: LICENSE.txt
+  - from: licenses
+    to: licenses
 win:
   executableName: Backspin
   icon: build/icon.ico

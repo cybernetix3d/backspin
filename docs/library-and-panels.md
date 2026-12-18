@@ -2,25 +2,36 @@
 
 Built 2026-12-16, at Tim's request.
 
-## Panels
+## Views (2026-12-18, replaces the Controller, Library and Both tabs)
 
-The waveforms and a strip per deck (track, BPM, tempo, time) are always on
-screen. Below them is a tab: **Controller**, **Library** or **Both** (drag the
-bar between the two to resize). Cmd or Ctrl with 1, 2, 3 switches tabs.
+Tim, on the Mac with the controller: the on-screen decks took far too much room. After rekordbox's
+Performance mode, every view has the waveforms on top, the decks under them and the library at the bottom.
+Views differ in how much of the decks they draw. Cmd or Ctrl with 1 to 4 switches.
 
-A panel is one self-contained component. To add one, name it in
-`src/renderer/src/layout.ts`, add it to a tab there, and list its component in
-`Panels.tsx`.
+| View | Decks | For |
+|---|---|---|
+| **Performance** (the start) | Slim: track, overview, pads, loop keys, sync, and a small mixer with the Beat FX named | Playing on the FLX4 |
+| **Browse** | One line each | The longest track list |
+| **Waves** | One line each, tall waveforms | Mixing by eye |
+| **Full decks** | Everything, in panels that move, hide and lock | Playing without the controller |
+
+- The bar above the library drags to size it. Each view keeps its own size.
+- Beat grid, memory cues, the tempo fader and choosing a Beat FX on screen are only in Full decks.
+- Views and their deck size are listed in `src/renderer/src/layout.ts`, and drawn in `Stage.tsx`. Row heights
+  are in `panelSizes.ts`. `mixerParts.ts` is shared by the full and the small mixer.
 
 ## Library
 
+- It is not a view. Its tabs (**Library**, **Playlists**, **rekordbox**) run down its left side in every view.
+  Clicking the open tab folds its tree away, so the list gets the full width. The arrow under them folds the whole
+  library down to a row of tabs. Dragging tracks over a tab opens it.
 - Add folders with the button or by dropping them on the panel. Subfolders are included. Files are only ever read.
 - Titles and artists come from the file's tags, otherwise the file name is used. Kept in `library.db` (SQLite) in the app's data folder.
 - Folders are checked for new, changed and deleted files at start and with "Check for new music". A folder that cannot be reached, such as an unplugged drive, keeps its tracks.
 - BPM, length and a small waveform are worked out in the background, one track at a time, also while decks play. Loading a deck goes first.
 - "Added" is the date the file was created on this computer.
 - Loading: double-click or Enter (a free deck), the Load A and Load B buttons, or drag onto a deck.
-- **FLX4:** turn the browse knob to move through the list, press it to switch between library and controller, LOAD loads the chosen track. If the library is hidden, the first turn or LOAD only brings it up.
+- **FLX4:** turn the browse knob to move through the list, press it to go to the Browse view and back, LOAD loads the chosen track. If the library is folded away, turning it shows the chosen track over the waveforms.
 
 ## Not built
 
@@ -31,7 +42,7 @@ Playlists, editing tags, artwork, rekordbox import, AIFF files, tracks over 30 m
 | # | Check | Mac | Windows |
 |---|-------|-----|---------|
 | 1 | Browse knob: one click moves one track, the right way round | | |
-| 2 | Browse press switches between library and controller | | |
+| 2 | Browse press goes to the Browse view, and back to the view before it | | |
 | 3 | Both LOAD buttons load the chosen track to the right deck | | |
 | 4 | Adding a big folder while mixing: no dropouts, no stutter | | |
 
@@ -57,7 +68,7 @@ Playlists, editing tags, artwork, rekordbox import, AIFF files, tracks over 30 m
 
 ## Import from rekordbox (2026-12-17)
 
-- In rekordbox: File > Export Collection in xml format. In Backspin: Import from rekordbox, under Playlists, or drop
+- In rekordbox: File > Export Collection in xml format. In Backspin: Import from rekordbox, in the library's rekordbox tab, or drop
   the `.xml` on the library. Importing again replaces the last import. Playlists made in Backspin are not touched.
 - What comes in: playlists and their folders, in rekordbox's order; hot cues A to H with their colours and names;
   memory cues; the beat grid; BPM and key. rekordbox's grid, BPM and key win over Backspin's own. Saved loops come in

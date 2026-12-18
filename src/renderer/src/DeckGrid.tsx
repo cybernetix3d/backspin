@@ -38,7 +38,7 @@ function WholeDeck({
   const view = useSyncExternalStore(session.subscribe, session.getView)
   return (
     <div className={`deck-panel tempo-${side}`}>
-      <DeckStrip session={session} deck={deck} view={view.decks[deck]}>
+      <DeckStrip session={session} deck={deck} view={view.decks[deck]} size="whole">
         <DeckTransport session={session} deck={deck} />
       </DeckStrip>
       <DeckTempo session={session} deck={deck} />

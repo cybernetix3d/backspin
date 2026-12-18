@@ -4,11 +4,10 @@ import { OutputMenu } from './OutputMenu'
 import { PanelMenu } from './PanelMenu'
 import { QuantizeButton } from './QuantizeButton'
 import { AutoGainButton } from './AutoGainButton'
-import { TABS } from './layout'
-import { Panels } from './Panels'
 import { RecordButton } from './RecordButton'
 import { getSession, NOTICES, type Session } from './session'
-import { ZoomWave } from './Waveform'
+import { Stage } from './Stage'
+import { ViewSwitch } from './ViewSwitch'
 
 function outputLabel(session: Session): { text: string; warn: boolean } {
   const { output, outputKnown, controllerSeen } = session.view
@@ -23,36 +22,6 @@ function outputLabel(session: Session): { text: string; warn: boolean } {
   return { text: output.deviceName, warn: false }
 }
 
-function Tabs({ session }: { session: Session }): React.JSX.Element {
-  const { tab } = useSyncExternalStore(session.layout.subscribe, session.layout.getView)
-
-  useEffect(() => {
-    const onKey = (ev: KeyboardEvent): void => {
-      const wanted = TABS[Number(ev.key) - 1]
-      if (!(ev.metaKey || ev.ctrlKey) || wanted === undefined) return
-      ev.preventDefault()
-      session.layout.show(wanted.id)
-    }
-    addEventListener('keydown', onKey)
-    return () => removeEventListener('keydown', onKey)
-  }, [session])
-
-  return (
-    <nav className="tabs" aria-label="Panels">
-      {TABS.map((t) => (
-        <button
-          type="button"
-          key={t.id}
-          aria-current={t.id === tab}
-          onClick={() => session.layout.show(t.id)}
-        >
-          {t.label}
-        </button>
-      ))}
-    </nav>
-  )
-}
-
 function LibraryActivity({ session }: { session: Session }): React.JSX.Element | null {
   const { scanning, waiting } = useSyncExternalStore(
     session.library.subscribe,
@@ -65,13 +34,14 @@ function LibraryActivity({ session }: { session: Session }): React.JSX.Element |
 
 function Screen({ session }: { session: Session }): React.JSX.Element {
   const view = useSyncExternalStore(session.subscribe, session.getView)
+  const { mode } = useSyncExternalStore(session.layout.subscribe, session.layout.getView)
   const out = outputLabel(session)
   const lost = view.controllerSeen && !view.controllerConnected
 
   return (
     <div className="app">
       <header className="bar">
-        <Tabs session={session} />
+        <ViewSwitch session={session} />
         <span className="spacer" />
         <LibraryActivity session={session} />
         {view.controllerConnected ? (
@@ -94,16 +64,11 @@ function Screen({ session }: { session: Session }): React.JSX.Element {
         ) : null}
         <QuantizeButton session={session} />
         <AutoGainButton session={session} />
-        <PanelMenu session={session} />
+        {mode === 'full' ? <PanelMenu session={session} /> : null}
         <RecordButton session={session} />
       </header>
 
-      <div className="waves">
-        <ZoomWave session={session} deck={0} track={view.decks[0].track} />
-        <ZoomWave session={session} deck={1} track={view.decks[1].track} />
-      </div>
-
-      <Panels session={session} />
+      <Stage session={session} />
       <BrowseBox session={session} />
     </div>
   )

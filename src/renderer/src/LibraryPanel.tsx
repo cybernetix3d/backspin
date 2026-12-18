@@ -5,9 +5,11 @@ import { LibraryDialog, type DialogSpec } from './LibraryDialog'
 import type { PlaylistRow } from './library'
 import { newPlaylist, playlistMenu, trackMenu } from './libraryMenus'
 import { deckKeys, filterReference, mixesWith, type DeckKey } from './deckKeys'
+import { SOURCES } from './layout'
 import { LibraryFilters } from './LibraryFilters'
 import { filtersOn } from './trackFilter'
 import { KeyChip } from './KeyChip'
+import { SourceTabs } from './SourceTabs'
 import {
   PREVIEW_POINTS,
   TRACK_COLOURS,
@@ -23,7 +25,7 @@ import type { Session } from './session'
 import { fitCanvas, useFrame } from './useFrame'
 
 /** Every row is this tall, so only the rows in view need to be drawn. */
-const ROW_H = 36
+const ROW_H = 28
 const SPARE_ROWS = 6
 const LETTER = ['A', 'B']
 
@@ -50,6 +52,9 @@ type OpenMenu = (path: string, at: Point) => void
 export function LibraryPanel({ session }: { session: Session }): React.JSX.Element {
   const { library } = session
   const view = useSyncExternalStore(library.subscribe, library.getView)
+  const { layout } = session
+  const { mode, folded, source, tree } = useSyncExternalStore(layout.subscribe, layout.getView)
+  const open = !folded.includes(mode)
   const [dropping, setDropping] = useState(false)
   /** The playlist tracks are being dragged over. */
   const [dropList, setDropList] = useState<number | null>(null)
@@ -151,13 +156,16 @@ export function LibraryPanel({ session }: { session: Session }): React.JSX.Eleme
     const paths = [...ev.dataTransfer.files].map((f) => window.api.pathForFile(f))
     // A rekordbox export dropped here is imported; folders are added.
     const xml = paths.find((p) => p.toLowerCase().endsWith('.xml'))
-    if (xml !== undefined) void library.importRekordbox(xml)
+    if (xml !== undefined) {
+      layout.openSource('rekordbox')
+      void library.importRekordbox(xml)
+    }
     void window.api.library.add(paths.filter((p) => p !== xml))
   }
 
   return (
     <section
-      className={`library${dropping ? ' dropping' : ''}`}
+      className={`library${dropping ? ' dropping' : ''}${open ? '' : ' folded'}${tree ? '' : ' no-tree'}`}
       aria-label="Library"
       onDragOver={(ev) => {
         if (!ev.dataTransfer.types.includes('Files')) return
@@ -169,90 +177,106 @@ export function LibraryPanel({ session }: { session: Session }): React.JSX.Eleme
       }}
       onDrop={onDrop}
     >
-      <nav className="folders" aria-label="Music folders">
-        <button
-          type="button"
-          aria-current={view.folder === null && view.playlist === null}
-          onClick={() => library.openFolder(null)}
-        >
-          <b>All tracks</b> <span>{view.total.toLocaleString()}</span>
-        </button>
-        {view.folders.map((f) => (
-          <div className="folder" key={f.path}>
+      <SourceTabs session={session} />
+      {open && tree ? (
+        <nav className="folders" aria-label={SOURCES.find((s) => s.id === source)?.label}>
+          {source === 'rekordbox' ? null : (
             <button
               type="button"
-              aria-current={view.folder === f.path}
-              title={f.path}
-              style={{ paddingLeft: 10 + f.depth * 14 }}
-              onClick={() => library.openFolder(f.path)}
+              aria-current={view.folder === null && view.playlist === null}
+              onClick={() => library.openFolder(null)}
             >
-              <b>{f.name}</b>
-              {f.found ? (
-                <span>{f.count.toLocaleString()}</span>
-              ) : (
-                <span className="lost">Not found</span>
-              )}
+              <b>All tracks</b> <span>{view.total.toLocaleString()}</span>
             </button>
-            {f.root ? (
+          )}
+          {source === 'collection' ? (
+            <>
+              {view.folders.map((f) => (
+                <div className="folder" key={f.path}>
+                  <button
+                    type="button"
+                    aria-current={view.folder === f.path}
+                    title={f.path}
+                    style={{ paddingLeft: 10 + f.depth * 14 }}
+                    onClick={() => library.openFolder(f.path)}
+                  >
+                    <b>{f.name}</b>
+                    {f.found ? (
+                      <span>{f.count.toLocaleString()}</span>
+                    ) : (
+                      <span className="lost">Not found</span>
+                    )}
+                  </button>
+                  {f.root ? (
+                    <button
+                      type="button"
+                      className="forget"
+                      aria-label={`Remove ${f.name} from the library`}
+                      title="Remove from the library. Your music files stay where they are."
+                      onClick={() => void window.api.library.remove(f.path)}
+                    >
+                      ×
+                    </button>
+                  ) : null}
+                </div>
+              ))}
               <button
                 type="button"
-                className="forget"
-                aria-label={`Remove ${f.name} from the library`}
-                title="Remove from the library. Your music files stay where they are."
-                onClick={() => void window.api.library.remove(f.path)}
+                className="add"
+                onClick={() => void window.api.library.pickFolder()}
               >
-                ×
+                Add a music folder
               </button>
-            ) : null}
-          </div>
-        ))}
-        <button type="button" className="add" onClick={() => void window.api.library.pickFolder()}>
-          Add a music folder
-        </button>
-        {view.folders.length > 0 ? (
-          <button
-            type="button"
-            className="add"
-            disabled={view.scanning}
-            onClick={() => void window.api.library.scan()}
-          >
-            Check for new music
-          </button>
-        ) : null}
-        {view.anyPlayed ? (
-          <button
-            type="button"
-            className="add"
-            title="Tracks played through the master in the last 12 hours show in blue"
-            onClick={() => library.clearPlayed()}
-          >
-            Clear played marks
-          </button>
-        ) : null}
-
-        <h3>Playlists</h3>
-        {own.map(playlistButton)}
-        <button type="button" className="add" onClick={() => void newPlaylist(session, ask)}>
-          New playlist
-        </button>
-        {imported.length > 0 ? <h3>From rekordbox</h3> : null}
-        {imported.map(playlistButton)}
-        <button
-          type="button"
-          className="add"
-          disabled={view.importing}
-          title="In rekordbox: File > Export Collection in xml format. Then choose that file here, or drop it on the library."
-          onClick={() => void library.importRekordbox()}
-        >
-          {view.importing ? 'Importing…' : 'Import from rekordbox'}
-        </button>
-        {view.importNote === null ? null : (
-          <p className="note" role="status">
-            {view.importNote}
-          </p>
-        )}
-      </nav>
-      <TrackList session={session} onMenu={openTrackMenu} />
+              {view.folders.length > 0 ? (
+                <button
+                  type="button"
+                  className="add"
+                  disabled={view.scanning}
+                  onClick={() => void window.api.library.scan()}
+                >
+                  Check for new music
+                </button>
+              ) : null}
+              {view.anyPlayed ? (
+                <button
+                  type="button"
+                  className="add"
+                  title="Tracks played through the master in the last 12 hours show in blue"
+                  onClick={() => library.clearPlayed()}
+                >
+                  Clear played marks
+                </button>
+              ) : null}
+            </>
+          ) : source === 'playlists' ? (
+            <>
+              {own.map(playlistButton)}
+              <button type="button" className="add" onClick={() => void newPlaylist(session, ask)}>
+                New playlist
+              </button>
+            </>
+          ) : (
+            <>
+              {imported.map(playlistButton)}
+              <button
+                type="button"
+                className="add"
+                disabled={view.importing}
+                title="In rekordbox: File > Export Collection in xml format. Then choose that file here, or drop it on the library."
+                onClick={() => void library.importRekordbox()}
+              >
+                {view.importing ? 'Importing…' : 'Import from rekordbox'}
+              </button>
+              {view.importNote === null ? null : (
+                <p className="note" role="status">
+                  {view.importNote}
+                </p>
+              )}
+            </>
+          )}
+        </nav>
+      ) : null}
+      {open ? <TrackList session={session} onMenu={openTrackMenu} /> : null}
       {menu === null ? null : (
         <ContextMenu at={menu.at} entries={menu.entries} label={menu.label} onClose={closeMenu} />
       )}

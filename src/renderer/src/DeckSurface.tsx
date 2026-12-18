@@ -114,7 +114,14 @@ function samplerDrop(session: Session): React.SVGAttributes<SVGSVGElement> {
 }
 
 /** The deck's 8 pads and the mode buttons above them. */
-export function DeckPads({ session, deck }: Part): React.JSX.Element {
+export function DeckPads({
+  session,
+  deck,
+  grip = true
+}: Part & {
+  /** Whether the panel has a move handle to keep clear of. */
+  grip?: boolean
+}): React.JSX.Element {
   const { perf } = session
   useDeckRedraw(session, deck)
   const d = perf.decks[deck]
@@ -226,8 +233,9 @@ export function DeckPads({ session, deck }: Part): React.JSX.Element {
   }
 
   // The top keeps a strip clear for the panel's move handle.
-  const L = padLayout(box.w, box.h - GRIP_ROOM)
-  L.top += GRIP_ROOM
+  const clear = grip ? GRIP_ROOM : 0
+  const L = padLayout(box.w, box.h - clear)
+  L.top += clear
   return (
     <svg
       className="surface pads-part"

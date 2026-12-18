@@ -111,7 +111,7 @@ export function transportLayout(w: number, h: number): TransportLayout {
       h: keyH,
       gap: keyGap,
       cols,
-      font: clamp(8, Math.min(keyH * 0.36, keyW * 0.15), 13),
+      font: clamp(8, Math.min(keyH * 0.36, keyW * 0.22), 13),
       captionY: blockTop - 5
     },
     jog: { x: w - 4 - gap - jogR, y: h / 2, r: jogR }

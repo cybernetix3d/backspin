@@ -331,10 +331,10 @@ export class Session {
     bindings.onLoadRequest = (deck): void => this.loadChosen(deck)
     bindings.onBrowse = (steps): void => {
       this.library.move(steps)
-      // The browse box shows the chosen track unless the library has the whole screen.
-      if (this.layout.view.tab !== 'library') this.browse.poke()
+      // The browse box shows the chosen track when there is no list on screen to show it.
+      if (!this.layout.libraryShown()) this.browse.poke()
     }
-    bindings.onBrowsePress = (): void => this.layout.toggleLibrary()
+    bindings.onBrowsePress = (): void => this.layout.toggleBrowse()
     this.engine.subscribe((s) => bindings.onState(s))
 
     let link: MidiLink | null = null

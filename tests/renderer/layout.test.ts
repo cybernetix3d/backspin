@@ -16,36 +16,87 @@ function storage(
   }
 }
 
-test('pressing the browse knob brings up the library, and pressing it again goes back', () => {
+test('it starts in the performance view, with the track list showing', () => {
   const l = new Layout(storage())
-  expect(l.libraryShown()).toBe(false)
-  l.toggleLibrary()
-  expect(l.view.tab).toBe('library')
+  expect(l.view.mode).toBe('performance')
   expect(l.libraryShown()).toBe(true)
-  l.toggleLibrary()
-  expect(l.view.tab).toBe('controller')
 })
 
-test('it goes back to whichever library tab was used last', () => {
+test('pressing the browse knob brings up the long list, and pressing it again goes back', () => {
   const l = new Layout(storage())
-  l.show('both')
-  l.toggleLibrary()
-  l.toggleLibrary()
-  expect(l.view.tab).toBe('both')
+  l.show('waves')
+  l.toggleBrowse()
+  expect(l.view.mode).toBe('browse')
+  l.toggleBrowse()
+  expect(l.view.mode).toBe('waves')
+})
+
+test('the library folds away in one view without leaving the others', () => {
+  const l = new Layout(storage())
+  l.setLibraryShown(false)
+  expect(l.libraryShown()).toBe(false)
+  l.show('waves')
+  expect(l.libraryShown()).toBe(true)
+  l.show('performance')
+  expect(l.libraryShown()).toBe(false)
+  // Any library tab brings it back.
+  l.clickSource('playlists')
+  expect(l.libraryShown()).toBe(true)
+  expect(l.view.source).toBe('playlists')
+})
+
+test('the browse view always opens with its list', () => {
+  const l = new Layout(storage())
+  l.show('browse')
+  l.setLibraryShown(false)
+  l.show('performance')
+  l.show('browse')
+  expect(l.libraryShown()).toBe(true)
+})
+
+test('clicking the open library tab folds its tree, and clicking again brings it back', () => {
+  const l = new Layout(storage())
+  l.clickSource('playlists')
+  expect([l.view.source, l.view.tree]).toEqual(['playlists', true])
+  l.clickSource('playlists')
+  expect([l.view.source, l.view.tree]).toEqual(['playlists', false])
+  l.clickSource('playlists')
+  expect(l.view.tree).toBe(true)
+  // Another tab always opens with its tree.
+  l.clickSource('playlists')
+  l.clickSource('collection')
+  expect([l.view.source, l.view.tree]).toEqual(['collection', true])
+})
+
+test('each view keeps its own size', () => {
+  const l = new Layout(storage())
+  const was = l.view.tops.waves
+  l.setTop(0.5)
+  expect(l.view.tops.performance).toBe(0.5)
+  expect(l.view.tops.waves).toBe(was)
 })
 
 test('the layout is remembered, and nonsense is ignored', () => {
   const s = storage()
   const l = new Layout(s)
-  l.show('both')
-  l.setSplit(5)
-  expect(new Layout(s).view).toEqual({ tab: 'both', split: 0.75, arrangement: DEFAULT_ARRANGEMENT })
-  expect(new Layout(storage('{"tab":"gone","split":"x"}')).view).toEqual({
-    tab: 'controller',
-    split: 0.55,
-    arrangement: DEFAULT_ARRANGEMENT
-  })
-  expect(new Layout(storage('{')).view.tab).toBe('controller')
+  l.show('waves')
+  l.setTop(5)
+  l.clickSource('rekordbox')
+  l.setLibraryShown(false)
+  expect(new Layout(s).view).toEqual(l.view)
+  expect(l.view.tops.waves).toBe(0.85)
+  const usual = new Layout(storage()).view
+  const bad = '{"mode":"gone","tops":{"waves":"x"},"folded":3,"source":"tape"}'
+  expect(new Layout(storage(bad)).view).toEqual(usual)
+  expect(new Layout(storage('{')).view).toEqual(usual)
+  expect(new Layout(storage('null')).view).toEqual(usual)
+})
+
+test('a layout saved by an older version keeps its deck panels', () => {
+  const arrangement = { ...DEFAULT_ARRANGEMENT, hidden: ['pads-a'] }
+  const l = new Layout(storage(JSON.stringify({ tab: 'both', split: 0.5, arrangement })))
+  expect(l.view.mode).toBe('performance')
+  expect(l.view.arrangement.hidden).toEqual(['pads-a'])
 })
 
 test('lengths and dates read naturally', () => {

@@ -92,6 +92,13 @@
   font-size: 13px;
   letter-spacing: 0.06em;
 }
+/* Also in app.css for the drawn keys; here they win over the .hw default. */
+.hw.c-sync {
+  --c: var(--sync);
+}
+.hw.c-build {
+  --c: var(--build);
+}
 .c-master {
   --c: var(--accent);
 }
@@ -854,6 +861,17 @@
   background: var(--housing);
   opacity: 0.6;
   transition: opacity 0.15s;
+}
+/* On a short waveform the zoom keys sit beside the bar readout, not under it. */
+.wave {
+  container: wave / size;
+}
+@container wave (max-height: 72px) {
+  .wave-zoom {
+    top: 5px;
+    right: 64px;
+    bottom: auto;
+  }
 }
 .wave:hover .wave-zoom,
 .wave-zoom:focus-within {

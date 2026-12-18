@@ -1,23 +1,67 @@
-// Which panels are on screen, and where.
+// What is on screen, and how the height is shared.
 //
-// A tab is a set of areas stacked top to bottom: the deck panels, the library, or both.
-// The deck panels sit in three columns (2026-12-17, Tim: the mixer runs up the middle between
-// the decks, and the pads get their own place). Any panel can be dragged onto another to swap
-// them, the edges between them drag to resize, panels can be hidden, and the whole arrangement
-// can be locked so nothing moves by accident during a set.
+// Every view has the waveforms on top, the decks under them and the library at the bottom;
+// views differ in how much of the decks they draw (2026-12-18, Tim: with a controller the
+// on-screen decks took far too much room). The library is not a view: its sources are tabs
+// down its left side, as in rekordbox, and it can be folded away in any view.
+//
+// The Full decks view has the deck panels in three columns (2026-12-17, Tim: the mixer runs
+// up the middle between the decks, and the pads get their own place). Any panel there can be
+// dragged onto another to swap them, the edges between them drag to resize, panels can be
+// hidden, and the whole arrangement can be locked so nothing moves by accident during a set.
 
-export type PanelId = 'controller' | 'strips' | 'library'
+export type ViewId = 'performance' | 'browse' | 'waves' | 'full'
 
-export interface Tab {
-  id: string
+/** How the decks are drawn: slim with pads and a small mixer, one line each, or everything. */
+export type DeckSize = 'compact' | 'line' | 'full'
+
+export interface View {
+  id: ViewId
   label: string
-  panels: PanelId[]
+  hint: string
+  decks: DeckSize
+  /** The share of the height the waveforms and decks start with; the library has the rest. */
+  top: number
 }
 
-export const TABS: readonly Tab[] = [
-  { id: 'controller', label: 'Controller', panels: ['controller'] },
-  { id: 'library', label: 'Library', panels: ['strips', 'library'] },
-  { id: 'both', label: 'Both', panels: ['controller', 'library'] }
+export const VIEWS: readonly View[] = [
+  {
+    id: 'performance',
+    label: 'Performance',
+    hint: 'Slim decks, pads and mixer, with room for the track list. For playing on the controller',
+    decks: 'compact',
+    top: 0.4
+  },
+  {
+    id: 'browse',
+    label: 'Browse',
+    hint: 'One line for each deck and the longest track list',
+    decks: 'line',
+    top: 0.22
+  },
+  {
+    id: 'waves',
+    label: 'Waves',
+    hint: 'Tall waveforms, for mixing by eye',
+    decks: 'line',
+    top: 0.56
+  },
+  {
+    id: 'full',
+    label: 'Full decks',
+    hint: 'Every control on screen, for playing without the controller',
+    decks: 'full',
+    top: 0.74
+  }
+]
+
+/** The library's tabs, down its left side. */
+export type SourceId = 'collection' | 'playlists' | 'rekordbox'
+
+export const SOURCES: readonly { id: SourceId; label: string }[] = [
+  { id: 'collection', label: 'Library' },
+  { id: 'playlists', label: 'Playlists' },
+  { id: 'rekordbox', label: 'rekordbox' }
 ]
 
 /** The panels in the deck area. */
@@ -72,56 +116,88 @@ const SHARE_MIN = 0.3
 const SHARE_MAX = 4
 
 const LAYOUT_KEY = 'layout'
-const SPLIT_MIN = 0.3
-const SPLIT_MAX = 0.75
+const TOP_MIN = 0.12
+const TOP_MAX = 0.85
 
 export interface LayoutView {
-  tab: string
-  /** How much of the height the deck panels get when the library is showing too. */
-  split: number
+  mode: ViewId
+  /** Each view's share of the height for the waveforms and decks. */
+  tops: Record<ViewId, number>
+  /** The views with the library folded away. */
+  folded: ViewId[]
+  /** The library tab that is open. */
+  source: SourceId
+  /** Whether that tab's folders or playlists show beside the track list. */
+  tree: boolean
   arrangement: Arrangement
 }
 
-const hasLibrary = (id: string): boolean =>
-  TABS.some((t) => t.id === id && t.panels.includes('library'))
+const START: LayoutView = {
+  mode: 'performance',
+  tops: Object.fromEntries(VIEWS.map((v) => [v.id, v.top])) as Record<ViewId, number>,
+  // With every control on screen there is little room left for a list.
+  folded: ['full'],
+  source: 'collection',
+  tree: true,
+  arrangement: DEFAULT_ARRANGEMENT
+}
 
 export class Layout {
-  view: LayoutView = { tab: 'controller', split: 0.55, arrangement: DEFAULT_ARRANGEMENT }
-  /** The tab the browse knob's press goes to, and the one it goes back to. */
-  private libraryTab = 'library'
-  private otherTab = 'controller'
+  view: LayoutView = START
+  /** The view the browse knob's press goes back to. */
+  private playing: ViewId = 'performance'
   private readonly listeners = new Set<() => void>()
 
   constructor(private readonly storage: Pick<Storage, 'getItem' | 'setItem'> = localStorage) {
     try {
-      const saved = JSON.parse(storage.getItem(LAYOUT_KEY) ?? '{}') as Partial<LayoutView>
-      if (typeof saved.split === 'number')
-        this.view = { ...this.view, split: clampSplit(saved.split) }
-      const arrangement = readArrangement(saved.arrangement)
-      if (arrangement !== null) this.view = { ...this.view, arrangement }
-      if (TABS.some((t) => t.id === saved.tab)) this.show(saved.tab as string)
+      this.view = readView(JSON.parse(storage.getItem(LAYOUT_KEY) ?? '{}'))
+      if (this.view.mode !== 'browse') this.playing = this.view.mode
     } catch {
       // Unreadable: start with the usual layout
     }
   }
 
-  show(tab: string): void {
-    if (hasLibrary(tab)) this.libraryTab = tab
-    else this.otherTab = tab
-    this.set({ tab })
+  show(mode: ViewId): void {
+    if (mode !== 'browse') this.playing = mode
+    // Browse is for the list, so it never opens without one.
+    const folded = mode === 'browse' ? this.view.folded.filter((v) => v !== mode) : undefined
+    this.set({ mode, ...(folded === undefined ? {} : { folded }) })
   }
 
-  setSplit(split: number): void {
-    this.set({ split: clampSplit(split) })
+  /** The browse knob's press: to the long track list, and back to the view before it. */
+  toggleBrowse(): void {
+    this.show(this.view.mode === 'browse' ? this.playing : 'browse')
   }
 
-  /** True when the library list is on screen. */
+  /** Sizes the waveforms and decks of the view that is open. */
+  setTop(top: number): void {
+    const { mode, tops } = this.view
+    this.set({ tops: { ...tops, [mode]: clampTop(top, tops[mode]) } })
+  }
+
+  /** True when the track list is on screen. */
   libraryShown(): boolean {
-    return hasLibrary(this.view.tab)
+    return !this.view.folded.includes(this.view.mode)
   }
 
-  toggleLibrary(): void {
-    this.show(hasLibrary(this.view.tab) ? this.otherTab : this.libraryTab)
+  /** Folds the library away in this view, or brings it back. */
+  setLibraryShown(shown: boolean): void {
+    const { mode, folded } = this.view
+    const ids = VIEWS.map((v) => v.id)
+    this.set({ folded: ids.filter((id) => (id === mode ? !shown : folded.includes(id))) })
+  }
+
+  /** A click on a library tab: opens it, or folds its tree away if it is open already. */
+  clickSource(source: SourceId): void {
+    const open = this.libraryShown() && this.view.source === source && this.view.tree
+    if (open) this.set({ tree: false })
+    else this.openSource(source)
+  }
+
+  /** Brings a library tab up with its tree, whatever was open. */
+  openSource(source: SourceId): void {
+    this.setLibraryShown(true)
+    this.set({ source, tree: true })
   }
 
   /** Puts each panel where the other was. */
@@ -213,8 +289,30 @@ export class Layout {
   }
 }
 
-function clampSplit(split: number): number {
-  return Number.isFinite(split) ? Math.min(SPLIT_MAX, Math.max(SPLIT_MIN, split)) : 0.55
+function clampTop(top: number, otherwise: number): number {
+  return Number.isFinite(top) ? Math.min(TOP_MAX, Math.max(TOP_MIN, top)) : otherwise
+}
+
+/** What was saved, with the usual layout for anything missing or from an older version. */
+function readView(raw: unknown): LayoutView {
+  if (typeof raw !== 'object' || raw === null) return START
+  const saved = raw as Partial<LayoutView>
+  const tops = { ...START.tops }
+  for (const { id } of VIEWS) {
+    const top: unknown = (saved.tops as Record<string, unknown> | undefined)?.[id]
+    if (typeof top === 'number') tops[id] = clampTop(top, tops[id])
+  }
+  const { folded } = saved
+  return {
+    mode: VIEWS.find((v) => v.id === saved.mode)?.id ?? START.mode,
+    tops,
+    folded: Array.isArray(folded)
+      ? VIEWS.map((v) => v.id).filter((id) => folded.includes(id))
+      : START.folded,
+    source: SOURCES.find((s) => s.id === saved.source)?.id ?? START.source,
+    tree: saved.tree !== false,
+    arrangement: readArrangement(saved.arrangement) ?? DEFAULT_ARRANGEMENT
+  }
 }
 
 function clampShare(share: number): number {

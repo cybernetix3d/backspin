@@ -1,0 +1,581 @@
+// The words in the help guide, and the search over them. Keep them in step with what the app does.
+import { keyFor, type KeyAction } from './keys'
+
+export type HelpBlock =
+  | { kind: 'text'; text: string }
+  | { kind: 'steps'; steps: string[] }
+  /** A name and what it does. */
+  | { kind: 'list'; items: [name: string, about: string][] }
+  | { kind: 'table'; head: string[]; rows: string[][] }
+
+export interface HelpSection {
+  title: string
+  blocks: HelpBlock[]
+}
+export interface HelpTopic {
+  id: string
+  title: string
+  sections: HelpSection[]
+}
+
+const text = (t: string): HelpBlock => ({ kind: 'text', text: t })
+const steps = (...s: string[]): HelpBlock => ({ kind: 'steps', steps: s })
+const list = (...items: [string, string][]): HelpBlock => ({ kind: 'list', items })
+
+const row = (name: string, action: KeyAction[1]): string[] => [
+  name,
+  keyFor(0, action),
+  keyFor(1, action)
+]
+
+export const HELP: readonly HelpTopic[] = [
+  {
+    id: 'start',
+    title: 'Getting started',
+    sections: [
+      {
+        title: 'Play your first track',
+        blocks: [
+          steps(
+            'In the Library tab, choose Add a music folder. You can also drop a folder on the library.',
+            'Double-click a track to load it on a free deck, or drag it onto a deck.',
+            'Press Play on the FLX4, or X on the keyboard for deck A.',
+            'Load a second track on deck B, press Beat Sync on it, then play it.',
+            'Move the crossfader or the channel faders to mix from one to the other.'
+          ),
+          text(
+            'Backspin works out BPM, key and beats in the background, so a new folder takes a while to fill in. You can play while it works.'
+          )
+        ]
+      },
+      {
+        title: 'With or without the FLX4',
+        blocks: [
+          text(
+            'Plug the DDJ-FLX4 in before or after you start Backspin. The top bar says when it is connected.'
+          ),
+          text(
+            'Without it, use the Full decks view, the mouse and the keyboard. Drag knobs and faders to turn them, and double-click a knob, the crossfader or a tempo fader to reset it.'
+          )
+        ]
+      },
+      {
+        title: 'Record a set',
+        blocks: [
+          text(
+            'Choose WAV or MP3 beside Record, then click Record. To stop, click it twice. Recordings are saved in Backspin Recordings, in your Music folder.'
+          ),
+          text(
+            'The recording is the master mix. A microphone plugged into the FLX4 is not in it, because the sound never reaches the computer.'
+          )
+        ]
+      }
+    ]
+  },
+  {
+    id: 'views',
+    title: 'Views',
+    sections: [
+      {
+        title: 'The four views',
+        blocks: [
+          text('Switch at the top left, or press Ctrl (Cmd on a Mac) with 1 to 4.'),
+          list(
+            ['1 Performance', 'Slim decks, pads and a small mixer. Best with the FLX4.'],
+            ['2 Browse', 'One line for each deck and the longest track list.'],
+            ['3 Waves', 'Tall waveforms, for mixing by eye.'],
+            [
+              '4 Full decks',
+              'Every control on screen. Beat grid, memory cues, the tempo faders and choosing a Beat FX are only here.'
+            ]
+          )
+        ]
+      },
+      {
+        title: 'Change the layout',
+        blocks: [
+          list(
+            ['Library size', 'Drag the bar above the library. Each view keeps its own size.'],
+            ['Fold the library', 'Use the arrow under the library tabs.'],
+            [
+              'Panels',
+              'In Full decks, drag the dots on a panel onto another to swap them, and drag the gaps to resize. The Panels key hides, locks and resets them.'
+            ]
+          )
+        ]
+      },
+      {
+        title: 'Read the waveform',
+        blocks: [
+          list(
+            ['Colours', 'Blue is bass, orange is mids and white is highs.'],
+            [
+              'Lines',
+              'Faint lines are beats. Red lines start each bar of 4 beats, and stronger red lines come every 16 beats.'
+            ],
+            [
+              'Move',
+              'Drag the big waveform to move through the track, like the top of the jog wheel.'
+            ],
+            ['Zoom', 'Use the mouse wheel over a waveform, or its + and − buttons.']
+          )
+        ]
+      }
+    ]
+  },
+  {
+    id: 'sync',
+    title: 'Tempo and sync',
+    sections: [
+      {
+        title: 'Beat Sync and Master',
+        blocks: [
+          text(
+            'The master deck sets the tempo. Press Beat Sync on the other deck and it matches that tempo and lines up its beats.'
+          ),
+          list(
+            [
+              'Master',
+              'The first deck to play becomes master. Press Master on a deck to change it on screen.'
+            ],
+            [
+              'Tempo fader',
+              'The master’s fader moves both decks. A deck that is following ignores its own fader.'
+            ],
+            [
+              'After sync',
+              'When you turn sync off, the fader does nothing until you move it past the current tempo. This stops the speed jumping.'
+            ],
+            [
+              'Bars',
+              'Sync lines up beats, not bars. Start the track on the first beat of a bar yourself.'
+            ]
+          )
+        ]
+      },
+      {
+        title: 'Shift the beat grid',
+        blocks: [
+          text(
+            'If the lines on the waveform do not sit on the kicks, or the red lines start on the wrong beat, move the grid. Loops, beat jumps and Beat Sync use the new grid straight away.'
+          ),
+          steps(
+            'Load the track and go to the Full decks view.',
+            'Zoom in on the waveform until you can see the kicks and the lines.',
+            'Lines between the kicks: press ½ beside Beat grid to move them half a beat.',
+            'Red line on the wrong beat: press 1 to move the grid a whole beat. The left arrow is earlier and the right arrow is later.'
+          ),
+          text(
+            'The keys light up when a grid has been moved. The move is kept for that track. To undo it, press the opposite arrow the same number of times.'
+          ),
+          text(
+            'Half a beat is the smallest move. If the lines drift away from the kicks through the track, the BPM is wrong: right-click the track in the library and choose Re-analyse, then Set BPM or Tap BPM.'
+          )
+        ]
+      },
+      {
+        title: 'Change the tempo',
+        blocks: [
+          list(
+            ['Type a BPM', 'Click the BPM on a deck, type a tempo and press Enter.'],
+            [
+              'Tempo range',
+              'Hold SHIFT and press Beat Sync on the FLX4 to step through ±6, ±10, ±16 and ±100%. On screen, click the range above the tempo fader.'
+            ],
+            ['Key lock', 'Keeps the key the same when the tempo changes.']
+          )
+        ]
+      },
+      {
+        title: 'Quantize',
+        blocks: [
+          text(
+            'With Quantize on, hot cues, memory cues, loops and samples land on the beat while a deck plays. Turn it off to place them exactly where you press.'
+          )
+        ]
+      }
+    ]
+  },
+  {
+    id: 'pads',
+    title: 'Pads, cues and loops',
+    sections: [
+      {
+        title: 'Pad modes',
+        blocks: [
+          text(
+            'Four keys choose what the pads do. Hold SHIFT for the second mode on each key. On screen, click SHIFT first, then the key.'
+          ),
+          {
+            kind: 'table',
+            head: ['Key', 'On its own', 'With SHIFT'],
+            rows: [
+              ['HOT CUE', 'Hot cues', 'Build'],
+              ['PAD FX', 'Pad FX', 'Pad FX 2'],
+              ['BEAT JUMP', 'Beat jump', 'Beat loop'],
+              ['SAMPLER', 'Sampler', 'Key shift']
+            ]
+          },
+          text('Build is in the place the FLX4 labels KEYBOARD.')
+        ]
+      },
+      {
+        title: 'Hot cues',
+        blocks: [
+          list(
+            ['Set', 'Press an empty pad.'],
+            [
+              'Play',
+              'Press a lit pad. A playing deck jumps there and carries on. A stopped deck plays only while you hold the pad.'
+            ],
+            ['Clear', 'Hold SHIFT and press the pad, or right-click it.']
+          )
+        ]
+      },
+      {
+        title: 'What the other pads do',
+        blocks: [
+          list(
+            [
+              'Pad FX',
+              'Echo, reverb, trans and flanger while you hold a pad. Pad FX 2 adds rolls and brakes.'
+            ],
+            ['Beat jump', 'Moves back or forward 1, 2, 4 or 8 beats.'],
+            [
+              'Beat loop',
+              'Loops from a quarter of a beat to 32 beats. Press the lit pad to leave it.'
+            ],
+            [
+              'Sampler',
+              'Drag a track from the library onto a pad, then press it to play. SHIFT and the pad stops it.'
+            ],
+            [
+              'Key shift',
+              'Moves the key up or down 1 to 4 semitones. Press the lit pad to put it back.'
+            ]
+          )
+        ]
+      },
+      {
+        title: 'Build up to a drop',
+        blocks: [
+          text(
+            'Press a Build pad and the effect starts by itself, then cuts exactly on the next drop. The deck counts down to it. Press the pad again to cancel.'
+          ),
+          text(
+            'Backspin guesses where the drops are. Hold SHIFT and press any Build pad to mark a drop where the track is now, or to remove the one there.'
+          )
+        ]
+      },
+      {
+        title: 'Loops',
+        blocks: [
+          list(
+            ['4 beat / exit', 'Starts a 4 beat loop, or leaves the loop that is playing.'],
+            ['In and Out', 'Set the start and end of a loop yourself.'],
+            ['½X and 2X', 'Halve or double the loop.']
+          )
+        ]
+      },
+      {
+        title: 'Cue and memory cues',
+        blocks: [
+          text(
+            'With the deck stopped, Cue marks the place it is at. Hold Cue there to listen from it. While the deck plays, Cue goes back to that place and stops.'
+          ),
+          text(
+            'Memory cues are extra marks kept with the track. In Full decks, MEM saves this place or the loop that is playing, the arrows beside it go to the marks before and after, and Cues lists them all.'
+          )
+        ]
+      }
+    ]
+  },
+  {
+    id: 'mixer',
+    title: 'Mixer and effects',
+    sections: [
+      {
+        title: 'Mixer',
+        blocks: [
+          list(
+            ['Trim', 'Sets how loud the track comes in.'],
+            ['Auto gain', 'Evens out how loud tracks are when they load. Trim still works on top.'],
+            ['Hi, Mid, Low', 'Turn the highs, mids and bass up or down.'],
+            ['CFX', 'A filter. Turn it either way from the centre.'],
+            [
+              'Headphone Cue',
+              'Puts that deck in your headphones so you can line it up before the crowd hears it.'
+            ]
+          ),
+          text(
+            'Headphones need the FLX4, or another output with four channels. On an ordinary stereo output you only hear the master.'
+          )
+        ]
+      },
+      {
+        title: 'Beat FX',
+        blocks: [
+          text(
+            'Echo, Reverb, Flanger and Trans, in time with the track. Choose the effect, its length in beats and the deck on the FLX4 or in Full decks.'
+          ),
+          text('Tap ON/OFF to leave the effect on. Hold it to use the effect only while you hold.')
+        ]
+      },
+      {
+        title: 'Smart Fader and Smart CFX',
+        blocks: [
+          list(
+            [
+              'Smart Fader',
+              'The crossfader also glides the tempo from one track to the other and swaps the bass around the middle.'
+            ],
+            ['Smart CFX', 'Turning CFX also adds echo.']
+          ),
+          text('These are Backspin’s own versions, so they do not sound the same as rekordbox’s.')
+        ]
+      }
+    ]
+  },
+  {
+    id: 'library',
+    title: 'Library',
+    sections: [
+      {
+        title: 'Add and find music',
+        blocks: [
+          list(
+            [
+              'File types',
+              'MP3, FLAC, WAV, M4A and AAC, up to 30 minutes long. AIFF is not supported.'
+            ],
+            ['New files', 'Choose Check for new music after adding files to a folder.'],
+            ['Search', 'Press Ctrl+F (Cmd+F on a Mac).'],
+            [
+              'Filters',
+              'Show only tracks that mix with the deck by key or BPM, or by stars and colour.'
+            ],
+            [
+              'Keys',
+              'A key that fills with colour mixes well with the deck whose letter it shows. Treat keys as a hint, not exact.'
+            ],
+            ['Blue tracks', 'Already played in the last 12 hours.']
+          )
+        ]
+      },
+      {
+        title: 'Right-click a track',
+        blocks: [
+          text(
+            'Load it, add it to a playlist, rate or colour it, fix its BPM, or lock its analysis so it is not changed.'
+          ),
+          text(
+            'Remove from library leaves the file where it is. Delete file moves it to the Trash or recycle bin, and asks first.'
+          )
+        ]
+      },
+      {
+        title: 'Playlists',
+        blocks: [
+          text(
+            'Choose New playlist in the Playlists tab, then drag tracks onto it. Drag tracks inside a playlist to change their order.'
+          )
+        ]
+      },
+      {
+        title: 'Import from rekordbox',
+        blocks: [
+          steps(
+            'In rekordbox, choose File, then Export Collection in xml format.',
+            'In Backspin, open the rekordbox tab in the library.',
+            'Choose Import from rekordbox and pick that file.'
+          ),
+          text(
+            'This brings in playlists, hot cues, memory cues, beat grids, BPM and key. Importing again replaces the last import and leaves your own playlists alone. Tracks that are not on this computer show as Not found.'
+          )
+        ]
+      }
+    ]
+  },
+  {
+    id: 'keyboard',
+    title: 'Keyboard',
+    sections: [
+      {
+        title: 'Deck keys',
+        blocks: [
+          {
+            kind: 'table',
+            head: ['', 'Deck A', 'Deck B'],
+            rows: [
+              row('Cue', 'cue'),
+              row('Play or pause', 'play'),
+              row('Beat Sync', 'sync'),
+              row('4 beat loop, or leave it', 'loop'),
+              ...Array.from({ length: 8 }, (_, i) => row(`Pad ${i + 1}`, i))
+            ]
+          },
+          text(
+            'Pads follow the pad mode that is lit. Hold Shift with a pad key to clear a hot cue. On other keyboard layouts, the keys are in the same places but may have other letters.'
+          )
+        ]
+      },
+      {
+        title: 'Everything else',
+        blocks: [
+          {
+            kind: 'table',
+            head: ['', 'Keys'],
+            rows: [
+              ['Switch view', 'Ctrl or Cmd + 1 to 4'],
+              ['Search the library', 'Ctrl or Cmd + F'],
+              ['Move through tracks', '↑ ↓ Page Up Page Down'],
+              ['Load the chosen track', 'Enter'],
+              ['Open the track’s menu', 'Shift + F10'],
+              ['Open this guide', 'F1, or Ctrl or Cmd + /']
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  {
+    id: 'flx4',
+    title: 'DDJ-FLX4',
+    sections: [
+      {
+        title: 'Jog wheel',
+        blocks: [
+          list(
+            ['Top', 'Touch and turn it to scratch.'],
+            [
+              'Edge',
+              'While playing, nudges the track faster or slower to line up the beats. While stopped, moves through the track.'
+            ]
+          )
+        ]
+      },
+      {
+        title: 'Browse and load',
+        blocks: [
+          list(
+            ['Turn the browse knob', 'Moves through the track list.'],
+            ['Press the browse knob', 'Goes to the Browse view, and back again.'],
+            ['LOAD', 'Loads the chosen track. Stop the deck first.']
+          )
+        ]
+      },
+      {
+        title: 'With SHIFT held',
+        blocks: [
+          list(
+            ['SHIFT + CUE', 'Back to the start of the track.'],
+            ['SHIFT + BEAT SYNC', 'Changes the tempo range.'],
+            ['SHIFT + a pad mode key', 'Chooses the second mode on that key.'],
+            ['SHIFT + a hot cue pad', 'Clears that hot cue.']
+          )
+        ]
+      },
+      {
+        title: 'Good to know',
+        blocks: [
+          list(
+            [
+              'Knobs that look dim',
+              'The FLX4 does not say where its knobs are, so Backspin shows the last known place until you move each one.'
+            ],
+            [
+              'Level knobs',
+              'Master, headphone and microphone level work inside the FLX4. Backspin can show them but not change them.'
+            ]
+          )
+        ]
+      }
+    ]
+  },
+  {
+    id: 'problems',
+    title: 'Fixing problems',
+    sections: [
+      {
+        title: 'There is no sound',
+        blocks: [
+          steps(
+            'Click the sound output in the top bar and check which one is chosen. Automatic uses the FLX4 when it is plugged in.',
+            'Check the channel fader, the crossfader and Trim.',
+            'On the FLX4, check the Master Level knob.'
+          )
+        ]
+      },
+      {
+        title: 'The controller is not found',
+        blocks: [
+          text(
+            'Unplug the FLX4 and plug it straight into the computer, not through a hub. Close rekordbox or any other DJ app that may be using it. If it still does not show, start Backspin again.'
+          )
+        ]
+      },
+      {
+        title: 'A track will not sync',
+        blocks: [
+          text(
+            'Both decks need a track with a steady beat. If Backspin finds no beat, right-click the track in the library, choose Re-analyse and try Tap BPM.'
+          ),
+          text(
+            'If it syncs but sounds off, its beat grid may be in the wrong place. See Shift the beat grid, under Tempo and sync.'
+          )
+        ]
+      },
+      {
+        title: 'A track will not load',
+        blocks: [
+          text(
+            'Stop the deck first: Backspin will not load over a playing track. It also cannot load AIFF files or tracks longer than 30 minutes.'
+          )
+        ]
+      },
+      {
+        title: 'The sound drops out',
+        blocks: [
+          text(
+            'The top bar counts sound dropouts. Close other heavy apps, and plug a laptop into power.'
+          )
+        ]
+      },
+      {
+        title: 'A Mac says Backspin is damaged',
+        blocks: [
+          text(
+            'Backspin is not signed with Apple, so a copy that was downloaded can be blocked. The file is not necessarily broken. Only go on if you trust where it came from: move Backspin to Applications, then run this in Terminal.'
+          ),
+          text('xattr -dr com.apple.quarantine /Applications/Backspin.app')
+        ]
+      }
+    ]
+  }
+]
+
+const wordsOf = (block: HelpBlock): string => {
+  switch (block.kind) {
+    case 'text':
+      return block.text
+    case 'steps':
+      return block.steps.join(' ')
+    case 'list':
+      return block.items.flat().join(' ')
+    case 'table':
+      return [...block.head, ...block.rows.flat()].join(' ')
+  }
+}
+
+/** The topics with only the sections that have every word searched for, in any order. */
+export function searchHelp(query: string): HelpTopic[] {
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean)
+  if (words.length === 0) return [...HELP]
+  return HELP.flatMap((topic) => {
+    const sections = topic.sections.filter((s) => {
+      const all = [topic.title, s.title, ...s.blocks.map(wordsOf)].join(' ').toLowerCase()
+      return words.every((w) => all.includes(w))
+    })
+    return sections.length === 0 ? [] : [{ ...topic, sections }]
+  })
+}

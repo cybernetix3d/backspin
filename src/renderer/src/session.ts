@@ -1,5 +1,6 @@
 // Everything behind the screen: the sound engine, the controller, and what is
 // loaded on each deck. One of these exists for the life of the window.
+import { KEYS, type KeyAction } from './keys'
 import { savedOutput } from './outputChoice'
 import { decodeTrack } from '../../audio/decode'
 import { autoGainFor } from '../../audio/loudness'
@@ -88,29 +89,6 @@ export const NOTICES = {
   controllerLost: 'Controller disconnected',
   noSound: 'No sound output found'
 } as const
-
-type KeyAction = [DeckId, 'play' | 'cue' | 'sync' | 'loop' | number]
-/** Keyboard shortcuts, by key position. Shift with a pad key clears that hot cue. */
-const KEYS: Record<string, KeyAction> = {
-  KeyZ: [0, 'cue'],
-  KeyX: [0, 'play'],
-  KeyC: [0, 'sync'],
-  KeyV: [0, 'loop'],
-  KeyM: [1, 'loop'],
-  Comma: [1, 'sync'],
-  Period: [1, 'cue'],
-  Slash: [1, 'play'],
-  ...Object.fromEntries(
-    ['Digit1', 'Digit2', 'Digit3', 'Digit4', 'KeyQ', 'KeyW', 'KeyE', 'KeyR'].map(
-      (k, i): [string, KeyAction] => [k, [0, i]]
-    )
-  ),
-  ...Object.fromEntries(
-    ['Digit7', 'Digit8', 'Digit9', 'Digit0', 'KeyU', 'KeyI', 'KeyO', 'KeyP'].map(
-      (k, i): [string, KeyAction] => [k, [1, i]]
-    )
-  )
-}
 
 export interface DeckTrack {
   path: string

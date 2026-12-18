@@ -1,5 +1,6 @@
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import { BrowseBox } from './BrowseBox'
+import { HelpButton } from './Help'
 import { OutputMenu } from './OutputMenu'
 import { PanelMenu } from './PanelMenu'
 import { QuantizeButton } from './QuantizeButton'
@@ -66,6 +67,7 @@ function Screen({ session }: { session: Session }): React.JSX.Element {
         <AutoGainButton session={session} />
         {mode === 'full' ? <PanelMenu session={session} /> : null}
         <RecordButton session={session} />
+        <HelpButton />
       </header>
 
       <Stage session={session} />

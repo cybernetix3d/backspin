@@ -3,7 +3,8 @@
   "version": "1.0.0",
   "description": "Two-deck DJ app for the DDJ-FLX4",
   "main": "./out/main/index.js",
-  "author": "Tim",
+  "author": "Tim Hart",
+  "license": "MIT",
   "scripts": {
     "test": "vitest run",
     "native:build": "node scripts/build-native.mjs",

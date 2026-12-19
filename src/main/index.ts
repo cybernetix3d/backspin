@@ -334,7 +334,7 @@ app.whenReady().then(() => {
 
   // Where the native sound output lives, or null if it has not been built for this machine.
   ipcMain.handle('nativeAddonPath', (): string | null => {
-    if (process.env['DJ_FORCE_WEB_AUDIO']) return null
+    if (process.platform !== 'win32' || process.env['DJ_FORCE_WEB_AUDIO']) return null
     const base = app.isPackaged ? process.resourcesPath : app.getAppPath()
     const path = join(base, 'native', 'dj-audio.node')
     return existsSync(path) ? path : null

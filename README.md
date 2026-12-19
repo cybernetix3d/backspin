@@ -44,7 +44,9 @@ latency figure estimates the delay from the playback buffers and excludes any ex
 
 ## Checks
 
-There is no CI on GitHub yet, so run these before opening a pull request:
+Pull requests to main run the test suite, build the Mac app and check playback on macOS.
+To exercise the library and two-deck workflow locally with a temporary profile, run
+`npm run build` followed by `node scripts/check-live-mix.mjs`. Before opening a pull request, run:
 
 ```
 npm test

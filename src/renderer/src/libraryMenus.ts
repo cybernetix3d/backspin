@@ -4,7 +4,7 @@ import type { DialogSpec } from './LibraryDialog'
 import type { PlaylistRow } from './library'
 import { forgetGridShift, savedGridShift, type Session } from './session'
 import { BPM_RANGES, MAX_BPM, MIN_BPM, parseBpm } from './tempo'
-import { fileName, TRACK_COLOURS } from '../../shared/library'
+import { fileName, tagNames, TRACK_COLOURS, type LibraryTrack } from '../../shared/library'
 import type { DeckId } from '../../shared/types'
 
 /** Asks a question in a dialog. Null means it was cancelled. */
@@ -22,6 +22,63 @@ function naming(session: Session, paths: string[]): string {
 }
 
 const nameCheck = (v: string): string | null => (v.trim() === '' ? 'Give it a name' : null)
+
+function tagMenus(session: Session, ask: Ask, tracks: LibraryTrack[]): MenuEntry[] {
+  const { library } = session
+  const paths = tracks.map((t) => t.path)
+  const edit = async (genre: boolean): Promise<void> => {
+    const answer = await ask({
+      kind: 'text',
+      title: `${genre ? 'Set genre for' : 'Add groups to'} ${naming(session, paths)}`,
+      text: genre
+        ? 'Separate genres with commas. Only the Backspin library changes.'
+        : 'Separate groups with commas. Each track keeps its other groups.',
+      label: genre ? 'Genre' : 'Group names',
+      suggestions: library.tagOptions(genre ? 'genres' : 'groups'),
+      value: genre && tracks.every((t) => t.genre === tracks[0].genre) ? tracks[0].genre : '',
+      ok: genre ? 'Set genre' : 'Add to groups',
+      check: (value) => (tagNames([value]).length ? null : 'Enter at least one name')
+    })
+    if (answer !== null)
+      library.tag(paths, genre ? { genre: answer } : { addGroups: tagNames([answer]) })
+  }
+  const groups = library.tagOptions('groups')
+  return [
+    {
+      label: 'Genre',
+      disabled: !paths.length,
+      submenu: [
+        { label: 'Set genre…', onSelect: () => void edit(true) },
+        { label: 'No genre', onSelect: () => library.tag(paths, { genre: '' }) },
+        { label: 'Use file genre', onSelect: () => library.tag(paths, { genre: null }) }
+      ]
+    },
+    {
+      label: 'Groups',
+      disabled: !paths.length,
+      submenu: [
+        { label: 'Add groups…', onSelect: () => void edit(false) },
+        {
+          label: 'Clear groups',
+          disabled: !tracks.some((t) => t.groups.length),
+          onSelect: () => library.tag(paths, { removeGroups: null })
+        },
+        ...(groups.length ? (['separator'] as const) : []),
+        ...groups.map((name) => {
+          const all = tracks.every((t) =>
+            t.groups.some((g) => g.toLowerCase() === name.toLowerCase())
+          )
+          return {
+            label: `${all ? 'Remove from' : 'Add to'} ${name}`,
+            current: all,
+            onSelect: () =>
+              library.tag(paths, all ? { removeGroups: [name] } : { addGroups: [name] })
+          }
+        })
+      ]
+    }
+  ]
+}
 
 /** Asks for a name and makes a playlist. */
 export async function newPlaylist(session: Session, ask: Ask, paths: string[] = []): Promise<void> {
@@ -57,6 +114,13 @@ export function trackMenu(session: Session, ask: Ask, paths: string[]): MenuEntr
       disabled: !loadable,
       onSelect: () => void session.loadPath(d, clicked)
     })),
+    { label: 'Play next', disabled: !here.length, onSelect: () => session.enqueue(paths, true) },
+    { label: 'Add to Up next', disabled: !here.length, onSelect: () => session.enqueue(paths) },
+    {
+      label: 'Generate mix cues',
+      disabled: !canGrid,
+      onSelect: () => void library.addMixCues(paths)
+    },
     'separator',
     {
       label: 'Add to playlist',
@@ -119,6 +183,7 @@ export function trackMenu(session: Session, ask: Ask, paths: string[]): MenuEntr
         }
       ]
     },
+    ...tagMenus(session, ask, here),
     {
       label: 'Rating',
       disabled: here.length === 0,

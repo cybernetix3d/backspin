@@ -5,32 +5,15 @@ import type { DeckId } from '../../shared/types'
 import { buildCountdown } from './buildText'
 import { useDeckDrop } from './drop'
 import { Notice } from './Notice'
-import { keyAtRate, keyName, wheelHour, wheelName } from '../../shared/key'
+import { keyName, wheelHour, wheelName } from '../../shared/key'
+import { soundingKey } from './deckKeys'
 import { keyHue } from './palette'
 import { Cover } from './Cover'
 import { CueList } from './CueList'
 import type { DeckView, Session } from './session'
 import { formatTime, livePosition, useFrame } from './useFrame'
 import { Overview } from './Waveform'
-
-/** Beats to move the grid by, what the key says, and what it does. */
-const GRID_MOVES: [number, string, string][] = [
-  [-1, '1', 'Grid one beat earlier: the bar starts a beat sooner'],
-  [-0.5, '½', 'Grid half a beat earlier'],
-  [0.5, '½', 'Grid half a beat later'],
-  [1, '1', 'Grid one beat later: the bar starts a beat later']
-]
-
-const Earlier = (): React.JSX.Element => (
-  <svg viewBox="0 0 12 12" aria-hidden="true">
-    <path d="M8 2 4 6l4 4" />
-  </svg>
-)
-const Later = (): React.JSX.Element => (
-  <svg viewBox="0 0 12 12" aria-hidden="true">
-    <path d="m4 2 4 4-4 4" />
-  </svg>
-)
+import { BeatGridKeys } from './BeatGridKeys'
 
 interface Props {
   session: Session
@@ -64,7 +47,6 @@ export function DeckStrip({ session, deck, view, size, children }: Props): React
   const buildRef = useRef<HTMLSpanElement>(null)
   const shown = useRef({
     key: '',
-    bpm: '',
     tempo: '',
     elapsed: '',
     left: '',
@@ -86,7 +68,7 @@ export function DeckStrip({ session, deck, view, size, children }: Props): React
     const left = `-${formatTime((track === null ? 0 : s.durationSec) - pos)}`
     const real = session.perf.bpm(deck)
     const bpm = real === null ? '-' : real.toFixed(2)
-    const key = track === null || track.key === null ? null : keyAtRate(track.key, s.rate)
+    const key = track === null || track.key === null ? null : soundingKey(track.key, s)
     const was = shown.current
     if (was.key !== String(key) && keyRef.current !== null && keyNameRef.current !== null) {
       was.key = String(key)
@@ -99,7 +81,9 @@ export function DeckStrip({ session, deck, view, size, children }: Props): React
         if (key !== null) box.style.setProperty('--h', String(keyHue(wheelHour(key))))
       }
     }
-    if (was.bpm !== bpm && bpmRef.current !== null) bpmRef.current.textContent = was.bpm = bpm
+    // The span is recreated after editing, even if the tempo didn't change.
+    if (bpmRef.current !== null && bpmRef.current.textContent !== bpm)
+      bpmRef.current.textContent = bpm
     if (was.tempo !== tempo && tempoRef.current !== null)
       tempoRef.current.textContent = was.tempo = tempo
     if (was.elapsed !== elapsed && elapsedRef.current !== null)
@@ -121,6 +105,9 @@ export function DeckStrip({ session, deck, view, size, children }: Props): React
   const status = view.loading ? 'Loading' : track === null ? null : playing ? 'Playing' : 'Paused'
   const whole = size === 'whole'
   const artist = info !== undefined && info.artist !== '' ? info.artist : null
+  const cues = (
+    <CueList key={track?.path} session={session} deck={deck} track={track} compact={!whole} />
+  )
 
   const syncKeys = (
     <>
@@ -176,7 +163,9 @@ export function DeckStrip({ session, deck, view, size, children }: Props): React
       <div className="deck-head">
         <Cover session={session} track={info} />
         <div className="track">
-          <h2>{info?.title ?? track?.name ?? 'Nothing loaded'}</h2>
+          <h2 title={info?.title ?? track?.name}>
+            {info?.title ?? track?.name ?? 'Nothing loaded'}
+          </h2>
           <p className="about">
             {artist}
             {artist !== null && about !== '' ? (
@@ -187,6 +176,7 @@ export function DeckStrip({ session, deck, view, size, children }: Props): React
           </p>
         </div>
         <div className="numbers">
+          {!whole && track !== null ? cues : null}
           <div className="number key-number" title="Key as it sounds at this tempo">
             <span ref={keyRef}>-</span>
             <small ref={keyNameRef}>Key</small>
@@ -257,36 +247,8 @@ export function DeckStrip({ session, deck, view, size, children }: Props): React
           {syncKeys}
           {flags}
           <span className="spacer" />
-          <span
-            className={`grid-shift c-grid${track?.gridShifted === true ? ' moved' : ''}`}
-            role="group"
-            aria-label="Move the beat grid"
-            title={
-              track?.gridShifted === true
-                ? 'Beat grid moved by hand for this track'
-                : 'Move the beat grid and its red bar markers. Kept for this track.'
-            }
-          >
-            <span className="housing-label">Beat grid</span>
-            <span className="housing">
-              {GRID_MOVES.map(([beats, text, label]) => (
-                <button
-                  type="button"
-                  key={beats}
-                  className={`hw${track?.gridShifted === true ? ' on' : ''}`}
-                  aria-label={label}
-                  title={label}
-                  disabled={track?.grid == null}
-                  onClick={() => perf.shiftGrid(deck, beats)}
-                >
-                  {beats < 0 ? <Earlier /> : null}
-                  {text}
-                  {beats > 0 ? <Later /> : null}
-                </button>
-              ))}
-            </span>
-          </span>
-          <CueList session={session} deck={deck} loaded={track !== null} />
+          <BeatGridKeys session={session} deck={deck} track={track} />
+          {cues}
           <button
             type="button"
             className="hw"

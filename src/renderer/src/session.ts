@@ -26,6 +26,9 @@ import { memoryFromRekordbox, savedMemoryCues, saveMemoryCues } from './memorySt
 import { LibraryStore } from './library'
 import { hearing, PlayedCounter } from './played'
 import { withOwnGrid } from './tempo'
+import { mixCues, mergeMixCues } from '../../audio/mixCues'
+import type { OwnGrid, RekordboxCues } from '../../shared/library'
+import { PlayQueue } from './playQueue'
 
 const CONTROLLER_NAME = 'FLX4'
 const ZOOM_SAMPLES_PER_BUCKET = 256
@@ -144,6 +147,31 @@ function splitName(path: string): { name: string; kind: string } {
     : { name: file, kind: '' }
 }
 
+interface Prepared {
+  peaks: PeaksReply
+  sampleRate: number
+  durationSec: number
+  loudness: number | null
+  rb: RekordboxCues | null
+  own: OwnGrid | null
+}
+
+function trackGrid(
+  path: string,
+  own: OwnGrid | null,
+  rb: RekordboxCues | null,
+  measured: BeatGrid | null
+): BeatGrid | null {
+  const found = withOwnGrid(
+    own,
+    rb !== null && rb.bpm !== null && rb.firstBeatSec !== null
+      ? { bpm: rb.bpm, firstBeatSec: rb.firstBeatSec, firstBarSec: rb.firstBarSec ?? undefined }
+      : measured
+  )
+  const shift = savedGridShift(path)
+  return found === null || shift === 0 ? found : shiftGrid(found, shift)
+}
+
 export class Session {
   view: View = {
     decks: [
@@ -170,10 +198,22 @@ export class Session {
   /** What is in the sampler's 8 slots. */
   readonly sampler: SamplerSlots
   readonly library = new LibraryStore(() => this.view.decks.some((d) => d.loading))
+  readonly queue = new PlayQueue<Prepared>(
+    {
+      prepare: (path) => this.prepare(path),
+      available: (deck) =>
+        !this.engine.state[deck].playing &&
+        !this.engine.state[deck].scratching &&
+        !this.view.decks[deck].loading,
+      start: (deck, path, prepared) => this.install(deck, path, prepared, true)
+    },
+    localStorage
+  )
 
   private readonly listeners = new Set<() => void>()
   private readonly loadToken = [0, 0]
   private readonly previous: (DeckTrack | null)[] = [null, null]
+  private readonly queuedLoad = [false, false]
   /** The hot cues that went with `previous`, to put back if the load is refused. */
   private readonly previousCues: HotCues[] = [NO_HOT_CUES, NO_HOT_CUES]
   private readonly previousMemory: (readonly MemoryCue[])[] = [[], []]
@@ -196,13 +236,27 @@ export class Session {
     this.perf = new Performance((cmd) => engine.send(cmd), this.mixer)
     // Quantize as it was left (QuantizeButton saves it).
     this.perf.quantize = localStorage.getItem('quantize') !== 'off'
+    this.library.onAnalyseCues = async (path, bands, rate, duration, measured) => {
+      const [rb, own] = await Promise.all([
+        window.api.library.rekordboxCues(path),
+        window.api.library.ownGrid(path)
+      ])
+      const grid = trackGrid(path, own, rb, measured)
+      const existing = savedHotCues(path) ?? rb?.hotCues ?? NO_HOT_CUES
+      const cues = mergeMixCues(existing, mixCues(bands, rate, duration, grid))
+      if (cues.some((cue, i) => cue !== existing[i])) this.saveCues(path, cues)
+    }
     this.perf.onHotCues = (deck, cues): void => {
       const path = this.view.decks[deck].track?.path
-      if (path !== undefined) localStorage.setItem(HOT_CUES_KEY + path, JSON.stringify(cues))
+      if (path !== undefined) this.saveCues(path, cues)
     }
     this.perf.onMemoryCues = (deck, cues): void => {
       const path = this.view.decks[deck].track?.path
-      if (path !== undefined) saveMemoryCues(localStorage, path, cues)
+      if (path !== undefined) {
+        saveMemoryCues(localStorage, path, cues)
+        const other = deck === 0 ? 1 : 0
+        if (this.view.decks[other].track?.path === path) this.perf.setMemoryCues(other, cues)
+      }
     }
     this.perf.onGridShifted = (deck, grid, beats): void => {
       const track = this.view.decks[deck].track
@@ -270,6 +324,8 @@ export class Session {
     engine.onDropouts((count) => session.patch({ dropouts: count }))
     engine.onLoadRefused((deck) => {
       // The deck started playing while the file was being read.
+      const refused = session.view.decks[deck].track
+      if (session.queuedLoad[deck] && refused) session.queue.add([refused.path], true)
       const track = session.previous[deck]
       session.patchDeck(deck, { track })
       session.perf.trackLoaded(deck, track?.grid ?? null, session.previousCues[deck])
@@ -286,6 +342,7 @@ export class Session {
       session.notify(deck, NOTICES.playing)
     })
     await session.connectController(controllerName)
+    engine.subscribe((state) => session.queue.update(state))
     session.listenToKeyboard()
     return session
   }
@@ -312,7 +369,10 @@ export class Session {
       // The browse box shows the chosen track when there is no list on screen to show it.
       if (!this.layout.libraryShown()) this.browse.poke()
     }
-    bindings.onBrowsePress = (): void => this.layout.toggleBrowse()
+    bindings.onBrowsePress = (): void => {
+      if (this.perf.decks.some((d) => d.shift && !d.shiftLatched)) this.queueSelection()
+      else this.layout.toggleBrowse()
+    }
     this.engine.subscribe((s) => bindings.onState(s))
 
     let link: MidiLink | null = null
@@ -347,6 +407,36 @@ export class Session {
 
   // ---- loading ----
 
+  queueSelection(first = false): void {
+    const { picked, chosen } = this.library.view
+    this.enqueue(picked.length ? picked : chosen ? [chosen] : [], first)
+  }
+
+  enqueue(paths: string[], first = false): void {
+    const valid = paths.filter((path) => {
+      const t = this.library.track(path)
+      return t && t.status !== 'missing'
+    })
+    if (!valid.length) return
+    this.layout.setLibraryShown(true)
+    this.queue.add(valid, first)
+  }
+
+  hotCues(path: string): HotCues | null {
+    for (const deck of [0, 1] as DeckId[]) {
+      if (this.view.decks[deck].track?.path === path) return this.perf.decks[deck].hotCues
+    }
+    return savedHotCues(path)
+  }
+
+  private saveCues(path: string, cues: HotCues): void {
+    localStorage.setItem(HOT_CUES_KEY + path, JSON.stringify(cues))
+    for (const deck of [0, 1] as DeckId[]) {
+      if (this.view.decks[deck].track?.path === path) this.perf.decks[deck].hotCues = cues.slice()
+    }
+    this.patch({})
+  }
+
   async pickAndLoad(deck: DeckId): Promise<void> {
     if (this.refuseIfPlaying(deck)) return
     const paths = await window.api.pickAudioFiles()
@@ -375,14 +465,20 @@ export class Session {
 
   async loadPath(deck: DeckId, path: string): Promise<void> {
     if (this.refuseIfPlaying(deck)) return
+    this.queue.cancel(deck)
     const token = ++this.loadToken[deck]
     this.patchDeck(deck, { loading: true, notice: null })
-    const fail = (message: string): void => {
-      if (token !== this.loadToken[deck]) return
+    const track = await this.prepare(path).catch(() => NOTICES.unreadable)
+    if (token !== this.loadToken[deck]) return
+    if (typeof track === 'string' || this.refuseIfPlaying(deck)) {
       this.patchDeck(deck, { loading: false })
-      this.notify(deck, message)
+      if (typeof track === 'string') this.notify(deck, track)
+      return
     }
+    this.install(deck, path, track, false)
+  }
 
+  private async prepare(path: string): Promise<Prepared | string> {
     // What rekordbox knew about the track, if it was imported. Asked for while the file is read.
     const fromRekordbox = window.api.library.rekordboxCues(path).catch(() => null)
     const ownGrid = window.api.library.ownGrid(path).catch(() => null)
@@ -390,12 +486,11 @@ export class Session {
     try {
       bytes = await window.api.readFile(path)
     } catch {
-      return fail(NOTICES.unreadable)
+      return NOTICES.unreadable
     }
     const rate = this.engine.output?.sampleRate ?? 48000
     const decoded = await decodeTrack(new OfflineAudioContext(2, 1, rate), bytes)
-    if (!decoded.ok)
-      return fail(decoded.reason === 'too-long' ? NOTICES.tooLong : NOTICES.unreadable)
+    if (!decoded.ok) return decoded.reason === 'too-long' ? NOTICES.tooLong : NOTICES.unreadable
 
     // Measured before the audio goes to the peaks worker, which takes it.
     const loudness = trackLoudness(localStorage, path, decoded.channels, decoded.sampleRate)
@@ -405,20 +500,29 @@ export class Session {
     try {
       peaks = await this.computePeaks(decoded.channels, decoded.sampleRate, !haveKey)
     } catch {
-      return fail(NOTICES.unreadable)
+      return NOTICES.unreadable
     }
     const [rb, own] = await Promise.all([fromRekordbox, ownGrid])
-    if (token !== this.loadToken[deck]) return // a newer load took over
-    if (this.refuseIfPlaying(deck)) {
-      this.patchDeck(deck, { loading: false })
-      return
+    return {
+      peaks,
+      sampleRate: decoded.sampleRate,
+      durationSec: decoded.durationSec,
+      loudness,
+      rb,
+      own
     }
+  }
+
+  private install(deck: DeckId, path: string, decoded: Prepared, autoplay: boolean): void {
+    const { peaks, loudness, rb, own } = decoded
+    this.queuedLoad[deck] = autoplay
     this.previous[deck] = this.view.decks[deck].track
     this.previousCues[deck] = this.perf.decks[deck].hotCues.slice()
     this.previousMemory[deck] = this.perf.decks[deck].memoryCues
     this.engine.send({
       type: 'load',
       deck,
+      autoplay,
       channels: peaks.channels,
       sampleRate: decoded.sampleRate
     })
@@ -426,15 +530,7 @@ export class Session {
     this.loudness[deck] = loudness
     this.sendAutoGain(deck)
     // rekordbox's grid wins: it may have been corrected there. One set in Backspin wins over both.
-    const found = withOwnGrid(
-      own,
-      rb !== null && rb.bpm !== null && rb.firstBeatSec !== null
-        ? { bpm: rb.bpm, firstBeatSec: rb.firstBeatSec, firstBarSec: rb.firstBarSec ?? undefined }
-        : peaks.grid
-    )
-    // A grid moved by hand stays moved.
-    const shift = found === null ? 0 : savedGridShift(path)
-    const grid = found === null || shift === 0 ? found : shiftGrid(found, shift)
+    const grid = trackGrid(path, own, rb, peaks.grid)
     this.perf.trackLoaded(deck, grid, savedHotCues(path) ?? rb?.hotCues ?? NO_HOT_CUES)
     this.perf.builds.setTrack(
       deck,
@@ -446,14 +542,15 @@ export class Session {
     this.perf.setMemoryCues(deck, memory)
     // Like a CDJ with Auto Cue: start at the first memory cue.
     const first = this.perf.decks[deck].memoryCues[0]
-    if (first !== undefined) this.engine.send({ type: 'setCue', deck, seconds: first.sec })
+    if (first !== undefined && !autoplay)
+      this.engine.send({ type: 'setCue', deck, seconds: first.sec })
     this.patchDeck(deck, {
       loading: false,
       track: {
         path,
         grid,
-        gridShifted: shift !== 0,
-        key: known?.key ?? peaks.key,
+        gridShifted: grid !== null && savedGridShift(path) !== 0,
+        key: this.library.track(path)?.key ?? peaks.key,
         ...splitName(path),
         durationSec: decoded.durationSec,
         sampleRate: decoded.sampleRate,
@@ -528,7 +625,17 @@ export class Session {
     addEventListener('keydown', (ev) => {
       if (ev.repeat || ev.metaKey || ev.ctrlKey || ev.altKey) return
       // Typing a search must not play a deck.
-      if (ev.target instanceof HTMLInputElement) return
+      if (
+        ev.defaultPrevented ||
+        (ev.target instanceof Element &&
+          ev.target.closest('input, textarea, select, [contenteditable], [role=dialog]'))
+      )
+        return
+      if (ev.code === 'KeyN') {
+        ev.preventDefault()
+        this.queueSelection(ev.shiftKey)
+        return
+      }
       const key = KEYS[ev.code]
       if (key === undefined) return
       ev.preventDefault()

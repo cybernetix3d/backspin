@@ -1,7 +1,8 @@
 import { describe, expect, test } from 'vitest'
 import { encodeDeckLights, Flx4Decoder, JOG_TICKS_PER_REV } from '../../src/controller/flx4'
 
-const d = (bytes: number[], dec = new Flx4Decoder()) => dec.decode(new Uint8Array(bytes))
+const d = (bytes: number[], dec = new Flx4Decoder()): ReturnType<Flx4Decoder['decode']> =>
+  dec.decode(new Uint8Array(bytes))
 
 describe('Flx4Decoder', () => {
   test('play press and release on each deck', () => {

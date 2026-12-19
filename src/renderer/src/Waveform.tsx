@@ -4,6 +4,7 @@ import { drawBands } from './bandsDraw'
 import { useDeckDrop } from './drop'
 import type { DeckTrack, Session } from './session'
 import { cssVar, fitCanvas, livePosition, useFrame } from './useFrame'
+import { BeatGridKeys } from './BeatGridKeys'
 import { barStart, BEATS_PER_BAR, BEATS_PER_PHRASE } from '../../audio/beatgrid'
 import { hotCueVar } from './palette'
 import { useScrub, waveZoom, zoomSpan } from './scrub'
@@ -16,6 +17,57 @@ interface Props {
   session: Session
   deck: DeckId
   track: DeckTrack | null
+}
+
+/** Keep both playheads centred, even if just one deck has a grid. */
+export function PerformanceWave(props: Props): React.JSX.Element {
+  const { session, deck, track } = props
+  const label = useRef<HTMLSpanElement>(null)
+  const distance = useRef<HTMLElement>(null)
+  useFrame((now) => {
+    const title = label.current
+    const value = distance.current
+    if (!title || !value) return
+    const s = session.engine.state[deck]
+    const pos = livePosition(s, session.engine.stateAt, now)
+    const cues = session.perf.decks[deck].hotCues
+    let index = -1
+    let remaining = Infinity
+    for (let i = 0; i < cues.length; i++) {
+      const cue = cues[i]
+      if (!cue || cue.sec < pos || cue.sec - pos >= remaining) continue
+      index = i
+      remaining = cue.sec - pos
+    }
+    const cue = cues[index]
+    const name = cue
+      ? 'ABCDEFGH'[index] + ' · ' + (cue.name || 'Hot cue')
+      : track
+        ? 'Track end'
+        : 'Next cue'
+    const seconds = (cue ? remaining : Math.max(0, s.durationSec - pos)) / Math.max(0.01, s.rate)
+    const time = track
+      ? seconds < 10
+        ? seconds.toFixed(1) + ' s'
+        : Math.ceil(seconds) + ' s'
+      : '—'
+    if (title.textContent !== name) {
+      title.textContent = name
+      title.style.color = cue ? (cue.color ?? 'var(' + hotCueVar(index) + ')') : ''
+    }
+    if (value.textContent !== time) value.textContent = time
+  })
+  return (
+    <div className={'performance-wave ' + (deck === 0 ? 'a' : 'b')}>
+      <div className="cue-ahead" title="Time to the next hot cue at this tempo">
+        <div className="wave-tag">{'AB'[deck]}</div>
+        <span ref={label} />
+        <b ref={distance} />
+      </div>
+      <ZoomWave {...props} />
+      <BeatGridKeys {...props} />
+    </div>
+  )
 }
 
 /** The big scrolling waveform: the track moves under a fixed centre playhead. */
@@ -230,7 +282,21 @@ export function ZoomWave({ session, deck, track }: Props): React.JSX.Element {
       }}
     >
       <canvas ref={canvasRef} aria-hidden="true" />
-      {track === null ? <p className="wave-empty">Deck {letter.toUpperCase()} is empty</p> : null}
+      {track === null ? (
+        <div className="wave-empty">
+          <button
+            type="button"
+            onClick={() => void session.pickAndLoad(deck)}
+            disabled={session.view.decks[deck].loading}
+          >
+            <svg viewBox="0 0 20 20" aria-hidden="true">
+              <path d="M2 8v4m4-8v12M10 1v18m4-14v10m4-7v4" />
+            </svg>
+            {session.view.decks[deck].loading ? 'Loading…' : 'Load deck ' + letter.toUpperCase()}
+          </button>
+          <span>or drop a track here</span>
+        </div>
+      ) : null}
       {track !== null ? <div className="playhead" /> : null}
       <div className="wave-tag">{letter.toUpperCase()}</div>
       {track !== null ? (
@@ -348,6 +414,20 @@ export function Overview({ session, deck, track }: Props): React.JSX.Element {
       {track !== null ? (
         <>
           <div className="strip-played" ref={playedRef} />
+          {session.perf.decks[deck].hotCues.map(
+            (cue, i) =>
+              cue && (
+                <span
+                  key={i}
+                  className="hot-flag"
+                  title={'ABCDEFGH'[i] + ' ' + cue.name}
+                  style={{
+                    left: (100 * cue.sec) / track.durationSec + '%',
+                    background: cue.color ?? 'var(' + hotCueVar(i) + ')'
+                  }}
+                />
+              )
+          )}
           <div className="strip-head" ref={headRef} />
         </>
       ) : null}

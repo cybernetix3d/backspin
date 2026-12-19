@@ -18,6 +18,8 @@ export interface LibraryTrack {
   artist: string
   album: string
   genre: string
+  /** User-defined groups, independent of genre and playlist membership. */
+  groups: string[]
   year: number | null
   /** Kind of file and quality, such as "MP3 320". */
   format: string
@@ -57,10 +59,28 @@ export const TRACK_COLOURS = [
   { name: 'Purple', hex: '#660099' }
 ] as const
 
-/** A rating and colour tag to set; anything left out stays as it is. */
+/** Only change the supplied tags. Group edits keep each track's other groups. */
 export interface TrackTags {
   rating?: number
   colour?: number | null
+  /** Null restores the file tag. An empty string explicitly removes the genre. */
+  genre?: string | null
+  addGroups?: string[]
+  /** Null clears all groups. */
+  removeGroups?: string[] | null
+}
+
+/** The metadata reader joins multiple genres with commas. Keep the first spelling. */
+export function tagNames(values: readonly string[]): string[] {
+  const names = new Map<string, string>()
+  for (const value of values) {
+    for (const part of value.split(/[,;]/)) {
+      const name = part.trim()
+      const id = name.toLowerCase()
+      if (name && !names.has(id)) names.set(id, name)
+    }
+  }
+  return [...names.values()]
 }
 
 /**
@@ -146,6 +166,9 @@ export type SortKey =
   | 'bpm'
   | 'key'
   | 'genre'
+  | 'groups'
+  | 'playedAt'
+  | 'path'
   | 'album'
   | 'year'
   | 'format'
@@ -177,7 +200,7 @@ export function searchText(t: LibraryTrack): string {
   const bpm = t.bpm === null ? '' : String(Math.round(t.bpm))
   const key = t.key === null ? '' : `${wheelName(t.key)} ${keyName(t.key)}`
   return plain(
-    `${t.title}\n${t.artist}\n${t.album}\n${t.genre}\n${t.year ?? ''}\n${key}\n${fileName(t.path)}\n${bpm}`
+    `${t.title}\n${t.artist}\n${t.album}\n${t.genre}\n${t.groups.join('\n')}\n${t.year ?? ''}\n${key}\n${fileName(t.path)}\n${bpm}`
   )
 }
 
@@ -192,14 +215,17 @@ const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'bas
 /** A sorted copy. Tracks with nothing in that column always go last. */
 export function sortTracks(tracks: LibraryTrack[], { key, down }: Sort): LibraryTrack[] {
   const way = down ? -1 : 1
-  const empty = (t: LibraryTrack): boolean => t[key] === null || t[key] === ''
+  const value = (t: LibraryTrack): string | number | null =>
+    key === 'groups' ? t.groups.join(', ') : t[key]
   return [...tracks].sort((a, b) => {
-    if (empty(a) !== empty(b)) return empty(a) ? 1 : -1
+    const x = value(a)
+    const y = value(b)
+    const emptyX = x === null || x === ''
+    const emptyY = y === null || y === ''
+    if (emptyX !== emptyY) return emptyX ? 1 : -1
     if (key === 'key' && a.key !== null && b.key !== null && a.key !== b.key) {
       return (wheelOrder(a.key) - wheelOrder(b.key)) * way
     }
-    const x = a[key]
-    const y = b[key]
     const order =
       typeof x === 'string' && typeof y === 'string'
         ? collator.compare(x, y)

@@ -18,6 +18,7 @@ export type DialogSpec =
       text?: string
       label: string
       value: string
+      suggestions?: string[]
       ok: string
       /** What is wrong with the answer, or null if it will do. */
       check: (value: string) => string | null
@@ -131,6 +132,7 @@ function Ask({
       <label htmlFor={inputId}>{spec.label}</label>
       <input
         id={inputId}
+        list={spec.suggestions?.length ? inputId + '-choices' : undefined}
         autoFocus
         value={value}
         aria-invalid={problem !== null}
@@ -140,6 +142,13 @@ function Ask({
           setProblem(null)
         }}
       />
+      {spec.suggestions?.length ? (
+        <datalist id={inputId + '-choices'}>
+          {spec.suggestions.map((name) => (
+            <option key={name} value={name} />
+          ))}
+        </datalist>
+      ) : null}
       {problem === null ? null : (
         <p className="problem" role="alert">
           {problem}

@@ -1,7 +1,7 @@
 // Narrowing the library down to what mixes: tracks whose key goes with the deck, near its
 // tempo or in a typed tempo range, with enough stars, or with a colour tag.
 import { keysMatch } from '../../shared/key'
-import type { LibraryTrack } from '../../shared/library'
+import { tagNames, type LibraryTrack } from '../../shared/library'
 import type { DeckId } from '../../shared/types'
 
 export interface TrackFilter {
@@ -16,6 +16,9 @@ export interface TrackFilter {
   minRating: number
   /** Any of these colour tags; empty for any. */
   colours: readonly number[]
+  /** Match any selected genre and any selected group. '' means untagged. */
+  genres: readonly string[]
+  groups: readonly string[]
 }
 
 /** The deck the filters match against: the master, or the playing or loaded one. */
@@ -33,7 +36,9 @@ export const NO_FILTER: TrackFilter = {
   bpmMin: null,
   bpmMax: null,
   minRating: 0,
-  colours: []
+  colours: [],
+  genres: [],
+  groups: []
 }
 
 /** The "near the deck" steps offered, in percent. */
@@ -45,7 +50,9 @@ export function filtersOn(f: TrackFilter): number {
     (f.keyMatch ? 1 : 0) +
     (f.nearPct !== null || f.bpmMin !== null || f.bpmMax !== null ? 1 : 0) +
     (f.minRating > 0 ? 1 : 0) +
-    (f.colours.length > 0 ? 1 : 0)
+    (f.colours.length > 0 ? 1 : 0) +
+    (f.genres.length > 0 ? 1 : 0) +
+    (f.groups.length > 0 ? 1 : 0)
   )
 }
 
@@ -72,10 +79,16 @@ export function trackPasses(f: TrackFilter, ref: Reference | null): (t: LibraryT
   const range = bpmRange(f, ref)
   const key = f.keyMatch ? (ref?.key ?? null) : null
   const colours = new Set(f.colours)
+  const genres = new Set(f.genres.map((v) => v.toLowerCase()))
+  const groups = new Set(f.groups.map((v) => v.toLowerCase()))
+  const matches = (wanted: Set<string>, values: string[]): boolean =>
+    values.length === 0 ? wanted.has('') : values.some((v) => wanted.has(v.toLowerCase()))
   return (t) =>
     (key === null || (t.key !== null && keysMatch(key, t.key))) &&
     (range === null ||
       (t.bpm !== null && t.bpm >= range.min - 1e-9 && t.bpm <= range.max + 1e-9)) &&
     t.rating >= f.minRating &&
-    (colours.size === 0 || (t.colour !== null && colours.has(t.colour)))
+    (colours.size === 0 || (t.colour !== null && colours.has(t.colour))) &&
+    (genres.size === 0 || matches(genres, tagNames([t.genre]))) &&
+    (groups.size === 0 || matches(groups, t.groups))
 }

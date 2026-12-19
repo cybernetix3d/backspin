@@ -50,4 +50,19 @@ describe('findBeatGrid', () => {
     for (let i = 0; i < n.length; i++) n[i] = ((seed = (seed * 16807) % 2147483647) / 2147483647) * 2 - 1
     expect(findBeatGrid([n], SR)).toBeNull()
   })
+
+  test('finds a soft kick underneath sustained notes and a bright offbeat', () => {
+    const audio = new Float32Array(50*SR)
+    for (let i=0;i<audio.length;i++) {
+      const t=i/SR
+      const p=t%0.5
+      audio[i]=(t<8||t>42?0.4:1)*(
+        0.6*Math.exp(-p*13)*Math.sin(2*Math.PI*55*p)+0.13*Math.sin(Math.PI*440*t)+
+        0.11*Math.sin(2*Math.PI*330*t)+0.09*Math.sin(2*Math.PI*261.63*t)+
+        0.1*Math.sin(2*Math.PI*4178*t)*Math.exp(-((p+0.25)%0.5)*20))
+    }
+    const grid=findBeatGrid([audio],SR)
+    expect(grid?.bpm).toBeCloseTo(120,1)
+    expect(grid?.firstBeatSec).toBeLessThan(0.01)
+  })
 })

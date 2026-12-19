@@ -613,18 +613,20 @@ body {
 .strip-card.line .sync-keys .c-key {
   display: none;
 }
-/* A narrow deck leaves out what the controller has keys for anyway. */
+/* Keep Play, Cue and the loop controls reachable on a laptop as well. */
 @container deck (max-width: 520px) {
-  .strip-card.compact .transport,
-  .deck-tools .transport {
-    display: none;
+  .strip-card.compact .deck-tools {
+    gap: 6px;
   }
-  .strip-card.compact .deck-tools,
   .strip-card.compact.a .deck-tools {
-    grid-template-columns: minmax(0, 1fr) 76px;
+    grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr) 66px;
   }
   .strip-card.compact.b .deck-tools {
-    grid-template-columns: 76px minmax(0, 1fr);
+    grid-template-columns: 66px minmax(0, 1fr) minmax(0, 1.15fr);
+  }
+  .strip-card.compact .sync-keys .hw {
+    padding: 0 5px;
+    gap: 4px;
   }
 }
 /* Messages and the build countdown lie over the deck for a moment rather than moving it. */
@@ -1289,14 +1291,21 @@ body {
   grid-template-rows: auto minmax(0, 1fr);
   min-height: 0;
   padding: 0 6px 6px;
+  min-width: 0;
+  overflow-x: auto;
 }
 .rows {
   overflow-y: scroll;
 }
+.table::-webkit-scrollbar {
+  height: 9px;
+}
+.row.head::-webkit-scrollbar,
 .rows::-webkit-scrollbar,
 .folders::-webkit-scrollbar {
   width: 10px;
 }
+.table::-webkit-scrollbar-thumb,
 .rows::-webkit-scrollbar-thumb,
 .folders::-webkit-scrollbar-thumb {
   border: 2px solid var(--floor);
@@ -1305,9 +1314,7 @@ body {
 }
 .row {
   display: grid;
-  grid-template-columns:
-    38px minmax(0, 1.5fr) minmax(0, 2.6fr) minmax(0, 1.6fr)
-    104px 114px 92px 62px minmax(0, 1.1fr) minmax(0, 1.2fr) 54px 96px 102px;
+  grid-template-columns: var(--columns);
   align-items: center;
   height: 28px;
   border-radius: 4px;
@@ -1317,30 +1324,6 @@ body {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-/* In a narrow window the less important columns make way. */
-@container (max-width: 1250px) {
-  .row {
-    grid-template-columns:
-      38px minmax(0, 1.4fr) minmax(0, 2.6fr) minmax(0, 1.6fr)
-      104px 114px 92px 62px minmax(0, 1fr) 102px;
-  }
-  .row > .extra {
-    display: none;
-  }
-}
-/* A playlist adds its own numbering at the front. */
-.table.numbered .row {
-  grid-template-columns:
-    40px 38px minmax(0, 1.5fr) minmax(0, 2.6fr) minmax(0, 1.6fr)
-    104px 114px 92px 62px minmax(0, 1.1fr) minmax(0, 1.2fr) 54px 96px 102px;
-}
-@container (max-width: 1250px) {
-  .table.numbered .row {
-    grid-template-columns:
-      40px 38px minmax(0, 1.4fr) minmax(0, 2.6fr) minmax(0, 1.6fr)
-      104px 114px 92px 62px minmax(0, 1fr) 102px;
-  }
 }
 /* In a rekordbox playlist, but the file is not on this computer */
 .row.missing > span {
@@ -1360,7 +1343,9 @@ body {
 }
 .row.head {
   height: 24px;
-  padding-right: 10px;
+  /* Match the body scrollbar's actual width after display scaling. */
+  overflow: hidden;
+  scrollbar-gutter: stable;
   color: var(--text-faint);
   font-size: 12px;
 }
@@ -1519,7 +1504,7 @@ body {
 /* Played through the master in the last 12 hours: the title and artist in the beat grid's
    colour, so a played track is easy to spot. */
 .rows .row.played .title > span:not(.load-to),
-.rows .row.played .title + .dim {
+.rows .row.played .artist {
   color: var(--jump);
 }
 .row .lock-mark {

@@ -12,6 +12,8 @@ export interface MenuAction {
   swatch?: string
   /** Marks the one that is set now. */
   current?: boolean
+  /** A checkbox keeps the menu open for more changes. */
+  checked?: boolean
 }
 export type MenuEntry = MenuAction | 'separator'
 

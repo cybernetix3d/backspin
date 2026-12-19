@@ -55,7 +55,9 @@ function Screen({ session }: { session: Session }): React.JSX.Element {
             {NOTICES.controllerLost}
           </span>
         ) : (
-          <span className="chip">No controller, preview only</span>
+          <span className="chip" title="Play with the keyboard and mouse, or connect a DDJ-FLX4">
+            Laptop mode
+          </span>
         )}
         <OutputMenu session={session} text={out.text} warn={out.warn} />
         {view.dropouts > 0 ? (

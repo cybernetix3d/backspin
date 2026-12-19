@@ -4,6 +4,7 @@ import { decodeTrack, MAX_TRACK_SECONDS } from '../../audio/decode'
 import PeaksWorker from '../../audio/peaks.worker?worker'
 import type { PeaksReply, PeaksRequest } from '../../audio/peaks.worker'
 import type { BeatGrid } from '../../audio/beatgrid'
+import type { Bands } from '../../audio/bands'
 import {
   folderRows,
   isInside,
@@ -12,6 +13,7 @@ import {
   matcher,
   searchText,
   sortTracks,
+  tagNames,
   type Analysis,
   type FolderRow,
   type LibraryChange,
@@ -40,6 +42,9 @@ const SORT_KEYS: SortKey[] = [
   'bpm',
   'key',
   'genre',
+  'groups',
+  'playedAt',
+  'path',
   'album',
   'year',
   'format',
@@ -62,6 +67,7 @@ export interface PlaylistRow {
 
 /** What analysis found in a file. */
 interface Study {
+  zoom?: Bands
   analysis: Analysis
   grid: BeatGrid | null
   /** Worked out from the sound, whatever the tags say. Null when not clear or not asked for. */
@@ -119,6 +125,50 @@ function savedSort(): Sort {
 }
 
 export class LibraryStore {
+  autoCues = localStorage.getItem('auto-mix-cues') === 'on'
+  onAnalyseCues: (
+    path: string,
+    bands: Bands,
+    sampleRate: number,
+    duration: number,
+    grid: BeatGrid | null
+  ) => Promise<void> = async () => {}
+
+  setAutoCues(on: boolean): void {
+    this.autoCues = on
+    localStorage.setItem('auto-mix-cues', on ? 'on' : 'off')
+    this.patch({})
+  }
+
+  /** Existing tracks can be prepared without replacing their grid, tags or key. */
+  async addMixCues(paths: string[]): Promise<void> {
+    await this.job(paths, 'Finding mix cues for', async (t) => {
+      const found = await this.study(t, false)
+      return found !== null && this.writeCues(t, found)
+    })
+  }
+
+  private async writeCues(t: LibraryTrack, found: Study): Promise<boolean> {
+    if (
+      !found.zoom ||
+      !found.analysis.durationSec ||
+      this.tracks.get(t.path)?.version !== t.version
+    )
+      return false
+    try {
+      await this.onAnalyseCues(
+        t.path,
+        found.zoom,
+        ANALYSIS_RATE,
+        found.analysis.durationSec,
+        found.grid
+      )
+      return true
+    } catch {
+      return false
+    }
+  }
+
   view: LibraryView = {
     folders: [],
     playlists: [],
@@ -242,7 +292,7 @@ export class LibraryStore {
     // In a playlist the first click on a column sorts by it as it was last sorted.
     const keep = playlist !== null && inOrder && sort.key === key
     // Newest and most stars first; everything else from the top.
-    const firstDown = key === 'addedAt' || key === 'rating'
+    const firstDown = key === 'addedAt' || key === 'playedAt' || key === 'rating'
     const next = keep ? sort : { key, down: sort.key === key ? !sort.down : firstDown }
     localStorage.setItem(SORT_KEY, JSON.stringify(next))
     this.sorted = null
@@ -290,6 +340,14 @@ export class LibraryStore {
     }
     this.anchor = path
     this.patch({ chosen: path, picked: [path] })
+  }
+  /** Select the filtered list, including rows outside the virtual viewport. */
+  selectAll(): void {
+    const { rows, chosen } = this.view
+    if (!rows.length) return
+    const paths = new Set(rows.map((track) => track.path))
+    this.anchor = chosen && paths.has(chosen) ? chosen : rows[0].path
+    this.patch({ chosen: this.anchor, picked: [...paths] })
   }
   /** What a right-click on this track acts on: every picked track if it is one of them. */
   selection(path: string): string[] {
@@ -482,9 +540,20 @@ export class LibraryStore {
   removeFromPlaylist(id: number, paths: string[]): void {
     void window.api.library.removeFromPlaylist(id, paths)
   }
-  /** Stars and a colour tag; what is left out stays as it is. */
+  /** Include tags hidden by search or other filters, so more can always be selected. */
+  tagOptions(field: 'genres' | 'groups'): string[] {
+    const names: string[] = []
+    for (const tracks of [this.tracks, this.missing]) {
+      for (const track of tracks.values()) {
+        if (field === 'genres') names.push(track.genre)
+        else names.push(...track.groups)
+      }
+    }
+    return tagNames(names).sort((a, b) => a.localeCompare(b))
+  }
+
   tag(paths: string[], tags: TrackTags): void {
-    void window.api.library.setTags(paths, tags)
+    void window.api.library.setTags(paths, tags).catch(() => this.say('Could not save tags'))
   }
   lock(paths: string[], locked: boolean): void {
     void window.api.library.setLocked(paths, locked)
@@ -516,6 +585,7 @@ export class LibraryStore {
         .setGrid(t.path, grid === null ? null : toOwnGrid(grid), found.key ?? undefined)
         .catch(() => false)
       if (ok) done.push(t.path)
+      if (ok && this.autoCues) await this.writeCues(t, { ...found, grid })
       return ok
     })
     return done
@@ -605,7 +675,8 @@ export class LibraryStore {
     this.analysing = true
     for (let track = this.next(); track !== undefined; track = this.next()) {
       while (this.busy()) await rest()
-      const result = await this.analyseOne(track)
+      const found = await this.study(track, track.key === null)
+      const result = found?.analysis ?? null
       const saved =
         result !== null &&
         (await window.api.library
@@ -616,16 +687,13 @@ export class LibraryStore {
       if (saved && result !== null && this.tracks.get(track.path) === track)
         this.tracks.set(track.path, { ...track, ...result })
       else this.skipped.add(track.path + track.version)
+      if (saved && found && this.autoCues && !track.locked && found.zoom)
+        await this.writeCues(track, found)
       await rest()
     }
     this.analysing = false
     this.release()
     this.update()
-  }
-
-  /** Null when the file could not be opened at all. */
-  private async analyseOne(track: LibraryTrack): Promise<Analysis | null> {
-    return (await this.study(track, track.key === null))?.analysis ?? null
   }
 
   /** Null when the file could not be opened at all. */
@@ -659,6 +727,7 @@ export class LibraryStore {
         preview: makePreview(peaks.overview)
       },
       grid: peaks.grid,
+      zoom: peaks.zoom,
       key: peaks.key
     }
   }

@@ -1,13 +1,101 @@
-// The filter strip above the track list: key match and tempo against the deck, a tempo range,
-// stars and colour tags. Chips wrap onto a second line rather than scroll out of sight.
-import { useState } from 'react'
+// The filter strip above the track list. Genre and group choices open over the list.
+import { useId, useState } from 'react'
 import { keyName, wheelName } from '../../shared/key'
-import { TRACK_COLOURS } from '../../shared/library'
-import type { LibraryView } from './library'
+import { tagNames, TRACK_COLOURS } from '../../shared/library'
+import type { LibraryStore, LibraryView } from './library'
 import type { Session } from './session'
 import { bpmRange, NEAR_STEPS } from './trackFilter'
+import './styles/tagFilters.css'
 
 const DECK = ['A', 'B']
+
+function TagFilter({
+  library,
+  field
+}: {
+  library: LibraryStore
+  field: 'genres' | 'groups'
+}): React.JSX.Element {
+  const id = useId()
+  const [choices, setChoices] = useState<string[]>([])
+  const [search, setSearch] = useState('')
+  const label = field === 'genres' ? 'Genre' : 'Groups'
+  const none = field === 'genres' ? 'No genre' : 'No group'
+  const selected = library.view.filter[field]
+  const display = selected.map((name) => name || none)
+  const match = search.trim().toLowerCase()
+  const options = choices.filter((name) => (name || none).toLowerCase().includes(match))
+  const change = (next: string[]): void => library.setFilter({ [field]: next })
+  return (
+    <>
+      <button
+        type="button"
+        popoverTarget={id}
+        className={`chip-key tag-trigger c-grid${selected.length ? ' on' : ''}`}
+        title={display.join(', ') || `Filter by ${field}`}
+        aria-label={`Filter by ${field}${selected.length ? ', ' + display.join(', ') : ''}`}
+        onClick={() => {
+          // Keep selected filters available even if their last matching track was edited.
+          setChoices(['', ...tagNames([...selected, ...library.tagOptions(field)])])
+          setSearch('')
+        }}
+      >
+        <span>{display[0] ?? label}</span>
+        {selected.length > 1 ? `+${selected.length - 1}` : null}
+        <i aria-hidden="true" />
+      </button>
+      <div
+        popover="auto"
+        id={id}
+        className="tag-picker"
+        role="group"
+        aria-label={`Filter by ${field}`}
+        onKeyDown={(ev) => ev.stopPropagation()}
+      >
+        <header>
+          {label}
+          <button type="button" disabled={!selected.length} onClick={() => change([])}>
+            Clear
+          </button>
+        </header>
+        {choices.length > 7 ? (
+          <input
+            type="search"
+            aria-label={`Find ${field}`}
+            placeholder={`Find ${field}`}
+            value={search}
+            onChange={(ev) => setSearch(ev.target.value)}
+          />
+        ) : null}
+        <div className="tag-options">
+          {options.map((name) => {
+            const index = selected.findIndex((v) => v.toLowerCase() === name.toLowerCase())
+            return (
+              <label key={name}>
+                <input
+                  type="checkbox"
+                  checked={index >= 0}
+                  onChange={() =>
+                    change(
+                      index >= 0 ? selected.filter((_, i) => i !== index) : [...selected, name]
+                    )
+                  }
+                />
+                {name || none}
+              </label>
+            )
+          })}
+          {!options.length ? <p>No matches</p> : null}
+        </div>
+        <p>
+          {choices.length === 1
+            ? `Right-click tracks and choose ${label} to add ${field}.`
+            : 'Matches any selected option.'}
+        </p>
+      </div>
+    </>
+  )
+}
 
 /** A typed tempo, or null for an empty or unusable box. */
 const typedBpm = (text: string): number | null => {
@@ -94,6 +182,9 @@ export function LibraryFilters({
           onKeyDown={(ev) => ev.stopPropagation()}
         />
       </span>
+
+      <TagFilter library={library} field="genres" />
+      <TagFilter library={library} field="groups" />
 
       <span className="filter-group" role="group" aria-label="Stars">
         <span className="filter-label">Stars</span>

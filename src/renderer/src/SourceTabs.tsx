@@ -17,6 +17,7 @@ export function SourceTabs({ session }: { session: Session }): React.JSX.Element
   const { layout } = session
   const { mode, folded, source, tree } = useSyncExternalStore(layout.subscribe, layout.getView)
   const open = !folded.includes(mode)
+  const queue = useSyncExternalStore(session.queue.subscribe, session.queue.getView)
   return (
     <nav className="source-tabs" aria-label="Library">
       {SOURCES.map((s) => {
@@ -42,6 +43,18 @@ export function SourceTabs({ session }: { session: Session }): React.JSX.Element
           </button>
         )
       })}
+      {!open && (
+        <button
+          type="button"
+          onClick={() => {
+            layout.setLibraryShown(true)
+            session.queue.show(true)
+          }}
+        >
+          Up next · {queue.paths.length}
+          {queue.continuous ? ' · Auto ' + 'AB'[queue.deck] : ''}
+        </button>
+      )}
       {mode === 'browse' ? null : (
         <button
           type="button"

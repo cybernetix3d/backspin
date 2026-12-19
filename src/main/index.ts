@@ -147,6 +147,11 @@ function startLibrary(): void {
   ipcMain.handle('library:setTags', (_event, paths: unknown, tags: unknown) => {
     const t = (typeof tags === 'object' && tags !== null ? tags : {}) as Record<string, unknown>
     library.setTags(strings(paths), {
+      ...(t.genre === null || typeof t.genre === 'string' ? { genre: t.genre } : {}),
+      ...(Array.isArray(t.addGroups) ? { addGroups: strings(t.addGroups) } : {}),
+      ...(t.removeGroups === null || Array.isArray(t.removeGroups)
+        ? { removeGroups: t.removeGroups === null ? null : strings(t.removeGroups) }
+        : {}),
       ...(typeof t.rating === 'number' ? { rating: t.rating } : {}),
       ...(t.colour === null || typeof t.colour === 'number'
         ? { colour: t.colour as number | null }
@@ -329,7 +334,7 @@ app.whenReady().then(() => {
 
   // Where the native sound output lives, or null if it has not been built for this machine.
   ipcMain.handle('nativeAddonPath', (): string | null => {
-    if (process.env['DJ_FORCE_WEB_AUDIO']) return null
+    if (process.platform !== 'win32' || process.env['DJ_FORCE_WEB_AUDIO']) return null
     const base = app.isPackaged ? process.resourcesPath : app.getAppPath()
     const path = join(base, 'native', 'dj-audio.node')
     return existsSync(path) ? path : null

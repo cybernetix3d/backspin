@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { Fragment, useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { ContextMenu } from './ContextMenu'
 import type { MenuEntry, Point } from './menuPlace'
 import { LibraryDialog, type DialogSpec } from './LibraryDialog'
@@ -9,13 +9,16 @@ import { SOURCES } from './layout'
 import { LibraryFilters } from './LibraryFilters'
 import { filtersOn } from './trackFilter'
 import { KeyChip } from './KeyChip'
-import { SourceTabs } from './SourceTabs'
 import {
-  PREVIEW_POINTS,
-  TRACK_COLOURS,
-  type LibraryTrack,
-  type SortKey
-} from '../../shared/library'
+  COLUMN_STORAGE,
+  COLUMNS,
+  columnLayout,
+  readColumns,
+  type ColumnKey,
+  type ColumnChoices
+} from './libraryColumns'
+import { SourceTabs } from './SourceTabs'
+import { PREVIEW_POINTS, TRACK_COLOURS, type LibraryTrack } from '../../shared/library'
 import type { DeckId } from '../../shared/types'
 import { drawBands } from './bandsDraw'
 import { Cover } from './Cover'
@@ -23,28 +26,13 @@ import { TRACK_MIME, TRACKS_MIME } from './drop'
 import { addedText, lengthText } from './libraryText'
 import type { Session } from './session'
 import { fitCanvas, useFrame } from './useFrame'
+import { QueueButton, UpNext } from './UpNext'
+import { hotCueVar } from './palette'
 
 /** Every row is this tall, so only the rows in view need to be drawn. */
 const ROW_H = 28
 const SPARE_ROWS = 6
 const LETTER = ['A', 'B']
-
-/** `extra` columns make way when the list is narrow. */
-const COLUMNS: { key: SortKey | null; label: string; kind?: 'num' | 'extra' | 'num extra' }[] = [
-  { key: null, label: '' },
-  { key: null, label: 'Preview' },
-  { key: 'title', label: 'Title' },
-  { key: 'artist', label: 'Artist' },
-  { key: 'bpm', label: 'BPM', kind: 'num' },
-  { key: 'key', label: 'Key' },
-  { key: 'rating', label: 'Rating' },
-  { key: 'durationSec', label: 'Length', kind: 'num' },
-  { key: 'genre', label: 'Genre' },
-  { key: 'album', label: 'Album', kind: 'extra' },
-  { key: 'year', label: 'Year', kind: 'num extra' },
-  { key: 'format', label: 'Type', kind: 'extra' },
-  { key: 'addedAt', label: 'Added', kind: 'num' }
-]
 
 /** Opens the right-click menu for a track at a point on the screen. */
 type OpenMenu = (path: string, at: Point) => void
@@ -55,6 +43,7 @@ export function LibraryPanel({ session }: { session: Session }): React.JSX.Eleme
   const { layout } = session
   const { mode, folded, source, tree } = useSyncExternalStore(layout.subscribe, layout.getView)
   const open = !folded.includes(mode)
+  const queue = useSyncExternalStore(session.queue.subscribe, session.queue.getView)
   const [dropping, setDropping] = useState(false)
   /** The playlist tracks are being dragged over. */
   const [dropList, setDropList] = useState<number | null>(null)
@@ -165,7 +154,7 @@ export function LibraryPanel({ session }: { session: Session }): React.JSX.Eleme
 
   return (
     <section
-      className={`library${dropping ? ' dropping' : ''}${open ? '' : ' folded'}${tree ? '' : ' no-tree'}`}
+      className={`library${dropping ? ' dropping' : ''}${open ? '' : ' folded'}${tree ? '' : ' no-tree'}${open && queue.open ? ' queued' : ''}`}
       aria-label="Library"
       onDragOver={(ev) => {
         if (!ev.dataTransfer.types.includes('Files')) return
@@ -277,6 +266,7 @@ export function LibraryPanel({ session }: { session: Session }): React.JSX.Eleme
         </nav>
       ) : null}
       {open ? <TrackList session={session} onMenu={openTrackMenu} /> : null}
+      {open && queue.open && <UpNext session={session} />}
       {menu === null ? null : (
         <ContextMenu at={menu.at} entries={menu.entries} label={menu.label} onClose={closeMenu} />
       )}
@@ -291,6 +281,21 @@ function TrackList({ session, onMenu }: { session: Session; onMenu: OpenMenu }):
   const { decks } = useSyncExternalStore(session.subscribe, session.getView)
   const searchRef = useRef<HTMLInputElement>(null)
   const scroller = useRef<HTMLDivElement>(null)
+  const list = useRef<HTMLDivElement>(null)
+  const [width, setWidth] = useState(1000)
+  const [choices, setChoices] = useState(() => readColumns(localStorage.getItem(COLUMN_STORAGE)))
+  const [columnMenu, setColumnMenu] = useState<Point | null>(null)
+  const closeColumns = useCallback(() => setColumnMenu(null), [])
+  const { columns, template, minWidth } = columnLayout(width, view.numbers !== null, choices)
+  const saveColumns = (next: ColumnChoices): void => {
+    localStorage.setItem(COLUMN_STORAGE, JSON.stringify(next))
+    setChoices(next)
+  }
+  useEffect(() => {
+    const observer = new ResizeObserver(([entry]) => setWidth(entry.contentRect.width))
+    observer.observe(list.current!)
+    return () => observer.disconnect()
+  }, [])
   const [win, setWin] = useState({ top: 0, height: 600 })
   const { rows, chosen } = view
   const picked = new Set(view.picked)
@@ -334,9 +339,28 @@ function TrackList({ session, onMenu }: { session: Session; onMenu: OpenMenu }):
 
   useEffect(() => {
     const onKey = (ev: KeyboardEvent): void => {
+      if (
+        ev.defaultPrevented ||
+        (ev.target instanceof Element &&
+          ev.target.closest(
+            'select, textarea, [role=dialog], [contenteditable], input:not([type=search])'
+          ))
+      )
+        return
       if ((ev.metaKey || ev.ctrlKey) && ev.key.toLowerCase() === 'f') {
         ev.preventDefault()
         searchRef.current?.select()
+        return
+      }
+      if (
+        (ev.metaKey || ev.ctrlKey) &&
+        !ev.altKey &&
+        !ev.shiftKey &&
+        ev.key.toLowerCase() === 'a' &&
+        ev.target !== searchRef.current
+      ) {
+        ev.preventDefault()
+        if (!ev.repeat) library.selectAll()
         return
       }
       if (ev.metaKey || ev.ctrlKey || ev.altKey) return
@@ -367,12 +391,30 @@ function TrackList({ session, onMenu }: { session: Session; onMenu: OpenMenu }):
   const last = Math.min(rows.length, Math.ceil((win.top + win.height) / ROW_H) + SPARE_ROWS)
 
   return (
-    <div className="list">
+    <div className="list" ref={list}>
+      {columnMenu && (
+        <ContextMenu
+          at={columnMenu}
+          label="Library columns"
+          onClose={closeColumns}
+          entries={[
+            ...COLUMNS.map((col) => ({
+              label: col.label,
+              checked: columns.includes(col),
+              disabled: col.key === 'title',
+              onSelect: () => saveColumns({ ...choices, [col.key]: !columns.includes(col) })
+            })),
+            'separator',
+            { label: 'Restore default columns', onSelect: () => saveColumns({}) }
+          ]}
+        />
+      )}
       <div className="search">
         <input
           ref={searchRef}
           type="search"
-          placeholder="Search title, artist, genre, key or BPM"
+          placeholder="Search tracks"
+          title="Search title, artist, album, genre, group, key or BPM (Ctrl or Cmd+F)"
           aria-label="Search tracks"
           value={view.query}
           onChange={(ev) => library.search(ev.target.value)}
@@ -385,31 +427,67 @@ function TrackList({ session, onMenu }: { session: Session; onMenu: OpenMenu }):
         <button
           type="button"
           className={`hw small${filterCount > 0 ? ' on c-grid' : ''}`}
-          aria-expanded={filtering || filterCount > 0}
-          title="Narrow the list to what mixes: key, tempo, stars, colour"
+          aria-expanded={filtering}
+          title="Filter by genre, group, key, tempo, stars or colour"
           onClick={() => setFiltering(!filtering)}
         >
           {filterCount > 0 ? <span className="led" /> : null}
           Filter{filterCount > 0 ? ` ${filterCount}` : ''}
         </button>
         <span className="count">
-          {rows.length === 1 ? '1 track' : `${rows.length.toLocaleString()} tracks`}
+          {view.picked.length > 1
+            ? view.picked.length + ' selected'
+            : rows.length === 1
+              ? '1 track'
+              : `${rows.length.toLocaleString()} tracks`}
         </span>
         {view.note === null ? null : (
           <span className="job" role="status">
             {view.note}
           </span>
         )}
+        <button
+          type="button"
+          className="auto-cues"
+          aria-pressed={library.autoCues}
+          title="During analysis, fill empty hot cues A–D for Mix in, Fully in, Mix out and Fully out. For existing tracks, right-click and choose Generate mix cues."
+          onClick={() => library.setAutoCues(!library.autoCues)}
+        >
+          <i aria-hidden="true" />
+          Auto cues
+        </button>
+        <QueueButton session={session} />
       </div>
-      {filtering || filterCount > 0 ? <LibraryFilters session={session} view={view} /> : null}
+      {filtering ? <LibraryFilters session={session} view={view} /> : null}
 
       <div
-        className={`table${view.numbers === null ? '' : ' numbered'}`}
+        className="table"
+        style={
+          {
+            '--columns': template,
+            gridTemplateColumns: `minmax(${minWidth + 10}px, 1fr)`
+          } as React.CSSProperties
+        }
         role="table"
         aria-label="Tracks"
         aria-rowcount={rows.length}
       >
-        <div className="row head" role="row">
+        <div
+          className="row head"
+          role="row"
+          title="Right-click to choose columns"
+          onContextMenu={(ev) => {
+            ev.preventDefault()
+            setColumnMenu({ x: ev.clientX, y: ev.clientY })
+          }}
+          onKeyDown={(ev) => {
+            if (ev.key !== 'ContextMenu' && !(ev.shiftKey && ev.key === 'F10')) return
+            ev.preventDefault()
+            ev.stopPropagation()
+            const rect = (ev.target as HTMLElement).getBoundingClientRect()
+            setColumnMenu({ x: rect.left, y: rect.bottom })
+          }}
+        >
           {view.numbers === null ? null : (
             <span
               role="columnheader"
@@ -421,11 +499,11 @@ function TrackList({ session, onMenu }: { session: Session; onMenu: OpenMenu }):
               </button>
             </span>
           )}
-          {COLUMNS.map(({ key, label, kind }) => (
+          {columns.map(({ key, label, numeric }) => (
             <span
               key={label}
               role="columnheader"
-              className={kind}
+              className={key === 'title' ? 'title-head' : numeric ? 'num' : undefined}
               aria-sort={
                 key !== view.sort.key || (view.numbers !== null && view.inOrder)
                   ? undefined
@@ -434,8 +512,38 @@ function TrackList({ session, onMenu }: { session: Session; onMenu: OpenMenu }):
                     : 'ascending'
               }
             >
-              {key === null ? (
-                label
+              {key === 'title' && (
+                <button
+                  type="button"
+                  className="choose-columns"
+                  aria-haspopup="menu"
+                  aria-expanded={columnMenu !== null}
+                  aria-label="Choose library columns"
+                  title="Choose library columns"
+                  onClick={(ev) => {
+                    const rect = ev.currentTarget.getBoundingClientRect()
+                    setColumnMenu({ x: rect.left, y: rect.bottom })
+                  }}
+                >
+                  <svg
+                    width="15"
+                    height="14"
+                    viewBox="0 0 16 14"
+                    fill="none"
+                    stroke="currentColor"
+                    aria-hidden="true"
+                  >
+                    <rect x="1" y="1" width="14" height="12" rx="2" />
+                    <path d="M6 1v12M10 1v12" />
+                  </svg>
+                </button>
+              )}
+              {key === 'art' || key === 'preview' ? (
+                key === 'art' ? (
+                  <span className="sr-only">{label}</span>
+                ) : (
+                  label
+                )
               ) : (
                 <button type="button" onClick={() => library.sortBy(key)}>
                   {label}
@@ -479,6 +587,7 @@ function TrackList({ session, onMenu }: { session: Session; onMenu: OpenMenu }):
                 <TrackRow
                   key={t.path}
                   track={t}
+                  columns={columns}
                   session={session}
                   index={first + i}
                   number={view.numbers?.get(t.path) ?? null}
@@ -506,6 +615,7 @@ function TrackList({ session, onMenu }: { session: Session; onMenu: OpenMenu }):
 function TrackRow(props: {
   track: LibraryTrack
   session: Session
+  columns: typeof COLUMNS
   index: number
   /** Its place in the open playlist, or null outside playlists. */
   number: number | null
@@ -530,6 +640,133 @@ function TrackRow(props: {
   const half = (ev: React.DragEvent<HTMLElement>): 'above' | 'below' => {
     const r = ev.currentTarget.getBoundingClientRect()
     return ev.clientY < r.top + r.height / 2 ? 'above' : 'below'
+  }
+  function cell(key: ColumnKey): React.JSX.Element {
+    switch (key) {
+      case 'art':
+        return (
+          <span role="cell" className="art">
+            <Cover session={session} track={track} />
+          </span>
+        )
+      case 'preview':
+        return (
+          <span role="cell">
+            <span className="track-preview">
+              <Preview points={track.preview} />
+              {track.durationSec &&
+                session.hotCues(track.path)?.map(
+                  (cue, i) =>
+                    cue && (
+                      <i
+                        key={i}
+                        title={'ABCDEFGH'[i] + ' · ' + cue.name + ' ' + lengthText(cue.sec)}
+                        style={{
+                          left: (100 * cue.sec) / track.durationSec! + '%',
+                          background: cue.color ?? 'var(' + hotCueVar(i) + ')'
+                        }}
+                      />
+                    )
+                )}
+            </span>
+          </span>
+        )
+      case 'title':
+        return (
+          <span
+            role="cell"
+            className="title"
+            title={
+              missing
+                ? `Not on this computer: ${track.path}`
+                : [track.path, track.genre, ...track.groups].filter(Boolean).join(' · ')
+            }
+          >
+            {onDecks.map((d) => (
+              <b key={d} className="on-deck" title={`On deck ${LETTER[d]}`}>
+                {LETTER[d]}
+              </b>
+            ))}
+            {track.colour === null ? null : (
+              <i
+                className="tag-dot"
+                style={{ '--tag': TRACK_COLOURS[track.colour].hex } as React.CSSProperties}
+                title={`Colour: ${TRACK_COLOURS[track.colour].name}`}
+              />
+            )}
+            <span>{track.title}</span>
+            {played ? <em className="sr-only">Played</em> : null}
+            {missing ? <em className="gone">Not found</em> : null}
+            <span className="load-to" onDoubleClick={(ev) => ev.stopPropagation()}>
+              <button
+                type="button"
+                aria-label={'Queue ' + track.title}
+                title="Add to Up next (N). Shift-click to play next"
+                onClick={(ev) => {
+                  ev.stopPropagation()
+                  session.enqueue(library.selection(track.path), ev.shiftKey)
+                }}
+              >
+                +
+              </button>
+              {([0, 1] as DeckId[]).map((d) => (
+                <button
+                  type="button"
+                  key={d}
+                  title={`Load to deck ${LETTER[d]}`}
+                  aria-label={`Load ${track.title} to deck ${LETTER[d]}`}
+                  onClick={() => void session.loadPath(d, track.path)}
+                >
+                  {LETTER[d]}
+                </button>
+              ))}
+            </span>
+          </span>
+        )
+      case 'bpm':
+        return <Bpm track={track} />
+      case 'key':
+        return (
+          <span role="cell" className="key">
+            <KeyChip keyNum={track.key} decks={mixes} />
+          </span>
+        )
+      case 'rating':
+        return <Stars track={track} session={session} />
+      case 'durationSec':
+        return (
+          <span role="cell" className="num dim">
+            {lengthText(track.durationSec)}
+          </span>
+        )
+      case 'year':
+        return (
+          <span role="cell" className="num dim">
+            {track.year}
+          </span>
+        )
+      case 'playedAt':
+      case 'addedAt': {
+        const at = key === 'addedAt' && missing ? null : track[key]
+        return (
+          <span
+            role="cell"
+            className="num dim"
+            title={at === null ? undefined : new Date(at).toLocaleString()}
+          >
+            {at === null ? null : addedText(at)}
+          </span>
+        )
+      }
+      default: {
+        const text = key === 'groups' ? track.groups.join(', ') : track[key]
+        return (
+          <span role="cell" className={`dim ${key}`} title={text}>
+            {text}
+          </span>
+        )
+      }
+    }
   }
   return (
     <div
@@ -587,72 +824,9 @@ function TrackRow(props: {
           {number}
         </span>
       )}
-      <span role="cell" className="art">
-        <Cover session={session} track={track} />
-      </span>
-      <span role="cell">
-        <Preview points={track.preview} />
-      </span>
-      <span
-        role="cell"
-        className="title"
-        title={missing ? `Not on this computer: ${track.path}` : track.path}
-      >
-        {onDecks.map((d) => (
-          <b key={d} className="on-deck" title={`On deck ${LETTER[d]}`}>
-            {LETTER[d]}
-          </b>
-        ))}
-        {track.colour === null ? null : (
-          <i
-            className="tag-dot"
-            style={{ '--tag': TRACK_COLOURS[track.colour].hex } as React.CSSProperties}
-            title={`Colour: ${TRACK_COLOURS[track.colour].name}`}
-          />
-        )}
-        <span>{track.title}</span>
-        {played ? <em className="sr-only">Played</em> : null}
-        {missing ? <em className="gone">Not found</em> : null}
-        <span className="load-to" onDoubleClick={(ev) => ev.stopPropagation()}>
-          {([0, 1] as DeckId[]).map((d) => (
-            <button
-              type="button"
-              key={d}
-              title={`Load to deck ${LETTER[d]}`}
-              aria-label={`Load ${track.title} to deck ${LETTER[d]}`}
-              onClick={() => void session.loadPath(d, track.path)}
-            >
-              {LETTER[d]}
-            </button>
-          ))}
-        </span>
-      </span>
-      <span role="cell" className="dim">
-        {track.artist}
-      </span>
-      <Bpm track={track} />
-      <span role="cell" className="key">
-        <KeyChip keyNum={track.key} decks={mixes} />
-      </span>
-      <Stars track={track} session={session} />
-      <span role="cell" className="num dim">
-        {lengthText(track.durationSec)}
-      </span>
-      <span role="cell" className="dim">
-        {track.genre}
-      </span>
-      <span role="cell" className="dim extra">
-        {track.album}
-      </span>
-      <span role="cell" className="num dim extra">
-        {track.year}
-      </span>
-      <span role="cell" className="dim extra">
-        {track.format}
-      </span>
-      <span role="cell" className="num dim">
-        {missing ? null : addedText(track.addedAt)}
-      </span>
+      {props.columns.map(({ key }) => (
+        <Fragment key={key}>{cell(key)}</Fragment>
+      ))}
     </div>
   )
 }

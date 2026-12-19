@@ -8,6 +8,10 @@ What it does today:
 
 - A library with BPM, key, beat grid and bar analysis, playlists, and rekordbox XML import.
 - Two decks with hot cues, loops, beat jump, Beat Sync with a Master deck, and grid nudging.
+- Up next with opt-in continuous playback on one deck, plus key and tempo suggestions.
+- Genre and group editing, with filters for both. The music files stay untouched.
+- Optional automatic mix cues on pads A–D and a cue editor in every view.
+- Right-click the library header to show or hide columns. Ctrl+A (Cmd+A on Mac) selects the filtered list for batch actions.
 - A mixer with EQ, filter, Beat FX and the FLX4's Smart CFX and Smart Fader.
 - Set recording to WAV or MP3.
 
@@ -34,11 +38,15 @@ npm run native:build
 
 This needs Rust (stable, from rustup) and the Visual Studio C++ build tools. It writes `native/dj-audio.node`,
 which git ignores. Installers built after this include it. `npm run native:test` runs its tests. Leave it out on
-a Mac.
+a Mac. Restart Backspin after building. The default Windows endpoint stays in shared mode, with
+the audio buffer sized to the driver's period. The FLX4 still tries exclusive mode. The native
+latency figure estimates the delay from the playback buffers and excludes any extra hardware delay.
 
 ## Checks
 
-There is no CI on GitHub yet, so run these before opening a pull request:
+Pull requests to main run the test suite, build the Mac app and check playback on macOS.
+To exercise the library and two-deck workflow locally with a temporary profile, run
+`npm run build` followed by `node scripts/check-live-mix.mjs`. Before opening a pull request, run:
 
 ```
 npm test
@@ -46,7 +54,18 @@ npm run typecheck
 npm run lint
 ```
 
-Lint has two old errors, in `useFrame.ts` and `flx4.test.ts`. Don't add more.
+## Preparing a set
+
+Turn on **Auto cues** before importing tracks, or select existing tracks and right-click
+**Generate mix cues**. Backspin looks for changes in energy near the intro and outro and uses
+the beat grid when available. Review Mix in, Fully in, Mix out and Fully out under **Cues**.
+Existing pads are preserved. Performance has half-beat and whole-beat grid shifts to the right
+of each waveform.
+
+Press **N** to queue selected tracks or **Shift+N** to put them first. In **Up next**, choose
+the deck and enable **Continuous play**. The next track starts from the beginning at the natural
+end of the current track. The other deck stays available. Playback stops when the queue runs out.
+The queue survives a restart. Automatic playback must be enabled again.
 
 ## Building installers
 

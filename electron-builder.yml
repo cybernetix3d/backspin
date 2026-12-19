@@ -5,23 +5,25 @@ directories:
 files:
   - '!**/.vscode/*'
   - '!src/*'
+  - '!native/**'
   - '!electron.vite.config.{js,ts,mjs,cjs}'
   - '!{.eslintcache,eslint.config.mjs,.prettierignore,.prettierrc.yaml,dev-app-update.yml,CHANGELOG.md,README.md}'
   - '!{.env,.env.*,.npmrc,pnpm-lock.yaml}'
   - '!{tsconfig.json,tsconfig.node.json,tsconfig.web.json}'
 asarUnpack:
   - resources/**
-# The optional native sound output (Windows), when it has been built (see README), and the licences.
 extraResources:
-  - from: native
-    to: native
-    filter:
-      - '*.node'
   - from: LICENSE
     to: LICENSE.txt
   - from: licenses
     to: licenses
 win:
+  # Only include the WASAPI addon in Windows builds, outside the app archive.
+  extraResources:
+    - from: native
+      to: native
+      filter:
+        - 'dj-audio.node'
   executableName: Backspin
   icon: build/icon.ico
 nsis:

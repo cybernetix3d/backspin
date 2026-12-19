@@ -113,6 +113,16 @@ describe('what comes out of the speakers with Beat Sync on', () => {
     expect(apartMs()).toBeLessThan(2)
   })
 
+  test('a small offset left by scratching is corrected on release', () => {
+    perf.toggleSync(1)
+    run(1)
+    core.apply({ type: 'scratchStart', deck: 1 })
+    run(60 / 124 + 0.03)
+    core.apply({ type: 'scratchEnd', deck: 1 })
+    run(0.5)
+    expect(apartMs()).toBeLessThan(2)
+  })
+
   test.each([0, 1] as DeckId[])('after stopping and starting deck %d', (deck) => {
     perf.toggleSync(1)
     run(1)

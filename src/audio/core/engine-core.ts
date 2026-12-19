@@ -79,7 +79,7 @@ export class EngineCore {
       this.mixer.setAutoGain(cmd.deck, cmd.gain)
       return true
     }
-    if (cmd.type === 'load') return deck.load(cmd.channels, cmd.sampleRate)
+    if (cmd.type === 'load') return deck.load(cmd.channels, cmd.sampleRate, cmd.autoplay)
     deck.apply(cmd)
     return true
   }
@@ -107,7 +107,7 @@ export class EngineCore {
 
   /**
    * Output frames until the deck's next beat, or 0 to play at once: when the deck is not
-   * moving, or the beat is under SAMPLE_SNAP_SEC away.
+   * moving, or the pad hit is less than SAMPLE_SNAP_SEC early or late.
    */
   private framesToBeat(grid: { deck: number; firstBeatSec: number; beatSec: number }): number {
     const deck = this.decks[grid.deck as 0 | 1]
@@ -116,7 +116,8 @@ export class EngineCore {
     const pos = deck.positionSec
     const beat = Math.ceil((pos - grid.firstBeatSec) / grid.beatSec)
     const away = (grid.firstBeatSec + beat * grid.beatSec - pos) / tempo
-    return away < SAMPLE_SNAP_SEC ? 0 : Math.round(away * this.rate)
+    const since = grid.beatSec / tempo - away
+    return Math.min(away, since) < SAMPLE_SNAP_SEC ? 0 : Math.round(away * this.rate)
   }
 
   /** Tells the host about the sampler if anything changed. */

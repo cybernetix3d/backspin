@@ -10,6 +10,7 @@ interface StreamInfo {
   exclusive: boolean
   sampleRate: number
   deviceChannels: number
+  ringFrames: number
   latencyMs: number
   note: string
 }
@@ -19,6 +20,8 @@ interface Native {
     nameContains: string
     sampleRate: number
     ringFrames: number
+    sharedBlockFrames: number
+    sharedOnly: boolean
     periodMs?: number
   }): StreamInfo
   write(buf: Float32Array): number
@@ -37,8 +40,8 @@ declare const require: (id: string) => unknown
  */
 const RING_EXCLUSIVE = 384
 const PERIOD_EXCLUSIVE_MS = 5.34
-/** Shared devices are pulled in 10 ms chunks, so they need more room. */
-const RING_SHARED = 1440
+/** Compatibility with older addons that don't size the shared ring automatically. */
+const LEGACY_SHARED_FRAMES = 1440
 const STATE_INTERVAL_MS = 15
 const RETRY_MS = 1000
 
@@ -83,6 +86,8 @@ function tryOpen(name: string, ring: number): StreamInfo | null {
       nameContains: name,
       sampleRate: 48000,
       ringFrames: ring,
+      sharedBlockFrames: BLOCK_FRAMES,
+      sharedOnly: name === '',
       periodMs: ring === RING_EXCLUSIVE ? PERIOD_EXCLUSIVE_MS : undefined
     })
   } catch {
@@ -117,15 +122,16 @@ function openBest(): void {
   const name = wanted()
   if (name !== null) {
     info = tryOpen(name, RING_EXCLUSIVE)
-    if (info !== null && !info.exclusive) {
-      // Shared mode needs the larger buffer or it crackles.
+    if (info !== null && !info.exclusive && info.ringFrames === RING_EXCLUSIVE) {
+      // Older addons can fall back to shared mode with an undersized ring.
       native.closeOutput()
-      info = tryOpen(name, RING_SHARED)
+      info = tryOpen(name, LEGACY_SHARED_FRAMES)
     }
     isController = info !== null && isControllerName(info.deviceName)
   }
   // A picked output is never swapped for the PC speakers; neither is the controller once used.
-  if (info === null && !controllerWasUsed && chosen === null) info = tryOpen('', RING_SHARED)
+  if (info === null && !controllerWasUsed && chosen === null)
+    info = tryOpen('', LEGACY_SHARED_FRAMES)
   if (info === null) {
     output = null
     const reason = controllerWasUsed ? 'controller-lost' : 'no-device'

@@ -47,6 +47,7 @@ export class DeckTransport {
   private rate = 1
   private bend = 0
   private playing = false
+  private ended = false
   /** Cue button held at the cue point: sounds like playing, returns on release. */
   private cueHold = false
 
@@ -94,8 +95,8 @@ export class DeckTransport {
   }
 
   /** Returns false, changing nothing, if the deck is playing (load lock). */
-  load(channels: Float32Array[], sampleRate: number): boolean {
-    if (this.playing || this.cueHold) return false
+  load(channels: Float32Array[], sampleRate: number, autoplay = false): boolean {
+    if (this.playing || this.cueHold || (autoplay && this.scratching)) return false
     if (channels.length === 0 || channels[0].length === 0 || !(sampleRate > 0)) return false
     this.left = channels[0]
     this.right = channels.length > 1 ? channels[1] : channels[0]
@@ -106,6 +107,7 @@ export class DeckTransport {
     this.cue = 0
     this.clearLoop()
     this.scratching = false
+    this.playing = autoplay
     this.scratchPending = 0
     this.scratchRemain = 0
     this.jump(0)
@@ -205,10 +207,24 @@ export class DeckTransport {
         if (Number.isFinite(cmd.seconds)) this.jump(cmd.seconds * this.srcRate)
         this.leaveLoopIfOutside()
         return
-      case 'shift':
-        if (Number.isFinite(cmd.seconds)) this.jump(this.pos + cmd.seconds * this.srcRate)
-        this.leaveLoopIfOutside()
+      case 'shift': {
+        if (!Number.isFinite(cmd.seconds)) return
+        let to = this.pos + cmd.seconds * this.srcRate
+        if (cmd.syncBeatSec === undefined) {
+          this.jump(to)
+          this.leaveLoopIfOutside()
+          return
+        }
+        // The loop may have wrapped since the page requested sync. Check the live position.
+        const beat = cmd.syncBeatSec * this.srcRate
+        if (!this.playing || this.scratching || !Number.isFinite(beat) || beat <= 0) return
+        const start = this.looping && this.pos >= this.loopStart ? this.loopStart : 0
+        const end = this.looping ? this.loopEnd : this.length
+        if (to < start) to += beat
+        else if (to >= end) to -= beat
+        if (to >= start && to < end) this.jump(to)
         return
+      }
       case 'hotCue': {
         let to = cmd.seconds * this.srcRate
         if (!(to >= 0 && to < this.length)) return
@@ -256,6 +272,7 @@ export class DeckTransport {
         this.looping = false
         return
       case 'scratchStart':
+        this.ended = false
         this.scratching = true
         this.scratchPending = 0
         this.scratchRemain = 0
@@ -385,6 +402,7 @@ export class DeckTransport {
           next = len
           this.scratchPending = 0
           if (!this.scratching) {
+            this.ended = this.playing && this.pos < len
             this.playing = false
             this.cueHold = false
           }
@@ -399,6 +417,7 @@ export class DeckTransport {
     const sr = loaded ? this.srcRate : 1
     return {
       loaded,
+      ended: this.ended,
       playing: this.playing,
       positionSec: loaded ? this.pos / sr : 0,
       durationSec: loaded ? this.length / sr : 0,
@@ -415,6 +434,7 @@ export class DeckTransport {
 
   /** Move instantly, cross-fading from what was just heard so there is no click. */
   private jump(position: number): void {
+    this.ended = false
     // Two jumps before any audio is rendered: keep fading the first one's tail.
     if (this.lastL !== 0 || this.lastR !== 0 || this.tailGain === 0) {
       this.tailL = this.lastL

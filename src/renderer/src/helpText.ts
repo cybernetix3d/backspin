@@ -364,13 +364,25 @@ export const HELP: readonly HelpTopic[] = [
             'Switch on Auto cues before adding music or re-analysing tracks. To prepare existing tracks without changing their BPM, select them, right-click and choose Generate mix cues. Locked tracks are skipped.'
           ),
           list(
-            ['A · Mix in', 'Start bringing in this track.'],
-            ['B · Fully in', 'Aim to finish the incoming transition here.'],
-            ['C · Mix out', 'Start bringing in the next track.'],
-            ['D · Fully out', 'Finish fading out this track.']
+            ['A · Mix in', 'Start on the first percussion hit, even if the kick comes later.'],
+            [
+              'B · Fully in',
+              'Finish the blend after 32 bars, or 64 bars on tracks over six minutes.'
+            ],
+            [
+              'C · Mix out',
+              'Bring in the next track on a phrase with about 60–90 seconds of music left. Backspin aims for 32 or 48 bars.'
+            ],
+            ['D · Fully out', 'Finish fading out by the last playable downbeat.']
           ),
           text(
-            'The positions are estimates from the sound and beat grid. Existing pads are preserved. Open Cues to review, rename, delete or set points by hand. In Performance the countdown on the left shows the next hot cue at your current speed. It assumes uninterrupted playback.'
+            'Short edits use shorter blends. Without a reliable grid, Backspin estimates timings from the sound and duration. Open Cues to review or edit the suggestions.'
+          ),
+          text(
+            'Auto cues fills empty pads only. To retime an older automatic set, choose Generate mix cues and then Update matching sets. All four original names, colours and times must match. Imported sets are protected.'
+          ),
+          text(
+            'In Performance the countdown on the left shows the next hot cue at your current speed. It assumes uninterrupted playback.'
           )
         ]
       },

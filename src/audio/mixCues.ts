@@ -4,8 +4,123 @@ import { barStart, BEATS_PER_BAR, BEATS_PER_PHRASE, type BeatGrid } from './beat
 
 const NAMES = ['Mix in', 'Fully in', 'Mix out', 'Fully out']
 
+/** Look for a repeating attack in any band, including hats or a snare over a pad.
+ * A quiet opening doesn't need to compete with the loudest kick later in the track. */
+function firstHit(
+  bands: Float32Array[],
+  thresholds: number[],
+  first: number,
+  last: number,
+  dt: number,
+  beat: number
+): number {
+  if (!beat) return first
+  const period = beat / dt
+  const tolerance = Math.max(1, Math.round(0.035 / dt))
+  const lookback = Math.max(1, Math.round(0.025 / dt))
+  // Don't skip a sparse introduction to chase the main groove.
+  const limit = Math.min(last, first + 8 * BEATS_PER_BAR * period)
+  const attack = (i: number): boolean =>
+    bands.some((band, b) => {
+      const before = band[i - lookback] ?? 0
+      return band[i] - before >= thresholds[b] && band[i] > before * 1.5
+    })
+  for (let i = first; i <= limit; i++) {
+    if (!attack(i)) continue
+    let hits = 0
+    // Pickups, offbeats and half-time patterns can establish the pulse too.
+    for (let n = 1; n <= 8; n++) {
+      const next = Math.round(i + (n * period) / 2)
+      for (let j = next - tolerance; j <= Math.min(last, next + tolerance); j++) {
+        if (j > i && attack(j)) {
+          if (++hits === 2) return i
+          break
+        }
+      }
+    }
+  }
+  return first
+}
+
+/** Prefer complete phrases within the last minute to minute and a half of music.
+ * At 128 BPM either length fits, so give extended tracks the longer transition. */
+function mixOut(
+  to: number,
+  origin: number,
+  bar: number,
+  introEnd: number,
+  extended: boolean
+): number {
+  const phraseLength = bar * (BEATS_PER_PHRASE / BEATS_PER_BAR)
+  const phrase = phraseLength <= 30 ? phraseLength : bar
+  const earliest = Math.ceil((Math.max(to - 90, introEnd + bar) - origin) / phrase - 1e-9)
+  const latest = Math.floor((to - 60 - origin) / phrase + 1e-9)
+  const bars = 32 * bar < 60 || (extended && 48 * bar <= 90) ? 48 : 32
+  const preferred = Math.round((to - bars * bar - origin) / phrase)
+  return origin + Math.min(latest, Math.max(preferred, earliest)) * phrase
+}
+
 /** Four suggested handoff points. Analysis never writes to the DJ's pads. */
 export function mixCues(
+  zoom: Bands,
+  sampleRate: number,
+  durationSec: number,
+  grid: BeatGrid | null
+): HotCue[] {
+  const dt = zoom.samplesPerBucket / sampleRate
+  const bands = [zoom.low, zoom.mid, zoom.high]
+  const count = Math.min(...bands.map((band) => band.length), Math.ceil(durationSec / dt))
+  const length = Math.min(durationSec, count * dt)
+  if (!(dt > 0 && Number.isFinite(dt) && length > 0 && count >= 4)) return []
+
+  const peaks = bands.map((band) => {
+    let peak = 0
+    for (let i = 0; i < count; i++) peak = Math.max(peak, band[i])
+    return peak
+  })
+  const peak = Math.max(...peaks)
+  if (!(peak > 0)) return []
+  const thresholds = peaks.map((p) => Math.max(peak * 0.005, p * 0.025))
+  const audible = (i: number): boolean => bands.some((band, b) => band[i] >= thresholds[b])
+  let first = 0
+  let last = count - 1
+  while (first < last && !audible(first)) first++
+  while (last > first && !audible(last)) last--
+  if (last - first < 3) return []
+
+  const beat = grid && grid.bpm >= 20 && grid.bpm <= 400 ? 60 / grid.bpm : 0
+  const origin = grid && Number.isFinite(barStart(grid)) ? barStart(grid) : 0
+  const bar = BEATS_PER_BAR * beat
+  const extended = durationSec > 360
+  const hit = firstHit(bands, thresholds, first, last, dt, beat) * dt
+  // Snap only within the attack's own bucket or a few milliseconds before it.
+  // The first hit can be on beat two or an upbeat. Never wait for the next bar.
+  const nearest = beat ? origin + Math.round((hit - origin) / beat) * beat : hit
+  const start = nearest >= hit - 0.03 && nearest <= hit + dt ? Math.max(0, nearest) : hit
+  const to = Math.min(length, (last + 1) * dt)
+  const latest = Math.min(last * dt, length - Math.min(0.5, (to - start) / 12))
+  if (!beat || latest - start < 4 * bar) {
+    // Short unmetered edits still benefit from the energy changes in the recording.
+    if (to - start <= 150) return energyCues(zoom, sampleRate, durationSec, null)
+    const times = [start, start + 60, to - (extended ? 90 : 60), latest]
+    return times.map((sec, i) => ({ sec, name: NAMES[i], color: null }))
+  }
+  const end = origin + Math.floor((latest - origin) / bar + 1e-9) * bar
+  let bars = extended ? 64 : 32
+  let out = mixOut(to, origin, bar, start + bars * bar, extended)
+  // Keep at least one bar between cues. Try the normal intro before
+  // shortening both transitions for an edit that cannot fit them.
+  if (start + (bars + 1) * bar > out) bars = 32
+  if (start + (bars + 1) * bar > out) {
+    while (bars > 1 && (2 * bars + 1) * bar > end - start) bars /= 2
+    out = end - bars * bar
+  }
+  const times = [start, start + bars * bar, out, end]
+  return times.map((sec, i) => ({ sec, name: NAMES[i], color: null }))
+}
+
+/** Original energy-based suggestions, also used to recognise unedited older sets. */
+function energyCues(
   zoom: Bands,
   sampleRate: number,
   durationSec: number,
@@ -85,6 +200,25 @@ export function mixCues(
   }
   const times = [Math.max(0, start), transition(start, 1), transition(end, -1), end]
   return times.map((sec, i) => ({ sec, name: NAMES[i], color: null }))
+}
+
+/** Older saves have no source flag. Labels alone are never enough to move a pad. */
+export function hasMixLabels(cues: (HotCue | null)[] | null): boolean {
+  return NAMES.every((name, i) => cues?.[i]?.name === name && cues[i]?.color === null)
+}
+
+/** Only an explicitly requested update can replace a complete, unchanged older set.
+ * The caller excludes imported pads. A renamed, moved or recoloured cue protects the whole set. */
+export function matchesOldMixCues(
+  cues: (HotCue | null)[],
+  zoom: Bands,
+  sampleRate: number,
+  durationSec: number,
+  grid: BeatGrid | null
+): boolean {
+  if (!hasMixLabels(cues)) return false
+  const old = energyCues(zoom, sampleRate, durationSec, grid)
+  return old.length === NAMES.length && old.every((cue, i) => cue.sec === cues[i]?.sec)
 }
 
 /** Preserve manually set and imported cues, including their colours and names. */

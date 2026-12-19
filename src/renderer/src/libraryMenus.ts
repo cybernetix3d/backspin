@@ -6,6 +6,7 @@ import { forgetGridShift, savedGridShift, type Session } from './session'
 import { BPM_RANGES, MAX_BPM, MIN_BPM, parseBpm } from './tempo'
 import { fileName, tagNames, TRACK_COLOURS, type LibraryTrack } from '../../shared/library'
 import type { DeckId } from '../../shared/types'
+import { hasMixLabels } from '../../audio/mixCues'
 
 /** Asks a question in a dialog. Null means it was cancelled. */
 export type Ask = (spec: DialogSpec) => Promise<string | null>
@@ -119,7 +120,20 @@ export function trackMenu(session: Session, ask: Ask, paths: string[]): MenuEntr
     {
       label: 'Generate mix cues',
       disabled: !canGrid,
-      onSelect: () => void library.addMixCues(paths)
+      onSelect: async () => {
+        const hasSet = here.some((t) => !t.locked && hasMixLabels(session.hotCues(t.path)))
+        if (!hasSet) return library.addMixCues(paths)
+        const choice = await ask({
+          kind: 'choose',
+          title: 'Generate mix cues',
+          text: 'Fill empty pads A–D, or also update complete sets that still match the old automatic timings. Edited and imported sets stay in place.',
+          choices: [
+            { label: 'Update matching sets', value: 'update' },
+            { label: 'Empty pads only', value: 'fill' }
+          ]
+        })
+        if (choice !== null) await library.addMixCues(paths, choice === 'update')
+      }
     },
     'separator',
     {

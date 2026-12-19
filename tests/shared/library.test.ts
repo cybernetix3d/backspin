@@ -15,6 +15,7 @@ const track = (over: Partial<LibraryTrack>): LibraryTrack => ({
   artist: '',
   album: '',
   genre: '',
+  groups: [],
   year: null,
   format: 'MP3',
   key: null,
@@ -40,6 +41,7 @@ describe('search', () => {
       bpm: 123.98,
       key: 21,
       genre: 'Deep House',
+      groups: ['Warmup', 'Poolside'],
       path: '/m/white label 7.mp3'
     })
   )
@@ -50,6 +52,9 @@ describe('search', () => {
     }
   )
   test('every word must match', () => expect(matcher('maren pell')(text)).toBe(false))
+  test('combines group names, genre and artist', () => {
+    expect(matcher('Holt poolside HOUSE Warmup')(text)).toBe(true)
+  })
 })
 
 describe('sorting', () => {
@@ -70,6 +75,20 @@ describe('sorting', () => {
   test('no BPM goes last both ways', () => {
     expect(order('bpm', false)).toBe('/a/c/b')
     expect(order('bpm', true)).toBe('/c/a/b')
+  })
+  test('sorts groups and last played with blank values last', () => {
+    const songs = [
+      track({ path: '/a' }),
+      track({ path: '/b', groups: ['Warmup'], playedAt: 10 }),
+      track({ path: '/c', groups: ['Club', 'House'], playedAt: 20 })
+    ]
+    for (const key of ['groups', 'playedAt', 'path'] as const) {
+      expect(sortTracks(songs, { key, down: key !== 'groups' }).map((t) => t.path)).toEqual([
+        '/c',
+        '/b',
+        '/a'
+      ])
+    }
   })
 })
 

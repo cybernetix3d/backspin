@@ -53,6 +53,9 @@ impl Ring {
         }
     }
 
+    pub fn capacity(&self) -> usize {
+        self.cap
+    }
 
     pub fn filled(&self) -> usize {
         self.tail

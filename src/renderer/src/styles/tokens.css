@@ -20,16 +20,18 @@
 
 :root {
   /* Surfaces: the FLX4's charcoal */
-  --ink: #0d0d0e;
-  --floor: #161617;
-  --panel: #222224;
-  --raised: #323235;
-  --line: #48484c;
+  --ink: #0c0e11;
+  --floor: #16191e;
+  --panel: #22262d;
+  --raised: #323841;
+  --line: #49505c;
+  --deck-a: #66bbff;
+  --deck-b: #ffa954;
 
   /* Text: its white markings */
   --text: #ededee;
   --text-dim: #b4b4b8;
-  --text-faint: #98989d;
+  --text-faint: #a2a9b5;
 
   /* Anything lit */
   --accent: #f59a3e;
@@ -89,5 +91,5 @@
 
   --r-s: 6px;
   --r-m: 10px;
-  --r-l: 16px;
+  --r-l: 9px;
 }

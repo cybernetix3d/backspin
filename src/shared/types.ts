@@ -22,7 +22,7 @@ export const AUDIO_EXTENSIONS: readonly string[] = ['mp3', 'flac', 'wav', 'm4a',
 export type DeckId = 0 | 1
 
 export type EngineCommand =
-  | { type: 'load'; deck: DeckId; channels: Float32Array[]; sampleRate: number }
+  | { type: 'load'; deck: DeckId; channels: Float32Array[]; sampleRate: number; autoplay?: boolean }
   | { type: 'eject'; deck: DeckId }
   | { type: 'play'; deck: DeckId }
   | { type: 'pause'; deck: DeckId }
@@ -37,8 +37,11 @@ export type EngineCommand =
   | { type: 'scratchMove'; deck: DeckId; seconds: number }
   | { type: 'scratchEnd'; deck: DeckId }
   | { type: 'seek'; deck: DeckId; seconds: number }
-  /** Jump by this much from wherever the deck is now, so nothing is lost to messaging delay. */
-  | { type: 'shift'; deck: DeckId; seconds: number }
+  /**
+   * Jump relative to the current position. Automatic corrections include the master's beat
+   * length in this track's seconds, so an adjacent beat can be used at a loop or track edge.
+   */
+  | { type: 'shift'; deck: DeckId; seconds: number; syncBeatSec?: number }
   /**
    * Jump to a hot cue and play from it. With `gate`, a stopped deck plays only until
    * `cueUp`, then goes back to the hot cue (rekordbox's "Gate when paused").
@@ -88,8 +91,8 @@ export type EngineCommand =
   /**
    * Plays a sampler slot from its start, straight to the master (and the headphones when
    * the sampler cue is on). Playing a slot that is already playing restarts it. With
-   * `grid`, it starts on that deck's next beat instead of at once (quantize), unless the
-   * beat is less than 30 ms away.
+   * `grid`, it starts on that deck's next beat (quantize). A pad hit less than
+   * 30 ms before or after a beat plays immediately.
    */
   | {
       type: 'samplePlay'
@@ -102,6 +105,8 @@ export type EngineCommand =
 
 export interface DeckState {
   loaded: boolean
+  /** Only normal playback reaching the last frame, never pause, preview or a seek. */
+  ended?: boolean
   playing: boolean
   positionSec: number
   durationSec: number

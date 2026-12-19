@@ -1,9 +1,11 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useLayoutEffect, useRef } from 'react'
 
 /** Calls `draw` once per display frame without causing React renders. */
 export function useFrame(draw: (now: number) => void): void {
   const ref = useRef(draw)
-  ref.current = draw
+  useLayoutEffect(() => {
+    ref.current = draw
+  }, [draw])
   useEffect(() => {
     let id = 0
     const loop = (now: number): void => {
@@ -32,7 +34,13 @@ export function cssVar(name: string): string {
 
 /** Where the deck is right now, smoothed between engine updates. */
 export function livePosition(
-  s: { playing: boolean; scratching: boolean; positionSec: number; durationSec: number; rate: number },
+  s: {
+    playing: boolean
+    scratching: boolean
+    positionSec: number
+    durationSec: number
+    rate: number
+  },
   stateAt: number,
   now: number
 ): number {
@@ -42,7 +50,7 @@ export function livePosition(
 }
 
 export function formatTime(seconds: number): string {
-  const t = Math.max(0, seconds)
+  const t = Math.max(0, Math.round(seconds * 10) / 10)
   const m = Math.floor(t / 60)
   const s = t - m * 60
   return `${m}:${s < 10 ? '0' : ''}${s.toFixed(1)}`

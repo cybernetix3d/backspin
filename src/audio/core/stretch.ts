@@ -156,9 +156,8 @@ export class Stretcher {
 }
 
 /**
- * How alike two stretches of the track are (mid channel, compared every `stride` samples):
- * their correlation, divided by the candidate's level so a loud spot does not win just
- * for being loud.
+ * Correlate both channels at the same offset so wide stereo sounds do not cancel
+ * in a mono sum. Normalise by candidate level so louder spots have no advantage.
  */
 function match(
   left: Float32Array,
@@ -171,10 +170,10 @@ function match(
   let xy = 0
   let yy = 0
   for (let k = 0; k < n; k += stride) {
-    const x = left[target + k] + right[target + k]
-    const y = left[candidate + k] + right[candidate + k]
-    xy += x * y
-    yy += y * y
+    const l = left[candidate + k]
+    const r = right[candidate + k]
+    xy += left[target + k] * l + right[target + k] * r
+    yy += l * l + r * r
   }
   return xy / Math.sqrt(yy + 1e-12)
 }

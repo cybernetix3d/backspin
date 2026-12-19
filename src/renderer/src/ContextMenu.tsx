@@ -129,7 +129,8 @@ function MenuList(props: ListProps): React.JSX.Element {
           <button
             type="button"
             key={e.label}
-            role="menuitem"
+            role={e.checked === undefined ? 'menuitem' : 'menuitemcheckbox'}
+            aria-checked={e.checked}
             data-index={i}
             disabled={e.disabled}
             className={e.danger ? 'danger' : undefined}
@@ -141,10 +142,15 @@ function MenuList(props: ListProps): React.JSX.Element {
             }}
             onClick={(ev) => {
               if (e.submenu !== undefined) return openSub(i, ev.currentTarget, true)
-              onClose()
+              if (e.checked === undefined) onClose()
               e.onSelect?.()
             }}
           >
+            {e.checked === undefined ? null : (
+              <b className="menu-check" aria-hidden="true">
+                {e.checked ? '✓' : ''}
+              </b>
+            )}
             {e.swatch === undefined ? null : (
               <b className="swatch" aria-hidden="true" style={{ background: e.swatch }} />
             )}

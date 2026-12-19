@@ -1,0 +1,98 @@
+/* The native popover escapes the deck's scrolling and stacking context. */
+.strip-card.a .cue-key {
+  anchor-name: --cues-a;
+}
+.strip-card.b .cue-key {
+  anchor-name: --cues-b;
+}
+.strip-card.a .cue-prep {
+  position-anchor: --cues-a;
+}
+.strip-card.b .cue-prep {
+  position-anchor: --cues-b;
+}
+.cue-pop.cue-prep:not(:popover-open) {
+  display: none;
+}
+.cue-pop.cue-prep {
+  --width: 344px;
+  --height: min(452px, 100vh - 16px);
+  position: fixed;
+  inset: auto;
+  top: clamp(8px, anchor(bottom, 50vh) + 6px, 100vh - var(--height) - 8px);
+  left: clamp(8px, anchor(center, 50vw) - var(--width) / 2, 100vw - var(--width) - 8px);
+  width: var(--width);
+  max-height: var(--height);
+  margin: 0;
+  padding: 8px;
+  overscroll-behavior: contain;
+  color: var(--text);
+  text-align: left;
+}
+.cue-prep .cue-heading {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  min-height: 32px;
+  margin-bottom: 4px;
+}
+.cue-prep .cue-heading:not(:first-child) {
+  border-top: 1px solid var(--line);
+  padding-top: 8px;
+  margin-top: 6px;
+}
+.cue-prep .cue-heading h4 {
+  margin: 0 auto 0 6px;
+  font-size: 14px;
+  color: var(--text);
+}
+.cue-prep .row {
+  background: var(--floor);
+  border-radius: var(--r-s);
+}
+.cue-prep .vacant .tag {
+  border: 1px solid currentColor;
+}
+.cue-prep .vacant .go {
+  color: var(--text-dim);
+}
+.cue-prep .suggestion {
+  padding: 0 9px;
+  align-self: stretch;
+  border: 0;
+  border-radius: var(--r-s);
+  background: color-mix(in srgb, var(--jump) 7%, transparent);
+  color: var(--jump);
+  cursor: pointer;
+  font: 600 12px var(--body);
+}
+.cue-prep .suggestion:hover {
+  background: color-mix(in srgb, var(--jump) 17%, transparent);
+}
+.cue-prep .suggestion .time {
+  margin-left: 6px;
+}
+.cue-key svg {
+  color: var(--accent);
+}
+.strip-card.line .deck-head .numbers {
+  gap: 8px;
+}
+@container deck (max-width: 620px) {
+  .strip-card.line .deck-head:has(.cue-key) {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 6px;
+  }
+  .line .deck-head:has(.cue-key) .cover,
+  .line .cue-key span,
+  .line .numbers > .number:last-child {
+    display: none;
+  }
+  .line .deck-head .numbers {
+    gap: 5px;
+  }
+  .line .deck-head .cue-key {
+    padding: 0 6px;
+    gap: 3px;
+  }
+}

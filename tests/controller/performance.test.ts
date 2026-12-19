@@ -40,6 +40,46 @@ describe('Beat Sync', () => {
     expect(Math.abs(last('shift').seconds)).toBeLessThanOrEqual(30 / 126 + 1e-9)
   })
 
+  test('an already aligned deck avoids restarting the audio ramp', () => {
+    p.trackLoaded(1, { bpm: 120, firstBeatSec: 0 }, none)
+    p.onState(st({}, { positionSec: 10.00001 }))
+    p.toggleSync(1)
+    expect(last('shift')).toBeUndefined()
+  })
+
+  test('both decks starting in one update sends only one phase correction', () => {
+    p.onState(st({ playing: false }, { playing: false }))
+    p.toggleSync(1)
+    p.onState(st())
+    expect(sent.filter((c) => c.type === 'shift')).toHaveLength(1)
+    expect(last('shift').deck).toBe(1)
+  })
+
+  test('the engine receives the master beat in follower track time at double tempo', () => {
+    p.trackLoaded(0, { bpm: 87, firstBeatSec: 0 }, none)
+    p.trackLoaded(1, { bpm: 174, firstBeatSec: 0.1 }, none)
+    p.toggleSync(1)
+    expect(last('shift', 1).syncBeatSec).toBeCloseTo(60 / 87, 9)
+  })
+
+  test('defers sync until a sub-beat loop exits, then corrects even a small jump', () => {
+    p.trackLoaded(1, { bpm: 120, firstBeatSec: 0 }, none)
+    p.onState(st({}, { looping: true, loopStartSec: 10, loopEndSec: 10.125, positionSec: 10.02 }))
+    p.toggleSync(1)
+    expect(last('shift')).toBeUndefined()
+    p.onState(st({}, { positionSec: 10.02 }))
+    expect(last('shift', 1).seconds).toBeCloseTo(-0.02, 9)
+  })
+
+  test('Smart Fader defers its initial alignment while a deck is being scratched', () => {
+    mixer.handle({ type: 'sharedKnob', knob: 'crossfader', value: 0 })
+    p.onState(st({}, { scratching: true }))
+    p.toggleSmartFader()
+    expect(last('shift')).toBeUndefined()
+    p.onState(st())
+    expect(last('shift', 1).seconds).toBeCloseTo(0.1, 9)
+  })
+
   test('follows the other deck, and ignores its own fader until let go and picked up', () => {
     p.toggleSync(1)
     p.tempo(0, 1) // deck A to +10%

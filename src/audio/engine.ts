@@ -171,6 +171,10 @@ export class Engine {
       latencyHint,
       ...(device !== null ? { sinkId: device.deviceId } : {})
     })
+    // Build the processor and its delay buffers before asking the device for live frames.
+    // A browser waiting for a user gesture still resumes through the handlers below.
+    const running = context.state === 'running'
+    if (running) await context.suspend()
     await context.audioWorklet.addModule(workletUrl)
     // The engine always renders 4 channels: master on 1-2, headphones on 3-4.
     // On a stereo output, 'discrete' simply drops 3-4.
@@ -188,6 +192,7 @@ export class Engine {
     }
     fitChannels()
     node.connect(dest)
+    if (running) await context.resume()
     let lastCommand = 'start'
     let lastCommandAt = performance.now()
     this.post = (req, transfer) => {
@@ -330,9 +335,11 @@ export class Engine {
   }
 
   send(cmd: EngineCommand): void {
-    // Track audio is handed over, not copied: these buffers are unusable here afterwards.
+    // Hand over track and sampler audio once per buffer, even if channels share storage.
     const transfer =
-      cmd.type === 'load' ? cmd.channels.map((c) => c.buffer as ArrayBuffer) : undefined
+      cmd.type === 'load' || cmd.type === 'sampleLoad'
+        ? [...new Set(cmd.channels.map((c) => c.buffer as ArrayBuffer))]
+        : undefined
     this.post({ type: 'cmd', cmd }, transfer)
   }
 

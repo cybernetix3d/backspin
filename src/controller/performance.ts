@@ -3,6 +3,7 @@
 // on-screen buttons both come through here, so they always behave the same.
 import { faderToRate, type TempoRange } from '../audio/core/tempo'
 import { shiftGrid, type BeatGrid } from '../audio/beatgrid'
+import { mergeMixCues } from '../audio/mixCues'
 import { fromCentre } from '../audio/core/curves'
 import { FX_BEATS, FX_KINDS, type FxKind, type FxSetting } from '../shared/fx'
 import type { DeckId, EngineCommand, EngineState, HotCue, MemoryCue } from '../shared/types'
@@ -64,6 +65,8 @@ const FASTEST_NUDGE = 0.25
 const JUMP_SLACK_SEC = 0.004
 /** After lining up, how long to wait for the deck's reported position to catch up. */
 const SETTLE_MS = 150
+/** A shift restarts the audio ramp. Leave differences below a tenth of a millisecond alone. */
+const MIN_SHIFT_SEC = 0.0001
 /** Beat FX ON held this long or more acts while held only; a shorter tap latches it on. */
 export const FX_HOLD_MS = 400
 /** Why sync could not be turned on. */
@@ -171,6 +174,7 @@ export class Performance {
   private held = 0
   private heldAt = 0
   private settleUntil = 0
+  private pendingAlignment: DeckId | undefined
 
   constructor(
     private readonly send: (cmd: EngineCommand) => void,
@@ -218,12 +222,16 @@ export class Performance {
   onState(s: EngineState): void {
     this.state = s
     this.builds.onState(s)
+    let started: DeckId | undefined
     for (const deck of DECKS) {
-      const started = s[deck].playing && !this.own[deck].playing
+      if (s[deck].playing && !this.own[deck].playing) {
+        started = deck
+        if (this.lead === null && this.own[deck].grid !== null) this.lead = deck
+      }
       this.own[deck].playing = s[deck].playing
-      if (started && this.lead === null && this.own[deck].grid !== null) this.lead = deck
-      if (started) this.alignBeats(this.follows(other(deck)) ? other(deck) : deck)
     }
+    // Both decks may have started in one report. Only apply the relative shift once.
+    if (started !== undefined) this.alignBeats(this.follower() ?? started)
     this.keepAligned()
   }
 
@@ -440,35 +448,50 @@ export class Performance {
     return this.beatRatio(deck, this.bpm(other(deck)) ?? DEFAULT_BPM)
   }
 
+  private alignmentBlocked(s: EngineState, follower: DeckId): boolean {
+    return DECKS.some((d) => s[d].scratching || (s[d].looping && !this.loopKeepsBeat(d, follower)))
+  }
+
   /**
    * Lines a synced deck's beats up with the other's, or `held` beats away from them.
    * Only while both play: there is nothing to line up otherwise.
    */
   private alignBeats(deck: DeckId, held = 0): void {
     if (!this.follows(deck) && this.smartFrom === null) return
+    this.pendingAlignment = undefined
     const behind = this.beatsBehind(deck)
     const { grid } = this.own[deck]
-    if (behind === null || grid === null) return
-    const beat = (this.ratioNow(deck) * 60) / grid.bpm
-    let seconds = nearest(behind - held) * beat
-    // There is nothing before the start of a track: go to the next beat instead.
-    if ((this.state?.[deck].positionSec ?? 0) + seconds < 0) seconds += beat
+    if (behind === null || grid === null || this.state === null) return
     this.held = held
+    if (this.alignmentBlocked(this.state, deck)) {
+      this.pendingAlignment = deck
+      return
+    }
+    const beat = (this.ratioNow(deck) * 60) / grid.bpm
+    const seconds = nearest(behind - held) * beat
+    if (Math.abs(seconds) < MIN_SHIFT_SEC) return
     this.settleUntil = Date.now() + SETTLE_MS
-    this.send({ type: 'shift', deck, seconds })
+    this.send({ type: 'shift', deck, seconds, syncBeatSec: beat })
   }
 
   /** Hot cues, scratching, seeking and short loops all throw the beats out. Puts them back straight after. */
   private keepAligned(): void {
-    const deck = this.follower()
+    // Smart Fader aligns once. Beat Sync continues to follow after that.
+    const deck = this.follower() ?? (this.smartFader ? this.pendingAlignment : undefined)
     const s = this.state
     const now = Date.now()
-    if (deck === undefined || s === null || now < this.settleUntil) {
+    if (deck === undefined || s === null) return
+    if (this.alignmentBlocked(s, deck)) {
+      // A short scratch can leave only a few ms of drift. Do not mistake it for a jog nudge.
+      this.pendingAlignment = deck
+      return
+    }
+    if (now < this.settleUntil) {
       this.heldAt = now
       return
     }
-    const busy = DECKS.some((d) => s[d].scratching || (s[d].looping && !this.loopKeepsBeat(d)))
-    const behind = busy ? null : this.beatsBehind(deck)
+    if (this.pendingAlignment === deck) return this.alignBeats(deck, this.held)
+    const behind = this.beatsBehind(deck)
     if (behind === null) return
     const moved = nearest(behind - this.held)
     const beatSec = 60 / (this.bpm(other(deck)) ?? DEFAULT_BPM)
@@ -480,10 +503,9 @@ export class Performance {
   }
 
   /** True when going round the loop lands on a beat of the other deck's again. */
-  private loopKeepsBeat(deck: DeckId): boolean {
+  private loopKeepsBeat(deck: DeckId, follower: DeckId): boolean {
     const s = this.state?.[deck]
     if (s === undefined) return true
-    const follower = this.follower() ?? deck
     const beats =
       (s.loopEndSec - s.loopStartSec) /
       this.beatSec(deck) /
@@ -553,8 +575,7 @@ export class Performance {
     } else {
       const at = d.hotCues[index]
       if (at === null) {
-        d.hotCues[index] = { sec: this.pressedAt(deck), color: null, name: '' }
-        this.onHotCues(deck, d.hotCues)
+        this.addHotCue(deck, index)
         return
       }
       // As rekordbox: playing, jump and keep playing, in time with the beat.
@@ -563,6 +584,53 @@ export class Performance {
       if (gate) d.gatePad = index
       this.send({ type: 'hotCue', deck, seconds: at.sec, gate, ...this.jumpGrid(deck) })
     }
+  }
+
+  /** Publish a fresh list so the editor also sees changes made with a hardware pad. */
+  private changeHotCue(deck: DeckId, index: number, cue: HotCue | null): void {
+    const d = this.own[deck]
+    d.hotCues = d.hotCues.map((old, i) => (i === index ? cue : old))
+    this.onHotCues(deck, d.hotCues)
+  }
+
+  /** The editor can set a free pad without changing the current pad mode or firing it. */
+  addHotCue(deck: DeckId, index: number, suggestion?: HotCue): void {
+    if (!this.hasTrack(deck) || this.own[deck].hotCues[index] !== null) return
+    const cue = suggestion ?? { sec: this.pressedAt(deck), name: '', color: null }
+    if (!(cue.sec >= 0 && cue.sec < (this.state?.[deck].durationSec ?? 0))) return
+    this.changeHotCue(deck, index, cue)
+  }
+
+  /** Commit a set of mix points as one edit, keeping any pads just set on the controller. */
+  addMixCues(deck: DeckId, suggestions: HotCue[]): void {
+    const s = this.state?.[deck]
+    if (!s?.loaded || !suggestions.every((cue) => cue.sec >= 0 && cue.sec < s.durationSec)) return
+    const d = this.own[deck]
+    const cues = mergeMixCues(d.hotCues, suggestions)
+    if (cues.every((cue, i) => cue === d.hotCues[i])) return
+    d.hotCues = cues
+    this.onHotCues(deck, cues)
+  }
+
+  renameHotCue(deck: DeckId, index: number, name: string): void {
+    const cue = this.own[deck].hotCues[index]
+    if (cue != null) this.changeHotCue(deck, index, { ...cue, name: name.trim() })
+  }
+
+  clearHotCue(deck: DeckId, index: number): void {
+    if (this.own[deck].hotCues[index] != null) this.changeHotCue(deck, index, null)
+  }
+
+  /** Jump from the cue list without simulating a pad press (which SHIFT would clear). */
+  goToHotCue(deck: DeckId, index: number): void {
+    const cue = this.own[deck].hotCues[index]
+    if (cue != null && this.hasTrack(deck)) this.jumpToCue(deck, cue.sec)
+  }
+
+  private jumpToCue(deck: DeckId, seconds: number): void {
+    if (this.state?.[deck].playing)
+      this.send({ type: 'hotCue', deck, seconds, ...this.jumpGrid(deck) })
+    else this.send({ type: 'setCue', deck, seconds })
   }
 
   /** On a playing deck with a beat grid, samples start on its next beat. */
@@ -622,9 +690,7 @@ export class Performance {
   goToMemoryCue(deck: DeckId, index: number): void {
     const cue = this.own[deck].memoryCues[index]
     if (cue === undefined || !this.hasTrack(deck)) return
-    const playing = this.state?.[deck].playing === true
-    if (!playing) this.send({ type: 'setCue', deck, seconds: cue.sec })
-    else this.send({ type: 'hotCue', deck, seconds: cue.sec, ...this.jumpGrid(deck) })
+    this.jumpToCue(deck, cue.sec)
     if (cue.endSec !== null) {
       this.send({ type: 'loop', deck, startSec: cue.sec, endSec: cue.endSec })
     }
@@ -656,13 +722,6 @@ export class Performance {
     const { grid } = this.own[deck]
     if (grid === null || !this.quantize) return {}
     return { grid: { firstBeatSec: grid.firstBeatSec, beatSec: 60 / grid.bpm } }
-  }
-
-  clearHotCue(deck: DeckId, index: number): void {
-    const d = this.own[deck]
-    if (d.hotCues[index] === null) return
-    d.hotCues[index] = null
-    this.onHotCues(deck, d.hotCues)
   }
 
   setPadMode(deck: DeckId, mode: PadMode): void {

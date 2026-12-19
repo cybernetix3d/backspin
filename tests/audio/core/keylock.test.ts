@@ -95,6 +95,19 @@ describe('key lock', () => {
     expect(frequency(render(t, 2), 0.2, 2)).toBeCloseTo(484, 0)
   })
 
+  test('keeps pitch and level when the stereo channels cancel in mono', () => {
+    const left = sine(440, 3)
+    const t = new DeckTransport(SR)
+    t.load([left, left.map((x) => -x)], SR)
+    t.apply({ type: 'keyLock', deck, on: true })
+    t.apply({ type: 'setRate', deck, rate: 1.1 })
+    t.apply(play)
+    const out = render(t, 2)
+    expect(frequency(out, 0.2, 2)).toBeCloseTo(440, 0)
+    for (const rms of windows(out, 0.2, 2))
+      expect(Math.abs(rms - 0.5 / Math.SQRT2)).toBeLessThan(0.02)
+  })
+
   test('keeps the pitch when the tempo goes down, with an even level', () => {
     const t = deckWith(
       sine(440, 4),

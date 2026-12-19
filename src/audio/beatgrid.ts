@@ -148,7 +148,42 @@ export function findBeatGrid(channels: Float32Array[], sampleRate: number): Beat
   const heard = onsets(channels, sampleRate)
   const fps = sampleRate / HOP
   const grid = gridFromOnsets(heard, fps)
+  // A sustained chord or offbeat hat can bury a soft kick in the broadband clicks.
+  // Retry with bass attacks only for a missing grid or a very short, ambiguous edit.
+  if (!grid || heard.all.length < 8 * fps) {
+    const bass = bassGrid(heard, fps)
+    if (bass) return { ...bass.grid, firstBarSec: findBars(bass.heard, fps, bass.grid) }
+  }
   return grid === null ? null : { ...grid, firstBarSec: findBars(heard, fps, grid) }
+}
+
+function bassGrid(heard: Onsets, fps: number): { grid: BeatGrid; heard: Onsets } | null {
+  const attack = heard.eLow.map((level, i, energy) => (i ? Math.max(0, level - energy[i - 1]) : 0))
+  const bass = { ...heard, all: attack, click: attack }
+  const grid = gridFromOnsets(bass, fps)
+  if (!grid) return null
+  // Demand concentrated, recurring attacks. A single loud transition or a diffuse
+  // bass line should not create a grid that could take control of Sync.
+  const period = (60 * fps) / grid.bpm
+  let total = 0
+  let onBeat = 0
+  let hits = 0
+  let last = -1
+  const mean = attack.reduce((sum, x) => sum + x, 0) / attack.length
+  for (let i = 0; i < attack.length; i++) {
+    total += attack[i]
+    const phase = (i - grid.firstBeatSec * fps) / period
+    const beat = Math.round(phase)
+    if (Math.abs(phase - beat) > 0.06) continue
+    onBeat += attack[i]
+    if (beat !== last && attack[i] > mean * 3) {
+      hits++
+      last = beat
+    }
+  }
+  return onBeat > 0.35 * total && hits >= Math.max(6, (0.55 * attack.length) / period)
+    ? { grid, heard: bass }
+    : null
 }
 
 /** How much one choice must stand out from the next before it beats the first-kick guess. */

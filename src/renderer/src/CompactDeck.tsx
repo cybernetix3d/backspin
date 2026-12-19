@@ -1,6 +1,6 @@
 // A deck for playing on the controller: its track, time and whole waveform, then the pads, the
 // loop keys and the sync keys in one low row. Deck B is the mirror of deck A, so the pads
-// are on the outside of both. Beat grid, memory cues and the tempo fader are in Full decks.
+// are on the outside of both. The beat grid keys sit beside each scrolling waveform.
 import type { DeckId } from '../../shared/types'
 import { DeckStrip } from './DeckStrip'
 import { DeckPads, DeckTransport } from './DeckSurface'

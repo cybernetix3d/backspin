@@ -86,7 +86,7 @@ export const HELP: readonly HelpTopic[] = [
             ['3 Waves', 'Tall waveforms, for mixing by eye.'],
             [
               '4 Full decks',
-              'Every control on screen. Beat grid, memory cues, the tempo faders and choosing a Beat FX are only here.'
+              'Every control on screen, including the tempo faders and Beat FX selector.'
             ]
           )
         ]
@@ -160,7 +160,7 @@ export const HELP: readonly HelpTopic[] = [
             'If the lines on the waveform do not sit on the kicks, or the red lines start on the wrong beat, move the grid. Loops, beat jumps and Beat Sync use the new grid straight away.'
           ),
           steps(
-            'Load the track and go to the Full decks view.',
+            'In Performance, use the Beat grid keys to the right of the waveform. In Full decks, they are beside the deck controls.',
             'Zoom in on the waveform until you can see the kicks and the lines.',
             'Lines between the kicks: press ½ beside Beat grid to move them half a beat.',
             'Red line on the wrong beat: press 1 to move the grid a whole beat. The left arrow is earlier and the right arrow is later.'
@@ -284,7 +284,7 @@ export const HELP: readonly HelpTopic[] = [
             'With the deck stopped, Cue marks the place it is at. Hold Cue there to listen from it. While the deck plays, Cue goes back to that place and stops.'
           ),
           text(
-            'Memory cues are extra marks kept with the track. In Full decks, MEM saves this place or the loop that is playing, the arrows beside it go to the marks before and after, and Cues lists them all.'
+            'Open Cues in any view to save memory cues or loops. In Full decks, MEM saves the current place or loop and the arrows move between marks.'
           )
         ]
       }
@@ -341,6 +341,51 @@ export const HELP: readonly HelpTopic[] = [
     title: 'Library',
     sections: [
       {
+        title: 'Up next and continuous play',
+        blocks: [
+          steps(
+            'Pick tracks and press N to queue them, or Shift+N to put them first. On the FLX4, hold Shift and press the browse knob to queue your selection.',
+            'Open Up next to reorder tracks with the arrows. + List adds the current filtered list in order. Each track appears once.',
+            'Choose deck A or B, then switch on Continuous play. If that deck is stopped, Play starts the first queued track immediately and replaces anything paused on that deck.',
+            'When the track ends, the next file plays from the beginning on that deck. There is no automatic crossfade. Pausing and cueing keep your place. The last track plays to the end and stops.'
+          ),
+          text(
+            'Closing the panel leaves playback alone. Switching decks turns continuous play off. The queue is saved between sessions and automatic playback starts off.'
+          ),
+          text(
+            'Suggestions follow the last track in the queue or the selected deck. They favour compatible keys and nearby tempos in your filtered list, including half and double time. Loaded, queued and recently played tracks are excluded.'
+          )
+        ]
+      },
+      {
+        title: 'Auto cues and track prep',
+        blocks: [
+          text(
+            'Switch on Auto cues before adding music or re-analysing tracks. To prepare existing tracks without changing their BPM, select them, right-click and choose Generate mix cues. Locked tracks are skipped.'
+          ),
+          list(
+            ['A · Mix in', 'Start bringing in this track.'],
+            ['B · Fully in', 'Aim to finish the incoming transition here.'],
+            ['C · Mix out', 'Start bringing in the next track.'],
+            ['D · Fully out', 'Finish fading out this track.']
+          ),
+          text(
+            'The positions are estimates from the sound and beat grid. Existing pads are preserved. Open Cues to review, rename, delete or set points by hand. In Performance the countdown on the left shows the next hot cue at your current speed. It assumes uninterrupted playback.'
+          )
+        ]
+      },
+      {
+        title: 'Genres and groups',
+        blocks: [
+          text(
+            'Select one track or several with Ctrl, Cmd or Shift. Right-click and choose Genre or Groups. Use groups for set roles such as warm-up and peak time. These edits stay in Backspin and leave the files alone.'
+          ),
+          text(
+            'Filter by one or more genres and groups. Tracks can match any selected genre and any selected group. Combine those filters with search, key, tempo, rating or colour.'
+          )
+        ]
+      },
+      {
         title: 'Add and find music',
         blocks: [
           list(
@@ -351,9 +396,14 @@ export const HELP: readonly HelpTopic[] = [
             ['New files', 'Choose Check for new music after adding files to a folder.'],
             ['Search', 'Press Ctrl+F (Cmd+F on a Mac).'],
             [
-              'Filters',
-              'Show only tracks that mix with the deck by key or BPM, or by stars and colour.'
+              'Columns',
+              'Right-click any track heading or click the columns icon beside Title. Tick the fields to show. Restore default columns returns to the automatic layout.'
             ],
+            [
+              'Select all',
+              'Ctrl+A (Cmd+A on a Mac) selects all tracks in the filtered list. Right-click the selection to re-analyse or generate mix cues.'
+            ],
+            ['Filters', 'Narrow the list by genre, groups, key, BPM, stars and colour.'],
             [
               'Keys',
               'A key that fills with colour mixes well with the deck whose letter it shows. Treat keys as a hint, not exact.'

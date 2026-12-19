@@ -37,7 +37,7 @@ const MODE_NAMES: Record<PadMode, [string, string]> = {
 /** Under this height a mode key has room for one line only, so its SHIFT mode is not shown. */
 const TWO_LINE_KEY = 27
 /** Long hot cue names are cut to fit on a pad. */
-const shorten = (name: string): string => (name.length > 8 ? `${name.slice(0, 7)}…` : name)
+const shorten = (name: string): string => (name.length > 9 ? `${name.slice(0, 8)}…` : name)
 /** The mode buttons share the width of the four pad columns. */
 
 /** Room kept clear at the top of the pads for the panel's move handle. */
@@ -287,6 +287,9 @@ export function DeckPads({
       })}
       {Array.from({ length: 8 }, (_, i) => {
         const p = pad(i)
+        // The condensed pad font is narrower than the uppercase mode keys.
+        const width = Math.max(6, L.padW - 6)
+        const font = Math.min(L.padFont, width / (0.48 * Math.max(1, p.text.length)))
         return (
           <Press
             key={i}
@@ -308,8 +311,8 @@ export function DeckPads({
             <text
               className="inside"
               x={L.padW / 2}
-              y={L.padH / 2 + L.padFont * 0.36}
-              style={{ fontSize: L.padFont }}
+              y={L.padH / 2 + font * 0.36}
+              style={{ fontSize: font }}
             >
               {p.text}
             </text>

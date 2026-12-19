@@ -7,6 +7,7 @@ import { DatabaseSync } from 'node:sqlite'
 import {
   fileName,
   isInside,
+  tagNames,
   type Analysis,
   type ImportResult,
   type LibraryChange,
@@ -50,7 +51,8 @@ const VERSION = 2
  * Everything but the cover itself, which is fetched when it is needed. rekordbox's
  * tempo and key win over Backspin's own, as they may have been corrected there.
  */
-const SELECT_TRACKS = `SELECT t.path, title, artist, album, genre, year, format,
+const SELECT_TRACKS = `SELECT t.path, title, artist, album, year, format,
+  COALESCE(m.ownGenre, t.genre) AS genre, m.groupNames,
   COALESCE(m.key, rb.key, t.key) AS key, durationSec, COALESCE(m.bpm, rb.bpm, t.bpm) AS bpm,
   addedAt, version, status, preview, art IS NOT NULL AS hasArt,
   COALESCE(m.locked, 0) AS locked, m.playedAt AS playedAt,
@@ -124,6 +126,7 @@ function toTrack(row: Row): LibraryTrack {
     artist: String(row.artist),
     album: String(row.album),
     genre: String(row.genre),
+    groups: tagNames([String(row.groupNames ?? '')]),
     year: row.year as number | null,
     format: String(row.format),
     key: row.key as number | null,
@@ -191,6 +194,10 @@ export class Library {
       .map((r) => r.name)
     if (!marks.includes('rating')) this.db.exec('ALTER TABLE track_marks ADD COLUMN rating INTEGER')
     if (!marks.includes('colour')) this.db.exec('ALTER TABLE track_marks ADD COLUMN colour INTEGER')
+    if (!marks.includes('ownGenre'))
+      this.db.exec('ALTER TABLE track_marks ADD COLUMN ownGenre TEXT')
+    if (!marks.includes('groupNames'))
+      this.db.exec('ALTER TABLE track_marks ADD COLUMN groupNames TEXT')
   }
 
   contents(): LibraryContents {
@@ -354,7 +361,7 @@ export class Library {
     this.emit(known)
   }
 
-  /** Sets stars and a colour tag. They win over rekordbox's from then on. */
+  /** Local overrides survive file rescans and never modify the audio files. */
   setTags(paths: string[], tags: TrackTags): void {
     const known = paths.filter((p) => this.has(p))
     const rating =
@@ -370,14 +377,28 @@ export class Library {
             tags.colour < TRACK_COLOURS.length
           ? tags.colour
           : undefined
-    if (rating === undefined && colour === undefined) return
+    const genre = typeof tags.genre === 'string' ? tagNames([tags.genre]).join(', ') : tags.genre
+    const add = tagNames(tags.addGroups ?? [])
+    const remove = new Set(tagNames(tags.removeGroups ?? []).map((name) => name.toLowerCase()))
+    const editGroups = tags.removeGroups === null || remove.size > 0 || add.length > 0
+    if (rating === undefined && colour === undefined && genre === undefined && !editGroups) return
     const setRating = this.db.prepare('UPDATE track_marks SET rating = ? WHERE path = ?')
     const setColour = this.db.prepare('UPDATE track_marks SET colour = ? WHERE path = ?')
+    const setGenre = this.db.prepare('UPDATE track_marks SET ownGenre = ? WHERE path = ?')
+    const getGroups = this.db.prepare('SELECT groupNames FROM track_marks WHERE path = ?')
+    const setGroups = this.db.prepare('UPDATE track_marks SET groupNames = ? WHERE path = ?')
     this.together(() => {
       for (const p of known) {
         this.mark(p)
         if (rating !== undefined) setRating.run(rating, p)
         if (colour !== undefined) setColour.run(colour, p)
+        if (genre !== undefined) setGenre.run(genre, p)
+        if (editGroups) {
+          const before =
+            tags.removeGroups === null ? '' : String(getGroups.get(p)?.groupNames ?? '')
+          const kept = tagNames([before]).filter((g) => !remove.has(g.toLowerCase()))
+          setGroups.run(tagNames([...kept, ...add]).join(', '), p)
+        }
       }
     })
     this.emit(known)
@@ -677,6 +698,7 @@ export class Library {
           artist: tags[j].artist?.trim() ?? '',
           album: tags[j].album?.trim() ?? '',
           genre: tags[j].genre?.trim() ?? '',
+          groups: [],
           year: tags[j].year ?? null,
           format: tags[j].format ?? extname(name).slice(1).toUpperCase(),
           key: tags[j].key ?? null,
@@ -892,6 +914,7 @@ export class Library {
           artist: t.artist,
           album: t.album,
           genre: t.genre,
+          groups: [],
           year: t.year,
           format: t.format,
           key: t.key,

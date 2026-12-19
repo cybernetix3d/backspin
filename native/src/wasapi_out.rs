@@ -4,7 +4,7 @@
 
 use crate::convert::{convert, SampleKind};
 use crate::ring::Ring;
-use crate::{Info, RING_CHANNELS};
+use crate::{Info, OpenOptions, RING_CHANNELS};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
 use std::sync::Arc;
@@ -181,7 +181,7 @@ fn open_exclusive(device: &Device, name: &str, sample_rate: u32, period_ms: Opti
     Err(last_err)
 }
 
-fn open_shared(device: &Device, name: &str, why_not_exclusive: &str) -> Result<Stream, String> {
+fn open_shared(device: &Device, name: &str, note: String) -> Result<Stream, String> {
     let mut client = device.get_iaudioclient().map_err(|e| e.to_string())?;
     let mix = client.get_mixformat().map_err(|e| e.to_string())?;
     let (default_period, _min) = client.get_device_period().map_err(|e| e.to_string())?;
@@ -208,7 +208,7 @@ fn open_shared(device: &Device, name: &str, why_not_exclusive: &str) -> Result<S
         period_frames: (default_period as f64 / 10_000_000.0 * rate as f64).round() as u32,
         buffer_frames,
         format: "shared".to_string(),
-        note: format!("Low-latency mode unavailable: {}", why_not_exclusive),
+        note,
     };
     Ok(Stream {
         client,
@@ -219,7 +219,15 @@ fn open_shared(device: &Device, name: &str, why_not_exclusive: &str) -> Result<S
     })
 }
 
-fn run(stream: Stream, ring: Arc<Ring>, stop: Arc<AtomicBool>, ready: mpsc::Sender<Result<Info, String>>) {
+// A shared-mode wake can request an entire device buffer. Also allow two normal
+// periods for scheduling jitter, even when a partial producer block won't fit.
+fn shared_ring_frames(period: u32, buffer: u32, block: u32) -> u32 {
+    buffer.max(2 * period) + block.saturating_sub(1)
+}
+
+type Ready = mpsc::Sender<Result<(Info, Arc<Ring>), String>>;
+
+fn run(stream: Stream, ring: Arc<Ring>, stop: Arc<AtomicBool>, ready: Ready) {
     let Stream { client, kind, device_channels, blockalign, info } = stream;
     let setup = (|| -> Result<_, String> {
         let event = client.set_get_eventhandle().map_err(|e| e.to_string())?;
@@ -250,7 +258,7 @@ fn run(stream: Stream, ring: Arc<Ring>, stop: Arc<AtomicBool>, ready: mpsc::Send
         return;
     }
     boost_current_thread();
-    let _ = ready.send(Ok(info));
+    let _ = ready.send(Ok((info, ring.clone())));
 
     let late_after = std::time::Duration::from_secs_f64(2.0 * info_period_secs);
     let mut last_wake = std::time::Instant::now();
@@ -294,28 +302,37 @@ fn run(stream: Stream, ring: Arc<Ring>, stop: Arc<AtomicBool>, ready: mpsc::Send
     ring.wake();
 }
 
-pub fn open(name_contains: &str, sample_rate: u32, ring_frames: usize, period_ms: Option<f64>) -> Result<Opened, String> {
+pub fn open(options: OpenOptions) -> Result<Opened, String> {
     keep_process_realtime();
-    let ring = Arc::new(Ring::new(ring_frames * RING_CHANNELS));
     let stop = Arc::new(AtomicBool::new(false));
-    let (tx, rx) = mpsc::channel::<Result<Info, String>>();
-    let name_contains = name_contains.to_string();
-    let (ring_t, stop_t) = (ring.clone(), stop.clone());
+    let (tx, rx) = mpsc::channel();
+    let stop_t = stop.clone();
 
     let handle = std::thread::Builder::new()
         .name("dj-audio-out".into())
         .spawn(move || {
             let _ = initialize_mta();
             let opened = (|| -> Result<Stream, String> {
-                let device = find_device(&name_contains)?;
+                let device = find_device(&options.name_contains)?;
                 let name = device.get_friendlyname().map_err(|e| e.to_string())?;
-                match open_exclusive(&device, &name, sample_rate, period_ms) {
+                if options.shared_only == Some(true) {
+                    return open_shared(&device, &name, String::new());
+                }
+                match open_exclusive(&device, &name, options.sample_rate, options.period_ms) {
                     Ok(s) => Ok(s),
-                    Err(why) => open_shared(&device, &name, &why),
+                    Err(why) => open_shared(&device, &name, format!("Low-latency mode unavailable: {why}")),
                 }
             })();
             match opened {
-                Ok(stream) => run(stream, ring_t, stop_t, tx),
+                Ok(stream) => {
+                    let info = &stream.info;
+                    let frames = match (info.exclusive, options.shared_block_frames) {
+                        (false, Some(block)) => shared_ring_frames(info.period_frames, info.buffer_frames, block),
+                        _ => options.ring_frames,
+                    };
+                    let ring = Arc::new(Ring::new(frames as usize * RING_CHANNELS));
+                    run(stream, ring, stop_t, tx);
+                }
                 Err(e) => {
                     let _ = tx.send(Err(e));
                 }
@@ -324,7 +341,7 @@ pub fn open(name_contains: &str, sample_rate: u32, ring_frames: usize, period_ms
         .map_err(|e| e.to_string())?;
 
     match rx.recv() {
-        Ok(Ok(info)) => Ok(Opened { info, ring, stop, handle: Some(handle) }),
+        Ok(Ok((info, ring))) => Ok(Opened { info, ring, stop, handle: Some(handle) }),
         Ok(Err(e)) => {
             let _ = handle.join();
             Err(e)
@@ -333,5 +350,24 @@ pub fn open(name_contains: &str, sample_rate: u32, ring_frames: usize, period_ms
             let _ = handle.join();
             Err("Audio thread ended before the device opened".into())
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn shared_output_uses_device_timing_at_each_sample_rate() {
+        for period in [441, 480, 960, 1920] {
+            let frames = shared_ring_frames(period, period * 2, 128);
+            assert!(frames - 127 >= 2 * period);
+            assert!(frames < 3 * period);
+        }
+    }
+
+    #[test]
+    fn shared_output_can_fill_an_unusually_large_driver_buffer() {
+        assert_eq!(shared_ring_frames(480, 1536, 128), 1536 + 127);
     }
 }

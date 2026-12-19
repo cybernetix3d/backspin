@@ -14,6 +14,7 @@ const track = (over: Partial<LibraryTrack>): LibraryTrack => ({
   artist: '',
   album: '',
   genre: '',
+  groups: [],
   year: null,
   format: '',
   key: null,
@@ -87,5 +88,32 @@ describe('track filters', () => {
     expect(filtersOn({ ...NO_FILTER, minRating: 3, colours: [1], keyMatch: true, bpmMin: 1 })).toBe(
       4
     )
+  })
+
+  test('genres and groups each allow multiple choices and combine with existing filters', () => {
+    const filter = {
+      ...NO_FILTER,
+      genres: ['House', 'UK Garage'],
+      groups: ['Warmup', 'After'],
+      nearPct: 3,
+      minRating: 3
+    }
+    const pass = trackPasses(filter, ref)
+    const base = track({ genre: 'Dance, HOUSE', groups: ['Peak', 'warmup'], bpm: 125, rating: 4 })
+    expect(pass(base)).toBe(true)
+    expect(pass({ ...base, genre: 'UK garage', groups: ['After'] })).toBe(true)
+    expect(pass({ ...base, genre: 'Deep House' })).toBe(false)
+    expect(pass({ ...base, groups: ['Peak'] })).toBe(false)
+    expect(pass({ ...base, bpm: 90 })).toBe(false)
+    expect(pass({ ...base, rating: 2 })).toBe(false)
+    expect(filtersOn(filter)).toBe(4)
+  })
+
+  test('tracks with no genre or no group can be found for tagging', () => {
+    const pass = trackPasses({ ...NO_FILTER, genres: [''], groups: ['', 'Peak'] }, null)
+    expect(pass(track({}))).toBe(true)
+    expect(pass(track({ groups: ['Peak'] }))).toBe(true)
+    expect(pass(track({ groups: ['After'] }))).toBe(false)
+    expect(pass(track({ genre: 'House' }))).toBe(false)
   })
 })

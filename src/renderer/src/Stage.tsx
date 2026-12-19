@@ -10,7 +10,7 @@ import { LibraryPanel } from './LibraryPanel'
 import { MiniMixer } from './MiniMixer'
 import { stageRows } from './panelSizes'
 import type { Session } from './session'
-import { ZoomWave } from './Waveform'
+import { PerformanceWave, ZoomWave } from './Waveform'
 
 const DECKS: DeckId[] = [0, 1]
 
@@ -43,13 +43,14 @@ export function Stage({ session }: { session: Session }): React.JSX.Element {
   const open = !folded.includes(mode)
   const top = tops[mode]
   const rows = stageRows(size, top, open, arrangement)
+  const Lane = size === 'compact' ? PerformanceWave : ZoomWave
 
   return (
     <main className={`stage decks-${size}`} ref={box} style={{ gridTemplateRows: rows.stage }}>
       <div className="stage-top" style={{ gridTemplateRows: rows.top }}>
         <div className="waves">
           {DECKS.map((d) => (
-            <ZoomWave key={d} session={session} deck={d} track={decks[d].track} />
+            <Lane key={d} session={session} deck={d} track={decks[d].track} />
           ))}
         </div>
         <Decks session={session} size={size} />

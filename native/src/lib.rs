@@ -56,6 +56,10 @@ pub struct OpenOptions {
     pub sample_rate: u32,
     /// Ring size in frames. Smaller is lower latency, larger is safer.
     pub ring_frames: u32,
+    /// On shared outputs size the ring from the device period and the producer block.
+    pub shared_block_frames: Option<u32>,
+    /// Leave the Windows default endpoint available to other applications.
+    pub shared_only: Option<bool>,
     /// Device period to ask for in milliseconds; omit for the device minimum.
     pub period_ms: Option<f64>,
 }
@@ -108,17 +112,12 @@ pub fn open_output(options: OpenOptions) -> napi::Result<StreamInfo> {
     }
     #[cfg(windows)]
     {
-        let opened = wasapi_out::open(
-            &options.name_contains,
-            options.sample_rate,
-            options.ring_frames as usize,
-            options.period_ms,
-        )
-        .map_err(napi::Error::from_reason)?;
+        let opened = wasapi_out::open(options).map_err(napi::Error::from_reason)?;
         let i = opened.info.clone();
+        let ring_frames = (opened.ring.capacity() / RING_CHANNELS) as u32;
         // Exclusive event-driven mode plays one buffer while the next is filled.
         let device_frames = if i.exclusive { i.buffer_frames * 2 } else { i.buffer_frames };
-        let latency_ms = (device_frames + options.ring_frames) as f64 / i.sample_rate as f64 * 1000.0;
+        let latency_ms = (device_frames + ring_frames) as f64 / i.sample_rate as f64 * 1000.0;
         *guard = Some(opened);
         Ok(StreamInfo {
             device_name: i.device_name,
@@ -127,7 +126,7 @@ pub fn open_output(options: OpenOptions) -> napi::Result<StreamInfo> {
             device_channels: i.device_channels,
             period_frames: i.period_frames,
             buffer_frames: i.buffer_frames,
-            ring_frames: options.ring_frames,
+            ring_frames,
             format: i.format,
             note: i.note,
             latency_ms,

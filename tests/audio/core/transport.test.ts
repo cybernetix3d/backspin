@@ -27,6 +27,27 @@ function run(t: DeckTransport, blocks: number): { l: Float32Array; r: Float32Arr
 }
 
 describe('DeckTransport', () => {
+  test('only natural playback sets the end flag, and a queued load starts from zero', () => {
+    const t = loaded()
+    t.apply({type:'cueDown',deck})
+    run(t,350)
+    expect(t.state().ended).toBe(false)
+    t.apply({type:'seek',deck,seconds:0.99})
+    t.apply({type:'play',deck})
+    t.apply({type:'pause',deck})
+    run(t,10)
+    expect(t.state().ended).toBe(false)
+    t.apply({type:'play',deck})
+    run(t,10)
+    expect(t.state().ended).toBe(true)
+    expect(t.load([ramp()],SR,true)).toBe(true)
+    expect(t.state()).toMatchObject({playing:true,ended:false,positionSec:0})
+    expect(t.load([ramp()],SR,true)).toBe(false)
+    t.apply({type:'seek',deck,seconds:1})
+    run(t,1)
+    expect(t.state().ended).toBe(false)
+  })
+
   test('plays at rate 1', () => {
     const t = loaded()
     t.apply({ type: 'play', deck })
@@ -76,6 +97,47 @@ describe('DeckTransport', () => {
     expect(s.playing).toBe(false)
     expect(s.positionSec).toBe(s.durationSec)
     expect(s.durationSec).toBe(1)
+  })
+
+  test.each([
+    [0.05, -0.15, 0.4],
+    [0.95, 0.15, 0.6]
+  ])('sync selects an adjacent beat inside the track at %d', (position, seconds, target) => {
+    const t = loaded()
+    t.apply({ type: 'seek', deck, seconds: position })
+    t.apply({ type: 'play', deck })
+    t.apply({ type: 'shift', deck, seconds, syncBeatSec: 0.5 })
+    expect(t.positionSec).toBeCloseTo(target, 9)
+    expect(t.state().playing).toBe(true)
+  })
+
+  test('a sync correction arriving after a loop wraps stays inside the loop', () => {
+    const t = loaded()
+    t.apply({ type: 'seek', deck, seconds: 0.795 })
+    t.apply({ type: 'loop', deck, startSec: 0.2, endSec: 0.8 })
+    t.apply({ type: 'play', deck })
+    run(t, 3)
+    const before = t.positionSec
+    expect(before).toBeLessThan(0.21)
+    t.apply({ type: 'shift', deck, seconds: -0.05, syncBeatSec: 0.3 })
+    expect(t.positionSec).toBeCloseTo(before + 0.25, 9)
+    expect(t.state().looping).toBe(true)
+    // An intentional beat jump is free to leave the loop.
+    t.apply({ type: 'shift', deck, seconds: 0.4 })
+    expect(t.state().looping).toBe(false)
+  })
+
+  test('a delayed auto correction leaves a stopped deck or a short loop alone', () => {
+    const t = loaded()
+    t.apply({ type: 'seek', deck, seconds: 0.6 })
+    const correction = { type: 'shift', deck, seconds: 0.1, syncBeatSec: 0.5 } as const
+    t.apply(correction)
+    expect(t.positionSec).toBeCloseTo(0.6, 9)
+    t.apply({ type: 'play', deck })
+    t.apply({ type: 'loop', deck, startSec: 0.55, endSec: 0.65 })
+    t.apply(correction)
+    expect(t.positionSec).toBeCloseTo(0.6, 9)
+    expect(t.state().looping).toBe(true)
   })
 
   test('silent when paused', () => {

@@ -168,6 +168,20 @@ describe('Sampler in the engine', () => {
     expect(first(render(core, 2))).toBe(0)
   })
 
+  test.each([0.005, 0.029, 0.031])('handles a pad hit %s seconds after the beat', (late) => {
+    const { core } = engine()
+    const rate = 1.25
+    const grid = { deck: 0, firstBeatSec: 0.1, beatSec: 0.5 } as const
+    const seconds = grid.firstBeatSec + grid.beatSec + late * rate
+    core.apply({ type: 'setRate', deck: 0, rate })
+    core.apply({ type: 'seek', deck: 0, seconds })
+    core.apply({ type: 'play', deck: 0 })
+    core.apply({ type: 'sampleLoad', slot: 0, channels: [dc(0.1, 0.4)], sampleRate: SR })
+    core.apply({ type: 'samplePlay', slot: 0, grid })
+    const nextBeat = Math.round((grid.beatSec / rate - late) * SR)
+    expect(first(render(core, 160))).toBe(late < 0.03 ? 0 : nextBeat)
+  })
+
   test('stop while waiting for the beat means it never plays', () => {
     const { core, events } = engine()
     core.apply({ type: 'play', deck: 0 })

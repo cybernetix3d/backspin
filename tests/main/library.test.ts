@@ -4,7 +4,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { join } from 'path'
 import { afterEach, beforeEach, describe, expect, test } from 'vitest'
 import { Library, type Tags } from '../../src/main/library'
-import type { LibraryChange } from '../../src/shared/library'
+import type { LibraryChange, LibraryTrack } from '../../src/shared/library'
 import type { RekordboxTrack } from '../../src/shared/rekordbox'
 
 let dir = ''
@@ -473,6 +473,33 @@ describe('played marks and taking tracks out', () => {
     expect(names(l)).toEqual(['two'])
     await l.add([music])
     expect(names(l)).toEqual(['one', 'two'])
+  })
+})
+
+describe('genre and groups', () => {
+  test('bulk edits survive a restart and rescan, and the file genre can be restored', async () => {
+    const l = make(() => ({ genre: 'Disco' }))
+    await l.add([music])
+    const paths = l.contents().tracks.map((t) => t.path)
+    const [one, two] = paths
+    l.setTags([one], { addGroups: ['Warmup'], rating: 4 })
+    l.setTags(paths, { genre: ' House, house ; Funk ', addGroups: ['Peak', ' peak ', ''] })
+    expect(changes.at(-1)?.tracks).toMatchObject([
+      { path: one, genre: 'House, Funk', groups: ['Warmup', 'Peak'], rating: 4 },
+      { path: two, genre: 'House, Funk', groups: ['Peak'] }
+    ])
+    await writeFile(one, 'new file contents')
+    const reopened = make(() => ({ genre: 'Electro' }))
+    await reopened.scan()
+    const find = (path: string): LibraryTrack | undefined =>
+      reopened.contents().tracks.find((t) => t.path === path)
+    expect(find(one)).toMatchObject({ genre: 'House, Funk', groups: ['Warmup', 'Peak'] })
+    reopened.setTags(paths, { removeGroups: ['PEAK'], genre: '' })
+    expect(find(one)).toMatchObject({ genre: '', groups: ['Warmup'], rating: 4 })
+    expect(find(two)).toMatchObject({ genre: '', groups: [] })
+    reopened.setTags(paths, { removeGroups: null, genre: null })
+    expect(find(one)).toMatchObject({ genre: 'Electro', groups: [], rating: 4 })
+    expect(find(two)).toMatchObject({ genre: 'Disco', groups: [] })
   })
 })
 

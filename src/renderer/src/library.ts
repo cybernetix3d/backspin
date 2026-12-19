@@ -131,7 +131,8 @@ export class LibraryStore {
     bands: Bands,
     sampleRate: number,
     duration: number,
-    grid: BeatGrid | null
+    grid: BeatGrid | null,
+    updateOld: boolean
   ) => Promise<void> = async () => {}
 
   setAutoCues(on: boolean): void {
@@ -141,14 +142,14 @@ export class LibraryStore {
   }
 
   /** Existing tracks can be prepared without replacing their grid, tags or key. */
-  async addMixCues(paths: string[]): Promise<void> {
+  async addMixCues(paths: string[], updateOld = false): Promise<void> {
     await this.job(paths, 'Finding mix cues for', async (t) => {
       const found = await this.study(t, false)
-      return found !== null && this.writeCues(t, found)
+      return found !== null && this.writeCues(t, found, updateOld)
     })
   }
 
-  private async writeCues(t: LibraryTrack, found: Study): Promise<boolean> {
+  private async writeCues(t: LibraryTrack, found: Study, updateOld = false): Promise<boolean> {
     if (
       !found.zoom ||
       !found.analysis.durationSec ||
@@ -161,7 +162,8 @@ export class LibraryStore {
         found.zoom,
         ANALYSIS_RATE,
         found.analysis.durationSec,
-        found.grid
+        found.grid,
+        updateOld
       )
       return true
     } catch {

@@ -57,9 +57,14 @@ npm run lint
 ## Preparing a set
 
 Turn on **Auto cues** before importing tracks, or select existing tracks and right-click
-**Generate mix cues**. Backspin looks for changes in energy near the intro and outro and uses
-the beat grid when available. Review Mix in, Fully in, Mix out and Fully out under **Cues**.
-Existing pads are preserved. Performance has half-beat and whole-beat grid shifts to the right
+**Generate mix cues**. Mix in starts at the first detected percussion, including quiet hats.
+Fully in follows after 32 bars, or 64 for tracks longer than six minutes. Mix out targets a
+phrase with 60–90 seconds of music left, usually 32 or 48 bars. Fully out marks the last
+playable downbeat. Short edits use shorter blends. Review the suggestions under **Cues**.
+
+Auto cues fills empty pads. **Update matching sets** also retimes an older automatic A–D set
+when all four cues still match the old analysis and none came from an imported set.
+Performance has half-beat and whole-beat grid shifts to the right
 of each waveform.
 
 Press **N** to queue selected tracks or **Shift+N** to put them first. In **Up next**, choose

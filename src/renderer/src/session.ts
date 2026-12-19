@@ -26,7 +26,7 @@ import { memoryFromRekordbox, savedMemoryCues, saveMemoryCues } from './memorySt
 import { LibraryStore } from './library'
 import { hearing, PlayedCounter } from './played'
 import { withOwnGrid } from './tempo'
-import { mixCues, mergeMixCues } from '../../audio/mixCues'
+import { mixCues, mergeMixCues, matchesOldMixCues } from '../../audio/mixCues'
 import type { OwnGrid, RekordboxCues } from '../../shared/library'
 import { PlayQueue } from './playQueue'
 
@@ -236,14 +236,20 @@ export class Session {
     this.perf = new Performance((cmd) => engine.send(cmd), this.mixer)
     // Quantize as it was left (QuantizeButton saves it).
     this.perf.quantize = localStorage.getItem('quantize') !== 'off'
-    this.library.onAnalyseCues = async (path, bands, rate, duration, measured) => {
+    this.library.onAnalyseCues = async (path, bands, rate, duration, measured, updateOld) => {
       const [rb, own] = await Promise.all([
         window.api.library.rekordboxCues(path),
         window.api.library.ownGrid(path)
       ])
       const grid = trackGrid(path, own, rb, measured)
       const existing = savedHotCues(path) ?? rb?.hotCues ?? NO_HOT_CUES
-      const cues = mergeMixCues(existing, mixCues(bands, rate, duration, grid))
+      const proposed = mixCues(bands, rate, duration, grid)
+      const replace =
+        updateOld &&
+        proposed.length === 4 &&
+        !rb?.hotCues.slice(0, 4).some(Boolean) &&
+        matchesOldMixCues(existing, bands, rate, duration, grid)
+      const cues = replace ? [...proposed, ...existing.slice(4)] : mergeMixCues(existing, proposed)
       if (cues.some((cue, i) => cue !== existing[i])) this.saveCues(path, cues)
     }
     this.perf.onHotCues = (deck, cues): void => {

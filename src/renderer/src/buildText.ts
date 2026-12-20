@@ -1,11 +1,12 @@
 // What the screen says about build pads: their names and the countdown to an armed build's drop.
 import { BEATS_PER_BAR } from '../../audio/beatgrid'
 import type { BuildView } from '../../controller/build'
-import { BUILD_PADS } from '../../shared/build'
+import type { BuildRecipe } from '../../shared/build'
 
-/** What a BUILD pad says: its kind and length in bars, as "RISER 16". */
-export const buildName = (pad: number): string =>
-  `${BUILD_PADS[pad].kind.toUpperCase()} ${BUILD_PADS[pad].bars}`
+const label = (recipe: BuildRecipe): string => recipe.name?.trim() || recipe.kind.toUpperCase()
+
+/** The PAD FX 2 program name and length in bars, e.g. "RISER 16". */
+export const buildName = (recipe: BuildRecipe): string => `${label(recipe)} ${recipe.bars}`
 
 const barsText = (n: number): string => `${n} bar${n === 1 ? '' : 's'}`
 /** Whole bars, counting part of a bar as one. The small allowance keeps an exact bar from rounding up. */
@@ -21,10 +22,8 @@ export function buildCountdown(view: BuildView, positionSec: number, bpm: number
   const armed = view.armed
   if (armed === null) return null
   const barSec = (BEATS_PER_BAR * 60) / bpm
-  const { kind, bars } = BUILD_PADS[armed.pad]
-  const name = kind.toUpperCase()
   if (!view.building && positionSec < armed.startSec) {
-    return `${name} ${bars} · starts in ${barsText(barsUntil(armed.startSec - positionSec, barSec))}`
+    return `${buildName(armed.recipe)} · starts in ${barsText(barsUntil(armed.startSec - positionSec, barSec))}`
   }
-  return `${name} · ${barsText(barsUntil(armed.dropSec - positionSec, barSec))}`
+  return `${label(armed.recipe)} · ${barsText(barsUntil(armed.dropSec - positionSec, barSec))}`
 }

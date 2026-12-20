@@ -1,0 +1,425 @@
+.pe-launch,
+.pe button {
+  color: var(--text);
+  font: 650 13px var(--body);
+  background: linear-gradient(var(--key-top), var(--key-bottom));
+  box-shadow:
+    inset 0 1px 0 var(--line),
+    0 1px 2px var(--ink);
+  border: 1px solid var(--key-edge);
+  min-width: 30px;
+  padding: 0 11px;
+  height: 30px;
+  border-radius: 5px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.pe-launch {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 26px;
+  font-size: 12px;
+}
+.pe-launch svg {
+  color: var(--sampler);
+}
+.pe-launch:hover,
+.pe button:enabled:hover {
+  background: var(--raised);
+  border-color: var(--line);
+}
+.pe {
+  --pe-color: var(--sampler);
+  --pe-tint: color-mix(in srgb, var(--pe-color) 17%, transparent);
+  --pe-edge: color-mix(in srgb, var(--pe-color) 68%, var(--ink));
+  width: min(900px, 96vw);
+  max-height: calc(100vh - 20px);
+  border: 1px solid var(--line);
+  padding: 0;
+  color: var(--text);
+  background: var(--floor);
+  border-radius: 10px;
+  font-variant-numeric: tabular-nums;
+  box-shadow: 0 16px 70px var(--ink);
+}
+.pe[data-fx='true'] {
+  --pe-color: var(--build);
+}
+.pe::backdrop {
+  background: color-mix(in srgb, var(--ink) 70%, transparent);
+}
+.pe fieldset {
+  min-width: 0;
+  padding: 14px 20px 18px;
+  margin: 0;
+  border: none;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+}
+.pe button:disabled {
+  opacity: 0.46;
+  cursor: default;
+}
+.pe button[aria-pressed='true'],
+.pe button[aria-pressed='true']:hover {
+  color: var(--pe-color);
+  background: var(--pe-tint);
+  box-shadow: inset 0 0 0 1px var(--pe-edge);
+  border-color: var(--ink);
+}
+.pe button.pe-primary,
+.pe button.pe-primary:hover,
+.pe .pe-play[aria-pressed='true'],
+.pe .pe-play[aria-pressed='true']:hover {
+  background: var(--pe-color);
+  color: var(--ink);
+  box-shadow: none;
+  font-weight: 800;
+}
+.pe button.pe-primary:hover {
+  filter: brightness(1.12);
+}
+.pe :focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: 1px;
+}
+.pe-row,
+.pe label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  white-space: nowrap;
+}
+.pe-row,
+.pe-axis {
+  font-size: 12px;
+  font-weight: 550;
+  color: var(--text-dim);
+}
+.pe-row strong {
+  font-size: 14px;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.pe-space {
+  flex: 1;
+}
+.pe-header {
+  background: var(--panel);
+  border-bottom: 1px solid var(--raised);
+  padding: 12px 20px;
+}
+.pe-header h2 {
+  font: 800 23px var(--display);
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+  color: var(--text);
+  margin: 0 14px 0 0;
+}
+.pe-header button:last-child {
+  font-size: 20px;
+  padding: 0 6px;
+  margin-left: 6px;
+}
+.pe input:not([type='range']),
+.pe select {
+  font: 600 13px var(--body);
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+  border: 1px solid var(--raised);
+  background: var(--ink);
+  border-radius: 4px;
+  height: 30px;
+  padding: 0 8px;
+  max-width: 190px;
+  color-scheme: dark;
+}
+.pe input[type='number'] {
+  width: 92px;
+}
+.pe select {
+  cursor: pointer;
+}
+.pe input[type='range'] {
+  margin: 0;
+  accent-color: var(--pe-color);
+  cursor: pointer;
+}
+.pe-title strong {
+  flex: 1;
+  font-size: 16px;
+}
+.pe-title button {
+  height: 25px;
+  padding: 0 8px;
+}
+.pe-overview,
+.pe-detail {
+  background: var(--ink);
+  position: relative;
+  cursor: crosshair;
+  overflow: hidden;
+  touch-action: none;
+}
+.pe-overview {
+  height: 44px;
+}
+.pe-overview canvas,
+.pe-detail canvas {
+  position: absolute;
+  height: 100%;
+  width: 100%;
+  inset: 0;
+}
+.pe-overview div,
+.pe-overview i {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  min-width: 2px;
+}
+.pe-overview div {
+  box-shadow: 0 0 0 100vw color-mix(in srgb, var(--ink) 54%, transparent);
+  border: 1px solid var(--text-dim);
+}
+.pe-overview i {
+  background: var(--pe-tint);
+  border-bottom: 3px solid var(--pe-color);
+}
+.pe-detail {
+  height: clamp(120px, 20vh, 190px);
+  margin-top: -7px;
+  background: linear-gradient(transparent 49.6%, var(--raised) 50%, transparent 50.4%), var(--ink);
+}
+.pe-detail canvas {
+  height: 78%;
+  top: 8%;
+}
+.pe-detail > i,
+.pe-head {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: var(--text);
+  opacity: 0.28;
+}
+.pe-head {
+  opacity: 1;
+  width: 2px;
+  pointer-events: none;
+  box-shadow: 0 0 4px var(--ink);
+}
+.pe-range {
+  position: absolute;
+  inset-block: 0;
+  border: solid var(--pe-color);
+  border-width: 2px;
+  cursor: grab;
+  background: var(--pe-tint);
+  box-shadow: 0 0 0 100vw color-mix(in srgb, var(--ink) 55%, transparent);
+}
+.pe-range b {
+  position: absolute;
+  top: calc(50% - 14px);
+  width: 10px;
+  height: 28px;
+  left: -6px;
+  background: var(--pe-color);
+  border-radius: 2px;
+  cursor: ew-resize;
+}
+.pe-range b + b {
+  left: auto;
+  right: -6px;
+}
+.pe-axis {
+  display: flex;
+  justify-content: space-between;
+  pointer-events: none;
+  position: absolute;
+  left: 6px;
+  right: 6px;
+  bottom: 3px;
+  font-size: 11px;
+}
+.pe-trim strong,
+.pe-monitor strong,
+.pe [role='status'] {
+  color: var(--pe-color);
+}
+.pe-settings {
+  justify-content: space-between;
+}
+.pe-settings input {
+  width: clamp(60px, 11vw, 125px);
+}
+.pe-settings output {
+  width: 45px;
+  color: var(--text);
+}
+.pe-monitor {
+  padding: 10px 0;
+  border-block: 1px solid var(--raised);
+}
+.pe-monitor input[type='number'] {
+  width: 64px;
+}
+.pe-play {
+  width: 110px;
+}
+.pe .pe-play {
+  color: var(--pe-color);
+}
+.pe-pads {
+  display: grid;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  gap: 6px;
+}
+.pe-pads button {
+  height: 64px;
+  text-align: left;
+  padding: 6px 10px;
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+}
+.pe-pads b {
+  font: 800 21px var(--display);
+  color: var(--pe-color);
+}
+.pe-pads small {
+  justify-self: end;
+  color: var(--text-dim);
+}
+.pe-pads span {
+  grid-column: 1/-1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.pe-save {
+  margin-top: 3px;
+}
+.pe-save button.pe-primary {
+  min-width: 130px;
+  height: 34px;
+}
+.pe [role='alert'] {
+  color: var(--warn);
+}
+.pe-automation {
+  background: var(--ink);
+  display: grid;
+  grid-template-columns: 140px 1fr;
+  border-radius: 5px;
+  overflow: hidden;
+}
+.pe-lanes {
+  display: grid;
+  border-right: 1px solid var(--raised);
+  padding: 6px;
+}
+.pe-lanes button {
+  background: none;
+  box-shadow: none;
+  border: 0;
+  text-align: left;
+  height: 36px;
+  color: var(--text-dim);
+}
+.pe-lanes i {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--line);
+  margin-right: 10px;
+  vertical-align: middle;
+}
+.pe-lanes i[data-lit='true'] {
+  background: var(--pe-color);
+}
+.pe-plot {
+  padding: 14px 20px;
+}
+.pe-plot .pe-row {
+  gap: 14px;
+}
+.pe-graph {
+  height: 140px;
+  margin: 50px 14px 0;
+  position: relative;
+  background-size: 12.5% 25%;
+  border-right: 1px solid var(--raised);
+  border-bottom: 1px solid var(--raised);
+  background-image:
+    linear-gradient(to right, var(--raised) 1px, transparent 1px),
+    linear-gradient(var(--raised) 1px, transparent 1px);
+}
+.pe-graph svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+.pe-graph .pe-axis {
+  bottom: -26px;
+  left: -10px;
+  right: -10px;
+  text-transform: uppercase;
+}
+.pe-node {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 46px;
+  margin-left: -23px;
+  text-align: center;
+  color: var(--pe-color);
+  font-weight: 700;
+  font-size: 12px;
+}
+.pe-node span {
+  position: relative;
+  top: -29px;
+}
+.pe-node input[type='range'] {
+  appearance: none;
+  writing-mode: vertical-lr;
+  direction: rtl;
+  position: absolute;
+  left: 11px;
+  top: -7px;
+  width: 24px;
+  height: calc(100% + 14px);
+  background: none;
+  cursor: ns-resize;
+}
+.pe-node input::-webkit-slider-thumb {
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  background: var(--ink);
+  border-radius: 50%;
+  border: 3px solid var(--pe-color);
+}
+.pe-node input:hover::-webkit-slider-thumb {
+  background: var(--text);
+}
+@media (max-height: 720px) {
+  .pe fieldset {
+    gap: 8px;
+    padding-block: 10px;
+  }
+  .pe-header {
+    padding-block: 8px;
+  }
+  .pe-detail {
+    height: 120px;
+  }
+  .pe-pads button {
+    height: 56px;
+  }
+}

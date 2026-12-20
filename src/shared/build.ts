@@ -13,6 +13,8 @@ export type Lane = readonly (readonly [at: number, value: number])[]
 
 export interface BuildRecipe {
   kind: BuildKind
+  /** Optional pad label. Unnamed recipes use the effect kind. */
+  name?: string
   /** How long the build runs before the drop. */
   bars: number
   lanes: Partial<Record<LaneName, Lane>>

@@ -36,6 +36,7 @@
 //   Loop half, double  90 51, 53   91 51, 53   seen
 //   Pad mode buttons   90 1B hot cue, 1E pad FX 1, 20 beat jump, 6D beat loop (91 for deck 2)
 //   Pads               97          99          seen. 00-07 hot cue, 10-17 pad FX, 20-27 jump, 60-67 loop
+//                                               40-47 BUILD held FX, 50-57 PAD FX 2 programmed builds
 //   Pads with shift    98          9A          same numbers. Light: same bytes
 //   Beat FX on/off     94 47, 95 47            seen. Light: same bytes
 //   Beat FX select     94 63 (shift 94 64)     seen
@@ -266,6 +267,7 @@ export interface Lights {
   loopIn: boolean
   looping: boolean
   hotCues: boolean[]
+  buildPad: number
   loopPad: number
 }
 
@@ -291,6 +293,7 @@ export function encodeDeckLights(deck: DeckId, l: Lights): number[][] {
     for (let i = 0; i < 8; i++) {
       out.push(light(status, i, l.hotCues[i]), light(status, 0x60 + i, l.loopPad === i))
       out.push(light(status, 0x10 + i, true), light(status, 0x20 + i, true))
+      out.push(light(status, 0x40 + i, true), light(status, 0x50 + i, l.buildPad === i))
     }
   }
   return out

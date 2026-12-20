@@ -84,6 +84,17 @@ export type EngineCommand =
   | { type: 'autoGain'; deck: DeckId; gain: number }
   /** Moves the deck's key by whole semitones, -12 to 12, without changing the tempo. 0 = the track's own key. */
   | { type: 'keyShift'; deck: DeckId; semitones: number }
+  /** Audition editor audio on one output pair, outside the recorded mix. Transfers the buffers. */
+  | {
+      type: 'preview'
+      channels: Float32Array[]
+      sampleRate: number
+      headphones: boolean
+      loop: boolean
+      /** Repeat the source for the whole build and one dry beat before stopping or looping. */
+      build?: { recipe: BuildRecipe; bpm: number }
+    }
+  | { type: 'previewStop' }
   /** Puts a sound into one of the 8 sampler slots (0-7), replacing what was there. */
   | { type: 'sampleLoad'; slot: number; channels: Float32Array[]; sampleRate: number }
   /** Empties a sampler slot. */

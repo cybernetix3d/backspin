@@ -15,6 +15,8 @@ type TransportCommand = Exclude<
       | 'fx'
       | 'build'
       | 'buildOff'
+      | 'preview'
+      | 'previewStop'
       | 'sampleLoad'
       | 'sampleClear'
       | 'samplePlay'

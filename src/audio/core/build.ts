@@ -3,6 +3,7 @@ import type { EngineCommand } from '../../shared/types'
 import { CUT_SEC, Echo, Reverb } from './effects'
 
 type BuildCommand = Extract<EngineCommand, { type: 'build' }>
+type Schedule = Omit<BuildCommand, 'type' | 'deck'>
 
 /** How much of the deck's past sound is kept for a roll to loop. */
 const HISTORY_SEC = 4
@@ -92,8 +93,8 @@ export class DeckBuild {
   /** Whether the build has made sound since it last waited. */
   private sounding = false
   /** The build that is set, and one to set once the build being heard has faded out. */
-  private current: BuildCommand | null = null
-  private pending: BuildCommand | null = null
+  private current: Schedule | null = null
+  private pending: Schedule | null = null
   /** How far through the build the last block was, kept while fading out after a jump. */
   private progress = 0
   /** How fast the deck was last seen playing, for the echo's time. */
@@ -117,6 +118,7 @@ export class DeckBuild {
   private pastAt = 0
   private loops: Loop[] = []
   private rollBeats = 0
+  private waitForHistory = false
   /** Which loop plays (-1 is the deck's own sound), and what it is fading in from. */
   private rollNow = -1
   private rollWas = -1
@@ -156,7 +158,15 @@ export class DeckBuild {
     } else this.set(cmd)
   }
 
-  private set(cmd: BuildCommand): void {
+  /** Editor auditions have no preceding track. Never capture a previous audition in a roll. */
+  preview(cmd: Schedule): void {
+    this.set(cmd)
+    this.pastAt = 0
+    this.pastSec[this.pastSec.length - 1] = NaN
+    this.waitForHistory = true
+  }
+
+  private set(cmd: Schedule): void {
     this.forget()
     this.stopping = null
     this.pending = null
@@ -249,6 +259,10 @@ export class DeckBuild {
       for (let i = 0; i < n; i++) {
         const sec = fromSec + (span * i) / n
         const beats = laneAt('roll', lanes.roll, (sec - this.startSec) / length)
+        if (this.waitForHistory && beats > 0) {
+          if (sec < (beats * 60) / this.bpm) continue
+          this.waitForHistory = false
+        }
         if (beats !== this.rollBeats) this.rollTo(beats, sec)
         if (this.rollNow < 0 && this.rollMix >= 1) continue
         const wasL = this.heard(this.rollWas, 0, sec, dryL[i])
@@ -355,6 +369,7 @@ export class DeckBuild {
     this.noiseL.forget()
     this.noiseR.forget()
     this.rollBeats = 0
+    this.waitForHistory = false
     this.rollNow = -1
     this.rollWas = -1
     this.rollMix = 1

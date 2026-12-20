@@ -15,6 +15,32 @@ What it does today:
 - A mixer with EQ, filter, Beat FX and the FLX4's Smart CFX and Smart Fader.
 - Set recording to WAV or MP3.
 
+## Pad editor
+
+Right-click a library track and choose **Cut sample…** or open **Pad editor → Samples**.
+You can also pick a file, drop audio onto the editor or start at either deck's playhead.
+Click the overview to find a section, then drag across the detailed waveform to make a cut.
+Drag either edge to trim, or enter the in and out times in seconds. Snap and beat lengths
+are available when the track has a grid. Preview the cut, name it and save to a sampler pad.
+**Next cut** advances by that length and selects another empty pad if one is available.
+The eight pads hold up to 30 seconds each. Saved cuts are local copies, so the original file
+can move. Pick an occupied slot and use **Edit pad** to make another cut from it.
+
+In **Pad editor → PAD FX2**, choose a pad, template and length from 1 to 32 bars.
+Drag the graph points for each effect. **Test build** runs the program over a test beat
+or repeats your cut at its original speed. BPM sets the build timing. Listen for the
+dry beat after the drop. Save each edited pad before closing. Both decks share the programs.
+
+Previews default to headphones 3/4 on a four-channel device. On stereo they play through
+the master output, so the audience can hear them. Previews stay out of set recordings.
+
+- **SHIFT + PAD FX** selects PAD FX2. Shift-click PAD FX on a laptop. Press a pad to arm
+  its build for the next drop, or press again to cancel. SHIFT + pad toggles a drop mark.
+- **SHIFT + HOT CUE** selects BUILD for the former PAD FX2 effects. Hold a pad for rolls,
+  brakes, trans or echo.
+
+After building, run `node scripts/check-pad-editor.mjs` to check the editor in a temporary profile.
+
 ## Getting started
 
 You need Node 22 and npm.

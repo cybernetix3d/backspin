@@ -10,9 +10,9 @@ export const MODE_VAR: Record<PadMode, string> = {
   padfx: '--fx',
   beatjump: '--jump',
   beatloop: '--loop',
-  build: '--build',
+  build: '--fx',
   sampler: '--sampler',
-  padfx2: '--fx',
+  padfx2: '--build',
   keyshift: '--keyshift'
 }
 

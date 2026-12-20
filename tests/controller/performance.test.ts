@@ -214,18 +214,33 @@ describe('effects and Smart buttons', () => {
 })
 
 describe('build pads', () => {
-  test('build pads go to the build control', () => {
+  test('PAD FX 2 arms on press, stays armed on release and cancels on a second press', () => {
     p.builds.setTrack(0, { bpm: 120, firstBeatSec: 0 }, [64], { marks: [], rejected: [] })
-    p.pad(0, 'build', 0, true)
+    p.pad(0, 'padfx2', 0, true)
+    p.pad(0, 'padfx2', 0, false)
     expect(last('build', 0)).toMatchObject({ type: 'build', dropSec: 64 })
+    expect(p.builds.view(0).armed?.pad).toBe(0)
+    p.pad(0, 'padfx2', 0, true)
+    expect(last('buildOff', 0)).toMatchObject({ soft: true })
+  })
+
+  test('SHIFT + PAD FX 2 pad toggles a drop mark without arming', () => {
+    p.builds.setTrack(0, { bpm: 120, firstBeatSec: 0 }, [], { marks: [], rejected: [] })
+    p.pad(0, 'padfx2', 1, true, true)
+    expect(p.builds.view(0).drops).toEqual([{ sec: 10, marked: true }])
+    p.pad(0, 'padfx2', 1, false)
+    p.toggleShiftLatch(0)
+    p.pad(0, 'padfx2', 1, true)
+    expect(p.builds.view(0).drops).toEqual([])
+    expect(last('build', 0)).toBeUndefined()
   })
 })
 
 describe('the SHIFT pad modes', () => {
-  test('PAD FX 2 holds a roll while the pad is held, then lets go', () => {
-    p.pad(0, 'padfx2', 1, true)
+  test('BUILD holds a roll while the pad is held, then lets go', () => {
+    p.pad(0, 'build', 1, true)
     expect(last('fx', 0).fx).toMatchObject({ kind: 'roll', beats: 0.25 })
-    p.pad(0, 'padfx2', 1, false)
+    p.pad(0, 'build', 1, false)
     expect(last('fx', 0).fx.kind).toBeNull()
   })
 
@@ -265,6 +280,15 @@ describe('the SHIFT pad modes', () => {
     p.onState(st({ playing: false }))
     p.pad(0, 'sampler', 0, true)
     expect(sent.at(-1)).toEqual({ type: 'samplePlay', slot: 0 })
+  })
+
+  test('an empty deck can play and stop a sample', () => {
+    p.onState(st({ loaded: false, playing: false }))
+    p.pad(0, 'sampler', 2, true)
+    expect(sent.at(-1)).toEqual({ type: 'samplePlay', slot: 2 })
+    p.pad(0, 'sampler', 2, false)
+    p.pad(0, 'sampler', 2, true, true)
+    expect(sent.at(-1)).toEqual({ type: 'sampleStop', slot: 2 })
   })
 })
 

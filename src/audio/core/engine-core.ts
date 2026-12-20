@@ -1,6 +1,7 @@
 import type { EngineCommand, EngineState } from '../../shared/types'
 import { MasterTap } from './master-tap'
 import { Mixer } from './mix'
+import { EditorPreview } from './preview'
 import { Sampler } from './sampler'
 import { DeckTransport } from './transport'
 
@@ -18,6 +19,7 @@ export class EngineCore {
   readonly decks: [DeckTransport, DeckTransport]
   private readonly mixer: Mixer
   private readonly sampler: Sampler
+  private readonly preview: EditorPreview
   private readonly planar: Float32Array[]
   private tap: MasterTap | null = null
   private rate: number
@@ -31,6 +33,7 @@ export class EngineCore {
     this.decks = [new DeckTransport(outputSampleRate), new DeckTransport(outputSampleRate)]
     this.mixer = new Mixer(outputSampleRate)
     this.sampler = new Sampler(outputSampleRate)
+    this.preview = new EditorPreview(outputSampleRate)
     this.planar = []
     for (let c = 0; c < OUT_CHANNELS; c++) this.planar.push(new Float32Array(BLOCK_FRAMES))
   }
@@ -47,6 +50,7 @@ export class EngineCore {
     this.decks[1].setOutputRate(rate)
     this.mixer.setRate(rate)
     this.sampler.setRate(rate)
+    this.preview.setRate(rate)
   }
 
   /** Returns false only when a load was refused. Malformed commands are ignored. */
@@ -54,6 +58,10 @@ export class EngineCore {
     if (cmd === null || typeof cmd !== 'object') return true
     if (cmd.type === 'mixer') {
       this.mixer.set(cmd.positions)
+      return true
+    }
+    if (cmd.type === 'preview' || cmd.type === 'previewStop') {
+      this.preview.play(cmd.type === 'preview' ? cmd : null)
       return true
     }
     if (!('deck' in cmd)) {
@@ -146,13 +154,13 @@ export class EngineCore {
   render(out: Float32Array[]): void {
     this.mixer.render(this.decks, out, this.sampler)
     this.tap?.push(out[0], out[1] ?? out[0])
+    this.preview.render(out)
   }
 
   /** Fills `buf` with BLOCK_FRAMES frames of 4 interleaved channels. */
   renderInterleaved(buf: Float32Array): void {
     const p = this.planar
-    this.mixer.render(this.decks, p, this.sampler)
-    this.tap?.push(p[0], p[1])
+    this.render(p)
     const a = p[0]
     const b = p[1]
     const c = p[2]

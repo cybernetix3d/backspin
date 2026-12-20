@@ -2,7 +2,8 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { Bindings } from '../../src/controller/bindings'
 import { Performance } from '../../src/controller/performance'
 import { MixerState } from '../../src/controller/mixer'
-import { JOG_TICKS_PER_REV } from '../../src/controller/flx4'
+import { Flx4Decoder, JOG_TICKS_PER_REV } from '../../src/controller/flx4'
+import { BUILD_PADS } from '../../src/shared/build'
 import type { DeckState, EngineCommand, EngineState } from '../../src/shared/types'
 
 function deck(over: Partial<DeckState> = {}): DeckState {
@@ -15,6 +16,7 @@ function st(a: Partial<DeckState> = {}, b: Partial<DeckState> = {}): EngineState
 let sent: EngineCommand[]
 let leds: number[][]
 let b: Bindings
+let perf: Performance
 
 beforeEach(() => {
   vi.useFakeTimers()
@@ -22,7 +24,8 @@ beforeEach(() => {
   leds = []
   const send = (c: EngineCommand): void => void sent.push(c)
   const mixer = new MixerState(null)
-  b = new Bindings(send, (bytes) => leds.push(bytes), mixer, new Performance(send, mixer))
+  perf = new Performance(send, mixer)
+  b = new Bindings(send, (bytes) => leds.push(bytes), mixer, perf)
   b.onState(st())
   leds.length = 0
 })
@@ -128,6 +131,39 @@ describe('Bindings', () => {
     b.onLoadRequest = (d) => asked.push(d)
     b.handle({ type: 'load', deck: 1 })
     expect(asked).toEqual([1])
+  })
+
+  test('FLX4 PAD FX 2 arms the programmed build and BUILD holds the extra effects', () => {
+    vi.setSystemTime(0)
+    const decoder = new Flx4Decoder()
+    const midi = (...bytes: number[]): void => {
+      const event = decoder.decode(new Uint8Array(bytes))
+      if (event === null) throw new Error('Unexpected MIDI message')
+      b.handle(event)
+    }
+    perf.builds.setTrack(0, { bpm: 120, firstBeatSec: 0 }, [64], { marks: [], rejected: [] })
+    const recipe = { ...BUILD_PADS[2], bars: 4, name: 'Drum fill' }
+    perf.builds.setRecipe(1, recipe)
+    midi(0x90, 0x6b, 0x7f)
+    midi(0x97, 0x51, 0x7f)
+    midi(0x97, 0x51, 0x00)
+    expect(sent.at(-1)).toMatchObject({ type: 'build', recipe, startSec: 56, dropSec: 64 })
+    b.onState(st())
+    expect(leds).toContainEqual([0x97, 0x51, 0x7f])
+    vi.advanceTimersByTime(250)
+    b.onState(st())
+    expect(leds).toContainEqual([0x97, 0x51, 0x00])
+    leds.length = 0
+    b.onState(st({ positionSec: 56 }))
+    expect(leds).toContainEqual([0x97, 0x51, 0x7f])
+    midi(0x90, 0x69, 0x7f)
+    midi(0x97, 0x44, 0x7f)
+    expect(sent.at(-1)).toMatchObject({ type: 'fx', fx: { kind: 'brake', beats: 1 } })
+    midi(0x97, 0x44, 0x00)
+    expect(sent.at(-1)).toMatchObject({ type: 'fx', fx: { kind: null } })
+    expect(perf.builds.view(0).armed?.recipe).toEqual(recipe)
+    b.onState(st({ positionSec: 64 }))
+    expect(leds).toContainEqual([0x97, 0x51, 0x00])
   })
 
   test('lights follow state and only changes are sent', () => {

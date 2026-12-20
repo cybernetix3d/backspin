@@ -211,6 +211,7 @@ export class Bindings {
           loopIn: d.loopIn !== null,
           looping: s[deck].looping,
           hotCues: d.hotCues.map((c) => c !== null),
+          buildPad: perf.builds.litPad(deck, now),
           loopPad: perf.activeLoopPad(deck)
         })
       )

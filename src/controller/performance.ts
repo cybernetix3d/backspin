@@ -40,8 +40,8 @@ export const PAD_FX: readonly { kind: FxKind; beats: number }[] = [
   { kind: 'flanger', beats: 4 },
   { kind: 'flanger', beats: 16 }
 ]
-/** PAD FX 2, with SHIFT on the PAD FX key: rolls along the top row, then brakes and more. */
-export const PAD_FX2: readonly { kind: FxKind; beats: number }[] = [
+/** BUILD (SHIFT + HOT CUE) holds the extra FX. PAD FX 2 runs programmed builds. */
+export const BUILD_FX: readonly { kind: FxKind; beats: number }[] = [
   { kind: 'roll', beats: 0.125 },
   { kind: 'roll', beats: 0.25 },
   { kind: 'roll', beats: 0.5 },
@@ -550,8 +550,8 @@ export class Performance {
     shift ||= d.shift
     this.setPadMode(deck, mode)
     d.pressedPads.add(index)
-    if (!this.hasTrack(deck)) return
-    if (mode === 'padfx' || mode === 'padfx2') {
+    if (mode !== 'sampler' && !this.hasTrack(deck)) return
+    if (mode === 'padfx' || mode === 'build') {
       // The last pad pressed wins; letting it go falls back to one still held.
       d.heldPads.delete(index)
       d.heldPads.add(index)
@@ -565,7 +565,7 @@ export class Performance {
       else this.send({ type: 'samplePlay', slot: index, ...this.samplerGrid(deck) })
     } else if (mode === 'beatjump') {
       this.send({ type: 'shift', deck, seconds: JUMP_BEATS[index] * this.beatSec(deck) })
-    } else if (mode === 'build') {
+    } else if (mode === 'padfx2') {
       this.builds.press(deck, index, shift, this.state?.[deck].positionSec ?? 0)
     } else if (mode === 'beatloop') {
       if (this.activeLoopPad(deck) === index) this.send({ type: 'loopOff', deck })
@@ -830,7 +830,7 @@ export class Performance {
     const d = this.own[deck]
     const held = [...d.heldPads].at(-1)
     if (held !== undefined) {
-      return { ...(d.padMode === 'padfx2' ? PAD_FX2 : PAD_FX)[held], depth: 0.7 }
+      return { ...(d.padMode === 'build' ? BUILD_FX : PAD_FX)[held], depth: 0.7 }
     }
     if (this.fx.on && this.fx.decks[deck]) {
       return { kind: FX_KINDS[this.fx.kind], beats: FX_BEATS[this.fx.beats], depth: p.fxDepth }

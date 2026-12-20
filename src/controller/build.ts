@@ -2,7 +2,7 @@
 // the next drop and cuts on the drop. This picks the drop, sends the commands, and keeps the
 // DJ's drop marks. The sound is made in the engine.
 import { BEATS_PER_BAR, type BeatGrid } from '../audio/beatgrid'
-import { BUILD_PADS } from '../shared/build'
+import { BUILD_PADS, type BuildRecipe } from '../shared/build'
 import type { DeckId, EngineCommand, EngineState } from '../shared/types'
 
 /** A place a drop may be, and whether the DJ put it there. */
@@ -19,7 +19,7 @@ export interface SavedDrops {
 
 export interface BuildView {
   drops: DropFlag[]
-  armed: { pad: number; startSec: number; dropSec: number } | null
+  armed: { pad: number; startSec: number; dropSec: number; recipe: BuildRecipe } | null
   /** The armed build has started playing. */
   building: boolean
 }
@@ -29,7 +29,7 @@ interface DeckBuild {
   found: number[]
   marks: number[]
   rejected: number[]
-  armed: { pad: number; startSec: number; dropSec: number } | null
+  armed: BuildView['armed']
   building: boolean
 }
 
@@ -52,8 +52,23 @@ export class BuildControl {
   onSaved: (deck: DeckId, saved: SavedDrops) => void = () => {}
 
   private readonly own: [DeckBuild, DeckBuild] = [newDeck(), newDeck()]
+  private bank = BUILD_PADS
+  version = 0
 
   constructor(private readonly send: (cmd: EngineCommand) => void) {}
+
+  get recipes(): readonly BuildRecipe[] {
+    return this.bank
+  }
+
+  /** Replace a program for both decks. Already armed builds keep their original recipe. */
+  setRecipe(pad: number, recipe: BuildRecipe): void {
+    if (this.bank[pad] === undefined) return
+    const next = this.bank.slice()
+    next[pad] = structuredClone(recipe)
+    this.bank = next
+    this.version++
+  }
 
   /** A new track is on the deck. An armed build is dropped. */
   setTrack(deck: DeckId, grid: BeatGrid | null, found: number[], saved: SavedDrops): void {
@@ -86,7 +101,8 @@ export class BuildControl {
   press(deck: DeckId, pad: number, shift: boolean, positionSec: number): void {
     const d = this.own[deck]
     if (shift) return this.mark(deck, positionSec)
-    if (BUILD_PADS[pad] === undefined) return
+    const recipe = this.bank[pad]
+    if (recipe === undefined) return
     if (d.armed?.pad === pad) {
       this.send({ type: 'buildOff', deck, soft: true })
       d.armed = null
@@ -97,21 +113,30 @@ export class BuildControl {
     const armedSec = d.armed !== null && d.armed.dropSec > positionSec ? d.armed.dropSec : null
     const dropSec = armedSec ?? this.nextDrop(d, positionSec)
     if (d.grid === null || dropSec === null) return this.onNoDrop(deck)
-    this.arm(deck, pad, dropSec, positionSec)
+    this.arm(deck, pad, dropSec, positionSec, recipe)
   }
 
   /** Sends the build for `pad` aimed at the drop at `dropSec`. Needs a grid. */
-  private arm(deck: DeckId, pad: number, dropSec: number, positionSec: number): void {
+  private arm(
+    deck: DeckId,
+    pad: number,
+    dropSec: number,
+    positionSec: number,
+    recipe: BuildRecipe
+  ): void {
     const d = this.own[deck]
     const grid = d.grid
-    const recipe = BUILD_PADS[pad]
-    if (grid === null || recipe === undefined) return
+    if (grid === null) return
     const startSec = dropSec - (recipe.bars * BEATS_PER_BAR * 60) / grid.bpm
     this.send({
-      type: 'build', deck, recipe, startSec, dropSec,
+      type: 'build',
+      deck,
+      recipe,
+      startSec,
+      dropSec,
       grid: { firstBeatSec: grid.firstBeatSec, bpm: grid.bpm }
     })
-    d.armed = { pad, startSec, dropSec }
+    d.armed = { pad, startSec, dropSec, recipe }
     d.building = positionSec >= startSec
   }
 
@@ -131,6 +156,13 @@ export class BuildControl {
   view(deck: DeckId): BuildView {
     const d = this.own[deck]
     return { drops: this.flags(d), armed: d.armed, building: d.building }
+  }
+
+  /** Blink the waiting pad twice a second, then keep it lit until the drop. */
+  litPad(deck: DeckId, nowMs: number): number {
+    const { armed, building } = this.own[deck]
+    if (armed === null || (!building && nowMs % 500 >= 250)) return -1
+    return armed.pad
   }
 
   /** The DJ's marks on the nearest beat, and the found drops that are not thrown out and not near a mark. */
@@ -201,7 +233,7 @@ export class BuildControl {
       if (away >= MARK_BARS * bar || f.sec < positionSec + bar / 2) continue
       if (best === null || away < Math.abs(best - armed.dropSec)) best = f.sec
     }
-    if (best !== null) return this.arm(deck, armed.pad, best, positionSec)
+    if (best !== null) return this.arm(deck, armed.pad, best, positionSec, armed.recipe)
     this.send({ type: 'buildOff', deck, soft: true })
     d.armed = null
     d.building = false

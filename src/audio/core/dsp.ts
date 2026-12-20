@@ -148,7 +148,7 @@ export class SweepFilter {
   }
 }
 
-const CEILING = 0.98
+export const CEILING = 0.98
 
 /** Holds peaks under full level with no added delay. Leaves quieter sound untouched. */
 export class Limiter {

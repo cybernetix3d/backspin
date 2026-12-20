@@ -76,17 +76,21 @@ describe('Flx4Decoder', () => {
 })
 
 describe('encodeDeckLights', () => {
-  const off = { play: false, cue: false, phones: false, sync: false, loopIn: false, looping: false, hotCues: Array(8).fill(false), loopPad: -1 }
+  const off = { play: false, cue: false, phones: false, sync: false, loopIn: false, looping: false, hotCues: Array(8).fill(false), loopPad: -1, buildPad: -1 }
   test('each light uses the same bytes as its button', () => {
     expect(encodeDeckLights(0, { ...off, play: true })).toContainEqual([0x90, 0x0b, 0x7f])
     expect(encodeDeckLights(1, off)).toContainEqual([0x91, 0x0b, 0x00])
     expect(encodeDeckLights(1, { ...off, cue: true })).toContainEqual([0x91, 0x0c, 0x7f])
     expect(encodeDeckLights(1, { ...off, phones: true })).toContainEqual([0x91, 0x54, 0x7f])
     expect(encodeDeckLights(0, { ...off, sync: true })).toContainEqual([0x90, 0x58, 0x7f])
-    const pads = encodeDeckLights(1, { ...off, hotCues: [true, ...Array(7).fill(false)], loopPad: 4 })
+    const pads = encodeDeckLights(1, { ...off, hotCues: [true, ...Array(7).fill(false)], loopPad: 4, buildPad: 2 })
     expect(pads).toContainEqual([0x99, 0x00, 0x7f])
     expect(pads).toContainEqual([0x99, 0x01, 0x00])
     expect(pads).toContainEqual([0x99, 0x64, 0x7f])
+    expect(pads).toContainEqual([0x99, 0x41, 0x7f])
+    expect(pads).toContainEqual([0x99, 0x51, 0x00])
+    expect(pads).toContainEqual([0x99, 0x52, 0x7f])
+    expect(pads).toContainEqual([0x9a, 0x52, 0x7f])
   })
 })
 

@@ -115,6 +115,9 @@ export function trackMenu(session: Session, ask: Ask, paths: string[]): MenuEntr
       disabled: !loadable,
       onSelect: () => void session.loadPath(d, clicked)
     })),
+    ...(one
+      ? [{ label: 'Cut sample…', disabled: !loadable, onSelect: () => session.editSample(clicked) }]
+      : []),
     { label: 'Play next', disabled: !here.length, onSelect: () => session.enqueue(paths, true) },
     { label: 'Add to Up next', disabled: !here.length, onSelect: () => session.enqueue(paths) },
     {

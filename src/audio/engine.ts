@@ -335,9 +335,9 @@ export class Engine {
   }
 
   send(cmd: EngineCommand): void {
-    // Hand over track and sampler audio once per buffer, even if channels share storage.
+    // Hand over audio once per buffer, even if channels share storage.
     const transfer =
-      cmd.type === 'load' || cmd.type === 'sampleLoad'
+      cmd.type === 'load' || cmd.type === 'sampleLoad' || cmd.type === 'preview'
         ? [...new Set(cmd.channels.map((c) => c.buffer as ArrayBuffer))]
         : undefined
     this.post({ type: 'cmd', cmd }, transfer)

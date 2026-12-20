@@ -6,6 +6,7 @@ import { decodeTrack } from '../../audio/decode'
 import { autoGainFor } from '../../audio/loudness'
 import { trackLoudness } from './loudnessStore'
 import { SamplerSlots } from './sampler'
+import { programKey, readProgram, type StudioSource } from './studioModel'
 import { Engine } from '../../audio/engine'
 import { shiftGrid, type BeatGrid } from '../../audio/beatgrid'
 import type { Bands } from '../../audio/bands'
@@ -234,6 +235,11 @@ export class Session {
     this.recorder = new Recorder(engine)
     this.sampler = new SamplerSlots(engine)
     this.perf = new Performance((cmd) => engine.send(cmd), this.mixer)
+    const { builds } = this.perf
+    builds.recipes.forEach((_, pad) => {
+      const saved = localStorage.getItem(programKey(pad))
+      if (saved) builds.setRecipe(pad, readProgram(saved, pad))
+    })
     // Quantize as it was left (QuantizeButton saves it).
     this.perf.quantize = localStorage.getItem('quantize') !== 'off'
     this.library.onAnalyseCues = async (path, bands, rate, duration, measured, updateOld) => {
@@ -484,7 +490,34 @@ export class Session {
     this.install(deck, path, track, false)
   }
 
-  private async prepare(path: string): Promise<Prepared | string> {
+  private openEditor?: (path: string) => void
+
+  onEditSample(open: (path: string) => void): () => void {
+    this.openEditor = open
+    return () => {
+      this.openEditor = undefined
+    }
+  }
+
+  editSample(path: string): void {
+    this.openEditor?.(path)
+  }
+
+  async sampleSource(path: string): Promise<StudioSource> {
+    const result = await this.prepare(path, true)
+    if (typeof result === 'string') throw new Error(result)
+    const { peaks, sampleRate, rb, own } = result
+    return {
+      name: this.library.track(path)?.title || splitName(path).name,
+      channels: peaks.channels,
+      sampleRate,
+      grid: trackGrid(path, own, rb, peaks.grid),
+      overview: peaks.overview,
+      zoom: peaks.zoom
+    }
+  }
+
+  private async prepare(path: string, forSample = false): Promise<Prepared | string> {
     // What rekordbox knew about the track, if it was imported. Asked for while the file is read.
     const fromRekordbox = window.api.library.rekordboxCues(path).catch(() => null)
     const ownGrid = window.api.library.ownGrid(path).catch(() => null)
@@ -499,12 +532,14 @@ export class Session {
     if (!decoded.ok) return decoded.reason === 'too-long' ? NOTICES.tooLong : NOTICES.unreadable
 
     // Measured before the audio goes to the peaks worker, which takes it.
-    const loudness = trackLoudness(localStorage, path, decoded.channels, decoded.sampleRate)
+    const loudness = forSample
+      ? null
+      : trackLoudness(localStorage, path, decoded.channels, decoded.sampleRate)
     const known = this.library.track(path)
     const haveKey = known !== undefined && (known.key !== null || known.status === 'ready')
     let peaks: PeaksReply
     try {
-      peaks = await this.computePeaks(decoded.channels, decoded.sampleRate, !haveKey)
+      peaks = await this.computePeaks(decoded.channels, decoded.sampleRate, !forSample && !haveKey)
     } catch {
       return NOTICES.unreadable
     }

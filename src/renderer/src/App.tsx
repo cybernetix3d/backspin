@@ -9,6 +9,7 @@ import { RecordButton } from './RecordButton'
 import { getSession, NOTICES, type Session } from './session'
 import { Stage } from './Stage'
 import { ViewSwitch } from './ViewSwitch'
+import { PadEditorButton } from './PadEditor'
 
 function outputLabel(session: Session): { text: string; warn: boolean } {
   const { output, outputKnown, controllerSeen } = session.view
@@ -43,6 +44,7 @@ function Screen({ session }: { session: Session }): React.JSX.Element {
     <div className="app">
       <header className="bar">
         <ViewSwitch session={session} />
+        <PadEditorButton session={session} />
         <span className="spacer" />
         <LibraryActivity session={session} />
         {view.controllerConnected ? (

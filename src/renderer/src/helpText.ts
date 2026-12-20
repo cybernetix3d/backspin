@@ -238,7 +238,7 @@ export const HELP: readonly HelpTopic[] = [
           list(
             [
               'Pad FX',
-              'Echo, reverb, trans and flanger while you hold a pad. Pad FX 2 adds rolls and brakes.'
+              'Echo, reverb, trans and flanger while you hold a pad. BUILD (SHIFT + HOT CUE) adds rolls, brakes, trans and echo.'
             ],
             ['Beat jump', 'Moves back or forward 1, 2, 4 or 8 beats.'],
             [
@@ -247,7 +247,7 @@ export const HELP: readonly HelpTopic[] = [
             ],
             [
               'Sampler',
-              'Drag a track from the library onto a pad, then press it to play. SHIFT and the pad stops it.'
+              'Right-click a track and choose Cut sample, or open Pad editor. Drag across the waveform, preview and save up to 30 seconds to a pad. Press the pad to play, SHIFT and the pad to stop.'
             ],
             [
               'Key shift',
@@ -260,10 +260,13 @@ export const HELP: readonly HelpTopic[] = [
         title: 'Build up to a drop',
         blocks: [
           text(
-            'Press a Build pad and the effect starts by itself, then cuts exactly on the next drop. The deck counts down to it. Press the pad again to cancel.'
+            'In Pad editor, choose PAD FX2, a pad and a template. Drag points to program each effect. Test build plays the test beat or your cut through the drop. Preview uses headphones on four-channel outputs and master on stereo. Save to apply the pad to both decks.'
           ),
           text(
-            'Backspin guesses where the drops are. Hold SHIFT and press any Build pad to mark a drop where the track is now, or to remove the one there.'
+            'Choose PAD FX2 with SHIFT + PAD FX. Press a pad to arm a build for the next drop. The deck counts down, then cuts the effect at the drop. Press the pad again to cancel.'
+          ),
+          text(
+            'Backspin guesses where the drops are. Hold SHIFT and press any PAD FX2 pad to mark a drop where the track is now, or to remove the one there.'
           )
         ]
       },

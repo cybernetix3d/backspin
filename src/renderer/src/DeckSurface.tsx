@@ -2,12 +2,12 @@
 // (cue, play, loop, tempo), the pads, and the jog wheel. Each keeps the hardware's look.
 import { useRef, useState } from 'react'
 import {
+  BUILD_FX,
   JUMP_BEATS,
   KEY_SHIFTS,
   LOOP_BEATS,
   MODE_KEYS,
   PAD_FX,
-  PAD_FX2,
   type PadMode
 } from '../../controller/performance'
 import { beatsText, FX_NAMES } from '../../shared/fx'
@@ -73,7 +73,11 @@ function useDeckRedraw(session: Session, deck: DeckId): void {
         d.keyLock,
         session.sampler.version,
         d.loopIn,
-        JSON.stringify(build.armed),
+        perf.builds.version,
+        build.armed?.pad,
+        build.armed?.recipe.name,
+        build.armed?.recipe.bars,
+        build.armed?.recipe.kind,
         build.building,
         d.fader01 === null,
         d.range,
@@ -179,9 +183,10 @@ export function DeckPads({
       const on = loopPad === i
       return { text: n, on, name: `Loop ${n} beats`, look: on ? 'lit' : 'tint', color }
     }
-    if (d.padMode === 'build') {
-      const text = buildName(i)
-      const armed = build.armed?.pad === i
+    if (d.padMode === 'padfx2') {
+      const active = build.armed
+      const armed = active?.pad === i
+      const text = buildName(armed ? active.recipe : perf.builds.recipes[i])
       // Waiting for its start it blinks, as on the FLX4; playing it is lit.
       const look = !armed ? 'tint' : build.building ? 'lit' : 'armed'
       return {
@@ -226,7 +231,7 @@ export function DeckPads({
             color
           }
     }
-    const fx = (d.padMode === 'padfx2' ? PAD_FX2 : PAD_FX)[i]
+    const fx = (d.padMode === 'build' ? BUILD_FX : PAD_FX)[i]
     const text = `${FX_NAMES[fx.kind]}${fx.kind === 'reverb' ? '' : ` ${beatsText(fx.beats)}`}`
     const on = d.heldPads.has(i)
     return { text, on, name: `Hold for ${text}`, look: on ? 'lit' : 'tint', color }
@@ -248,6 +253,12 @@ export function DeckPads({
         // As on the FLX4: SHIFT held shows and picks the mode under each key.
         const shown = d.shift || d.padMode === alt ? alt : main
         const other = shown === main ? alt : main
+        const hint =
+          alt === 'padfx2'
+            ? ' (programmed build-ups)'
+            : alt === 'build'
+              ? ' (hold for effects)'
+              : ''
         const two = L.modeH >= TWO_LINE_KEY
         const fit = keyLabel(...MODE_NAMES[shown], L.modeW, two ? L.modeFont * 0.92 : L.modeFont)
         const small = keyLabel(...MODE_NAMES[other], L.modeW, L.modeFont * 0.62)
@@ -255,7 +266,7 @@ export function DeckPads({
         return (
           <Press
             key={main}
-            label={`${MODE_NAMES[main][0]} pads. With SHIFT held, or shift-click: ${MODE_NAMES[alt][0]}`}
+            label={`${MODE_NAMES[main][0]} pads. With SHIFT held, or shift-click: ${MODE_NAMES[alt][0]}${hint}`}
             className={`mode${two ? ' two' : ''}`}
             x={L.left + i * (L.modeW + 6)}
             y={L.top}

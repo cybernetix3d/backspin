@@ -2,7 +2,7 @@
  * 'roll' repeats the last `beats` of the track while held (beat roll, the track keeps going
  * underneath and carries on where it would have been). 'brake' slows the deck to a stop
  * over `beats` like a turntable switched off, and comes back in time when released. Both
- * are pad effects only (PAD FX 2), so they are not in FX_KINDS, the Beat FX list.
+ * are pad effects only (BUILD), so they are not in FX_KINDS, the Beat FX list.
  */
 export type FxKind = 'echo' | 'reverb' | 'flanger' | 'trans' | 'roll' | 'brake'
 export const FX_KINDS: readonly FxKind[] = ['echo', 'reverb', 'flanger', 'trans']

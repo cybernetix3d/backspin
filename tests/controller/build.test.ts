@@ -37,7 +37,26 @@ describe('arming', () => {
       type: 'build', deck: 0, dropSec: 64, startSec: 48, recipe: BUILD_PADS[0],
       grid: { firstBeatSec: 0, bpm: 120 }
     })
-    expect(b.view(0).armed).toEqual({ pad: 0, startSec: 48, dropSec: 64 })
+    expect(b.view(0).armed).toEqual({ pad: 0, startSec: 48, dropSec: 64, recipe: BUILD_PADS[0] })
+  })
+
+  test('editing a shared pad takes effect on the next press, leaving the other deck armed', () => {
+    const recipe = { ...BUILD_PADS[3], name: 'Drift', bars: 4 }
+    b.setRecipe(0, recipe)
+    b.press(0, 0, false, 30)
+    b.setRecipe(0, BUILD_PADS[5])
+    b.press(1, 0, false, 30)
+    expect(builds()).toHaveLength(2)
+    expect(builds()[0]).toMatchObject({ deck: 0, recipe, startSec: 56 })
+    expect(builds()[1]).toMatchObject({ deck: 1, recipe: BUILD_PADS[5], startSec: 32 })
+    expect(b.view(0).armed?.recipe).toEqual(recipe)
+    expect(b.litPad(0, 0)).toBe(0)
+    expect(b.litPad(0, 250)).toBe(-1)
+    b.onState([deck(40), deck(40)])
+    expect(b.litPad(0, 250)).toBe(-1)
+    expect(b.litPad(1, 250)).toBe(0)
+    b.onState([deck(64), deck(64)])
+    expect(b.litPad(1, 500)).toBe(-1)
   })
 
   test('16-bar pad starts 32 s early', () => {
@@ -148,7 +167,7 @@ describe('marking', () => {
     sent = []
     b.setFound(0, { bpm: 120, firstBeatSec: 0, firstBarSec: 0.5 }, [64, 160])
     expect(sent).toEqual([])
-    expect(b.view(0).armed).toEqual({ pad: 0, startSec: 48, dropSec: 64 })
+    expect(b.view(0).armed).toEqual({ pad: 0, startSec: 48, dropSec: 64, recipe: BUILD_PADS[0] })
   })
 
   test('a grid shift shows marks on the nearest beat, and keeps them as placed', () => {
@@ -204,11 +223,12 @@ describe('marking', () => {
   test('taking away the armed mark moves the build to a mark close after it', () => {
     b.setTrack(0, grid, [64, 160], { marks: [64, 67], rejected: [] })
     b.press(0, 2, false, 30)
+    b.setRecipe(2, BUILD_PADS[5])
     sent = []
     b.press(0, 0, true, 64.2)
     expect(sent).toHaveLength(1)
     expect(builds()[0]).toMatchObject({ recipe: BUILD_PADS[2], dropSec: 67, startSec: 51 })
-    expect(b.view(0).armed).toEqual({ pad: 2, startSec: 51, dropSec: 67 })
+    expect(b.view(0).armed).toEqual({ pad: 2, startSec: 51, dropSec: 67, recipe: BUILD_PADS[2] })
   })
 })
 

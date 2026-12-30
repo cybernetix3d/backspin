@@ -1,11 +1,53 @@
 import { describe, expect, it } from 'vitest'
-import { HELP, searchHelp } from '../../src/renderer/src/helpText'
+import { HELP, searchHelp, type HelpBlock } from '../../src/renderer/src/helpText'
 import { keyFor, KEYS } from '../../src/renderer/src/keys'
+import { TIPS } from '../../src/renderer/src/tips'
 
 const titles = (query: string): string[] =>
   searchHelp(query).flatMap((t) => t.sections.map((s) => s.title))
 
+const line = (cells: string[]): string => `| ${cells.join(' | ')} |`
+function markdown(block: HelpBlock): string {
+  switch (block.kind) {
+    case 'text':
+      return block.text.startsWith('xattr ') ? '```\n' + block.text + '\n```' : block.text
+    case 'steps':
+      return block.steps.map((s, i) => `${i + 1}. ${s}`).join('\n')
+    case 'bullets':
+      return block.items.map((s) => `- ${s}`).join('\n')
+    case 'list':
+      return block.items.map(([name, about]) => `- **${name}:** ${about}`).join('\n')
+    case 'table':
+      return [line(block.head), line(block.head.map(() => '---')), ...block.rows.map(line)].join(
+        '\n'
+      )
+  }
+}
+
 describe('help guide', () => {
+  // Run npm run docs:guide after changing the words.
+  it('is the same as docs/user-guide.md', async () => {
+    const guide = [
+      '# Backspin user guide',
+      'This is the same text as Help in the app (F1). It is written out from `src/renderer/src/helpText.ts`, so do not edit it here.',
+      ...HELP.flatMap((t) => [
+        `## ${t.title}`,
+        ...t.sections.flatMap((s) => [`### ${s.title}`, ...s.blocks.map(markdown)])
+      ])
+    ]
+    await expect(guide.join('\n\n') + '\n').toMatchFileSnapshot('../../docs/user-guide.md')
+  })
+
+  it('has the part every tip points to', () => {
+    for (const { id, help } of TIPS) {
+      const topic = HELP.find((t) => t.id === help.topic)
+      expect(
+        topic?.sections.map((s) => s.title),
+        id
+      ).toContain(help.section)
+    }
+  })
+
   it('shows everything with nothing searched for', () => {
     expect(searchHelp('  ')).toEqual(HELP)
   })

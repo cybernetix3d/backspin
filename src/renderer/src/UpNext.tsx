@@ -5,6 +5,7 @@ import { Cover } from './Cover'
 import { TRACK_MIME, TRACKS_MIME } from './drop'
 import { lengthText } from './libraryText'
 import { suggestions } from './playQueue'
+import { HelpLink } from './Help'
 import type { Session } from './session'
 import { useFrame } from './useFrame'
 import { soundingKey } from './deckKeys'
@@ -95,6 +96,10 @@ export function UpNext({ session }: Props): React.JSX.Element {
           {paths.length} {paths.length === 1 ? 'track' : 'tracks'}
           {seconds > 0 ? ' · ' + lengthText(seconds) : ''}
         </span>
+        <HelpLink
+          about="Up next"
+          to={{ topic: 'library', section: 'Up next and continuous play' }}
+        />
         <button
           type="button"
           className="dismiss"

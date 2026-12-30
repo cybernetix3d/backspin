@@ -1,0 +1,91 @@
+/* A tip in the corner of the library, and the ? that opens the guide beside a tool. */
+.list {
+  position: relative;
+}
+.tip {
+  position: absolute;
+  right: 22px;
+  bottom: 12px;
+  z-index: 5;
+  width: min(390px, calc(100% - 44px));
+  padding: 12px 38px 8px 14px;
+  border-radius: var(--r-m);
+  background: var(--raised);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);
+  animation: tip-in 0.18s ease-out;
+}
+@keyframes tip-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tip {
+    animation: none;
+  }
+}
+.tip p {
+  margin: 0 0 6px;
+  font-size: 13.5px;
+  line-height: 1.45;
+}
+.tip b {
+  margin-right: 8px;
+  padding: 2px 7px;
+  border-radius: 4px;
+  background: var(--accent-tint);
+  color: var(--accent);
+  font-size: 11.5px;
+  font-weight: 700;
+}
+.tip kbd {
+  display: inline-block;
+  margin-left: 8px;
+  padding: 0 7px;
+  border-radius: 4px;
+  background: var(--housing);
+  color: var(--text);
+  font: 600 12px/1.6 var(--body);
+  white-space: nowrap;
+}
+.tip button {
+  padding: 5px 8px;
+  border: 0;
+  border-radius: var(--r-s);
+  background: none;
+  color: var(--text-dim);
+  font: 600 12.5px/1.2 var(--body);
+  cursor: pointer;
+}
+.tip div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  margin-left: -8px;
+}
+.tip div button:first-child {
+  color: var(--accent);
+}
+.tip div button:last-child {
+  margin-left: auto;
+}
+.tip button:hover {
+  background: var(--panel);
+  color: var(--text);
+}
+.tip button:focus-visible,
+.help-link:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: -2px;
+}
+.tip .dismiss {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  font-size: 19px;
+  line-height: 1;
+}

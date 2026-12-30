@@ -7,6 +7,7 @@ import { useDeckDrop } from './drop'
 import { Notice } from './Notice'
 import { keyName, wheelHour, wheelName } from '../../shared/key'
 import { soundingKey } from './deckKeys'
+import { keyFor } from './keys'
 import { keyHue } from './palette'
 import { Cover } from './Cover'
 import { CueList } from './CueList'
@@ -117,8 +118,8 @@ export function DeckStrip({ session, deck, view, size, children }: Props): React
         aria-pressed={synced}
         title={
           master
-            ? 'Beat Sync. This deck is master: the other follows it'
-            : 'Beat Sync: follow the master deck'
+            ? `Beat Sync (${keyFor(deck, 'sync')} on the keyboard). This deck is master: the other follows it`
+            : `Beat Sync (${keyFor(deck, 'sync')} on the keyboard): match the master deck's tempo and line up the beats`
         }
         onClick={() => perf.toggleSync(deck)}
       >
@@ -129,7 +130,7 @@ export function DeckStrip({ session, deck, view, size, children }: Props): React
         type="button"
         className={`hw c-master${master ? ' on' : ''}`}
         aria-pressed={master}
-        title="Master: the deck a synced deck follows"
+        title="Master: this deck sets the tempo, and a synced deck follows it"
         onClick={() => perf.setMaster(deck)}
       >
         <span className="led" />

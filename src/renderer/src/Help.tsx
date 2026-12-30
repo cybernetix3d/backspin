@@ -1,24 +1,31 @@
 // The Help key in the top bar and the guide it opens over the app. F1, or Ctrl or Cmd with /,
 // opens it too. Sound and the controller carry on while it is open.
-import { useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { createPortal } from 'react-dom'
+import { isHelpKey, onOpenHelp, openHelp, type HelpPlace } from './helpOpen'
 import { HELP, searchHelp, type HelpBlock, type HelpTopic } from './helpText'
-
-const isHelpKey = (ev: { key: string; ctrlKey: boolean; metaKey: boolean }): boolean =>
-  ev.key === 'F1' || ((ev.ctrlKey || ev.metaKey) && ev.key === '/')
+import { tipStore } from './tips'
 
 export function HelpButton(): React.JSX.Element {
-  const [open, setOpen] = useState(false)
+  const [place, setPlace] = useState<HelpPlace | null>(null)
   const button = useRef<HTMLButtonElement>(null)
+  const from = useRef<Element | null>(null)
 
   useEffect(() => {
     const onKey = (ev: KeyboardEvent): void => {
       if (!isHelpKey(ev)) return
       ev.preventDefault()
-      setOpen(true)
+      openHelp()
     }
     addEventListener('keydown', onKey)
-    return () => removeEventListener('keydown', onKey)
+    const off = onOpenHelp((to) => {
+      from.current = document.activeElement
+      setPlace(to ?? { topic: HELP[0].id })
+    })
+    return () => {
+      removeEventListener('keydown', onKey)
+      off()
+    }
   }, [])
 
   return (
@@ -29,15 +36,20 @@ export function HelpButton(): React.JSX.Element {
         ref={button}
         aria-haspopup="dialog"
         title="How to use Backspin (F1)"
-        onClick={() => setOpen(true)}
+        onClick={() => openHelp()}
       >
         Help
       </button>
-      {open ? (
+      {place !== null ? (
         <HelpGuide
+          start={place}
           onClose={() => {
-            setOpen(false)
-            button.current?.focus()
+            setPlace(null)
+            // Back to where it was opened from, if that is still on screen.
+            const back = from.current
+            if (back instanceof HTMLElement && back !== document.body && back.isConnected)
+              back.focus()
+            else button.current?.focus()
           }}
         />
       ) : null}
@@ -45,9 +57,33 @@ export function HelpButton(): React.JSX.Element {
   )
 }
 
-function HelpGuide({ onClose }: { onClose: () => void }): React.JSX.Element {
+/** A ? beside a tool that opens the guide at the part about it. */
+export function HelpLink({ about, to }: { about: string; to: HelpPlace }): React.JSX.Element {
+  return (
+    <button
+      type="button"
+      className="help-link"
+      aria-label={'Help with ' + about}
+      title={'Help with ' + about}
+      onClick={() => openHelp(to)}
+    >
+      ?
+    </button>
+  )
+}
+
+function HelpGuide({
+  start,
+  onClose
+}: {
+  start: HelpPlace
+  onClose: () => void
+}): React.JSX.Element {
   const titleId = useId()
-  const [topicId, setTopicId] = useState(HELP[0].id)
+  useSyncExternalStore(tipStore.subscribe, tipStore.getVersion)
+  const dialog = useRef<HTMLDialogElement>(null)
+  const input = useRef<HTMLInputElement>(null)
+  const [topicId, setTopicId] = useState(start.topic)
   const [query, setQuery] = useState('')
   const page = useRef<HTMLDivElement>(null)
 
@@ -55,12 +91,26 @@ function HelpGuide({ onClose }: { onClose: () => void }): React.JSX.Element {
   const found = searchHelp(query)
   const shown = searching ? found : HELP.filter((t) => t.id === topicId)
 
-  // A different topic or search starts from the top.
-  useEffect(() => {
-    if (page.current !== null) page.current.scrollTop = 0
-  }, [topicId, query])
+  // A modal dialog, so it also opens above the pad editor, which is one.
+  useLayoutEffect(() => {
+    const el = dialog.current
+    el?.showModal()
+    input.current?.focus()
+    return () => el?.close()
+  }, [])
 
-  const onKeyDown = (ev: React.KeyboardEvent<HTMLDivElement>): void => {
+  // A different topic or search starts from the top, or from the section asked for.
+  useEffect(() => {
+    if (page.current === null) return
+    page.current.scrollTop = 0
+    if (query !== '' || topicId !== start.topic || start.section === undefined) return
+    const title = [...page.current.querySelectorAll('h4')].find(
+      (h) => h.textContent === start.section
+    )
+    title?.scrollIntoView({ block: 'start' })
+  }, [topicId, query, start])
+
+  const onKeyDown = (ev: React.KeyboardEvent<HTMLDialogElement>): void => {
     // Nothing typed here reaches the decks or the track list.
     ev.stopPropagation()
     if (ev.key === 'Escape' || isHelpKey(ev)) {
@@ -79,21 +129,25 @@ function HelpGuide({ onClose }: { onClose: () => void }): React.JSX.Element {
   }
 
   return createPortal(
-    <div className="help-back" onPointerDown={(ev) => ev.target === ev.currentTarget && onClose()}>
+    <dialog
+      ref={dialog}
+      role="dialog"
+      className="help-back"
+      aria-labelledby={titleId}
+      onCancel={(ev) => {
+        ev.preventDefault()
+        onClose()
+      }}
+      onKeyDown={onKeyDown}
+      onPointerDown={(ev) => ev.target === ev.currentTarget && onClose()}
+    >
       {/* It can be focused, so a click on its text does not hand the keyboard back to the decks. */}
-      <div
-        className="help"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby={titleId}
-        tabIndex={-1}
-        onKeyDown={onKeyDown}
-      >
+      <div className="help" tabIndex={-1}>
         <header>
           <h2 id={titleId}>Help</h2>
           <input
             type="search"
-            autoFocus
+            ref={input}
             aria-label="Search help"
             placeholder="Search help"
             value={query}
@@ -117,6 +171,14 @@ function HelpGuide({ onClose }: { onClose: () => void }): React.JSX.Element {
               {t.title}
             </button>
           ))}
+          <label title="Short tips in the library, only while nothing is playing">
+            <input
+              type="checkbox"
+              checked={tipStore.on}
+              onChange={(ev) => tipStore.turn(ev.target.checked)}
+            />
+            Show tips in the app
+          </label>
         </nav>
         <div className="help-page" ref={page} tabIndex={0} role="region" aria-label="Guide">
           {shown.length === 0 ? (
@@ -126,7 +188,7 @@ function HelpGuide({ onClose }: { onClose: () => void }): React.JSX.Element {
           )}
         </div>
       </div>
-    </div>,
+    </dialog>,
     document.body
   )
 }
@@ -158,6 +220,14 @@ function Block({ block }: { block: HelpBlock }): React.JSX.Element {
             <li key={s}>{s}</li>
           ))}
         </ol>
+      )
+    case 'bullets':
+      return (
+        <ul>
+          {block.items.map((s) => (
+            <li key={s}>{s}</li>
+          ))}
+        </ul>
       )
     case 'list':
       return (

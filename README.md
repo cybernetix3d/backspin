@@ -13,33 +13,22 @@ What it does today:
 - Optional automatic mix cues on pads A–D and a cue editor in every view.
 - Right-click the library header to show or hide columns. Ctrl+A (Cmd+A on Mac) selects the filtered list for batch actions.
 - A mixer with EQ, filter, Beat FX and the FLX4's Smart CFX and Smart Fader.
+- A pad editor for cutting samples and programming build-ups into a drop.
 - Set recording to WAV or MP3.
 
-## Pad editor
+## How to use it
 
-Right-click a library track and choose **Cut sample…** or open **Pad editor → Samples**.
-You can also pick a file, drop audio onto the editor or start at either deck's playhead.
-Click the overview to find a section, then drag across the detailed waveform to make a cut.
-Drag either edge to trim, or enter the in and out times in seconds. Snap and beat lengths
-are available when the track has a grid. Preview the cut, name it and save to a sampler pad.
-**Next cut** advances by that length and selects another empty pad if one is available.
-The eight pads hold up to 30 seconds each. Saved cuts are local copies, so the original file
-can move. Pick an occupied slot and use **Edit pad** to make another cut from it.
+Everything is in the [user guide](docs/user-guide.md), which is the same text as **Help** in the app (F1).
+Some places to start:
 
-In **Pad editor → PAD FX2**, choose a pad, template and length from 1 to 32 bars.
-Drag the graph points for each effect. **Test build** runs the program over a test beat
-or repeats your cut at its original speed. BPM sets the build timing. Listen for the
-dry beat after the drop. Save each edited pad before closing. Both decks share the programs.
+- [Getting started](docs/user-guide.md#getting-started)
+- [Quick tips](docs/user-guide.md#quick-tips)
+- [Pad editor](docs/user-guide.md#pad-editor): cut samples and program build-ups
+- [Keyboard](docs/user-guide.md#keyboard)
+- [Fixing problems](docs/user-guide.md#fixing-problems)
 
-Previews default to headphones 3/4 on a four-channel device. On stereo they play through
-the master output, so the audience can hear them. Previews stay out of set recordings.
-
-- **SHIFT + PAD FX** selects PAD FX2. Shift-click PAD FX on a laptop. Press a pad to arm
-  its build for the next drop, or press again to cancel. SHIFT + pad toggles a drop mark.
-- **SHIFT + HOT CUE** selects BUILD for the former PAD FX2 effects. Hold a pad for rolls,
-  brakes, trans or echo.
-
-After building, run `node scripts/check-pad-editor.mjs` to check the editor in a temporary profile.
+Short tips also show in the corner of the library while nothing is playing. Turn them off on the tip itself,
+or in Help.
 
 ## Getting started
 
@@ -72,7 +61,8 @@ latency figure estimates the delay from the playback buffers and excludes any ex
 
 Pull requests to main run the test suite, build the Mac app and check playback on macOS.
 To exercise the library and two-deck workflow locally with a temporary profile, run
-`npm run build` followed by `node scripts/check-live-mix.mjs`. Before opening a pull request, run:
+`npm run build` followed by `node scripts/check-live-mix.mjs`. `node scripts/check-pad-editor.mjs` does the
+same for the pad editor. Before opening a pull request, run:
 
 ```
 npm test
@@ -80,23 +70,14 @@ npm run typecheck
 npm run lint
 ```
 
-## Preparing a set
+## Changing the help
 
-Turn on **Auto cues** before importing tracks, or select existing tracks and right-click
-**Generate mix cues**. Mix in starts at the first detected percussion, including quiet hats.
-Fully in follows after 32 bars, or 64 for tracks longer than six minutes. Mix out targets a
-phrase with 60–90 seconds of music left, usually 32 or 48 bars. Fully out marks the last
-playable downbeat. Short edits use shorter blends. Review the suggestions under **Cues**.
+The words are in `src/renderer/src/helpText.ts`, and the tips in `src/renderer/src/tips.ts`. Do not edit
+`docs/user-guide.md` by hand: a test fails when it differs from the app. After changing the words, run:
 
-Auto cues fills empty pads. **Update matching sets** also retimes an older automatic A–D set
-when all four cues still match the old analysis and none came from an imported set.
-Performance has half-beat and whole-beat grid shifts to the right
-of each waveform.
-
-Press **N** to queue selected tracks or **Shift+N** to put them first. In **Up next**, choose
-the deck and enable **Continuous play**. The next track starts from the beginning at the natural
-end of the current track. The other deck stays available. Playback stops when the queue runs out.
-The queue survives a restart. Automatic playback must be enabled again.
+```
+npm run docs:guide
+```
 
 ## Building installers
 
@@ -124,7 +105,7 @@ signed or notarised.
 | `src/shared/`           | Types and parsers used by both processes, such as the rekordbox XML reader                         |
 | `native/`               | Optional Rust WASAPI output for Windows                                                            |
 | `tests/`                | Vitest tests, laid out like `src/`                                                                 |
-| `docs/`                 | Design notes, checklists and the handover. Start with `docs/handover.md`                           |
+| `docs/`                 | The user guide (`user-guide.md`), design notes, checklists and the handover                        |
 
 ## Saved data
 

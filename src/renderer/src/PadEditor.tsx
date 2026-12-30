@@ -4,6 +4,8 @@ import { BUILD_PADS, type BuildRecipe } from '../../shared/build'
 import type { Session } from './session'
 import type { SampleClip } from './sampler'
 import { BuildCurve } from './BuildCurve'
+import { HelpLink } from './Help'
+import { isHelpKey, openHelp } from './helpOpen'
 import { SampleWave } from './SampleWave'
 import {
   cutClip,
@@ -231,6 +233,7 @@ function PadEditor({ session, path, close }: Props): React.JSX.Element {
   const canPreview = output && (!loading || (fx && !useCut)) && !saving
   const playing = beatsLeft !== null
   const pads = fx ? drafts.map((p) => p.name || p.kind.toUpperCase()) : sampler.slots
+  const guide = { topic: 'pad-editor', section: fx ? 'Program a build-up' : 'Cut a sample' }
   return (
     <dialog
       ref={dialog}
@@ -244,6 +247,11 @@ function PadEditor({ session, path, close }: Props): React.JSX.Element {
       }}
       onKeyDown={(e) => {
         e.stopPropagation()
+        if (isHelpKey(e)) {
+          e.preventDefault()
+          openHelp(guide)
+          return
+        }
         if (
           e.code === 'Space' &&
           !(
@@ -283,7 +291,8 @@ function PadEditor({ session, path, close }: Props): React.JSX.Element {
           </button>
         ))}
         <span className="pe-space" />
-        <span>{fx ? 'SHIFT + PAD FX' : 'SAMPLER'}</span>
+        <span title="The pad mode these pads play in">{fx ? 'SHIFT + PAD FX' : 'SAMPLER'}</span>
+        <HelpLink about="the pad editor" to={guide} />
         <button aria-label="Close pad editor" onClick={close}>
           ×
         </button>
@@ -309,7 +318,11 @@ function PadEditor({ session, path, close }: Props): React.JSX.Element {
               >
                 Open file…
               </button>
-              <button disabled={!chosen || loading} onClick={() => chosen && void load(chosen)}>
+              <button
+                title="Cut from the track chosen in the library"
+                disabled={!chosen || loading}
+                onClick={() => chosen && void load(chosen)}
+              >
                 Selected track
               </button>
               {session.view.decks.map(({ track }, i) => (
@@ -337,7 +350,16 @@ function PadEditor({ session, path, close }: Props): React.JSX.Element {
             />
             <div className="pe-row pe-settings">
               {(['fadeIn', 'fadeOut', 'gain'] as const).map((key, i) => (
-                <label key={key}>
+                <label
+                  key={key}
+                  title={
+                    [
+                      'Ease the start in, so it does not click',
+                      'Ease the end out, so it does not click',
+                      'Make the cut louder or quieter'
+                    ][i]
+                  }
+                >
                   {['Fade in', 'Fade out', 'Gain'][i]}
                   <input
                     type="range"
@@ -355,6 +377,7 @@ function PadEditor({ session, path, close }: Props): React.JSX.Element {
                 </label>
               ))}
               <button
+                title="Play the cut backwards"
                 aria-pressed={trim.reverse}
                 onClick={() => {
                   reset()
@@ -369,6 +392,7 @@ function PadEditor({ session, path, close }: Props): React.JSX.Element {
         <div className="pe-row pe-monitor">
           <button
             className="pe-play"
+            title="Start or stop with the space bar"
             aria-pressed={playing}
             disabled={!canPreview}
             onClick={preview}
@@ -376,6 +400,7 @@ function PadEditor({ session, path, close }: Props): React.JSX.Element {
             {playing ? '■  Stop' : fx ? '▶  Test build' : '▶  Preview'}
           </button>
           <button
+            title="Repeat the preview. This does not change the saved pad"
             aria-pressed={loop}
             onClick={() => {
               reset()
@@ -510,7 +535,12 @@ function PadEditor({ session, path, close }: Props): React.JSX.Element {
                 />
               </label>
               {fx ? (
-                <button onClick={() => edit(BUILD_PADS[pad])}>Restore preset</button>
+                <button
+                  title="Put back the build-up this pad came with"
+                  onClick={() => edit(BUILD_PADS[pad])}
+                >
+                  Restore preset
+                </button>
               ) : (
                 assigned && (
                   <>

@@ -6,6 +6,8 @@ import { useEffect, useRef } from 'react'
  */
 export function Press(props: {
   label: string
+  /** Shown on hover instead of the label, when there is more to say. */
+  hint?: string
   className: string
   x: number
   y: number
@@ -17,7 +19,7 @@ export function Press(props: {
   onClear?: () => void
   children: React.ReactNode
 }): React.JSX.Element {
-  const { label, className, x, y, on, style, part, onDown, onUp, onClear, children } = props
+  const { label, hint, className, x, y, on, style, part, onDown, onUp, onClear, children } = props
   // If the button leaves the screen while held, it counts as let go.
   const release = useRef<(() => void) | null>(null)
   useEffect(() => () => release.current?.(), [])
@@ -49,7 +51,7 @@ export function Press(props: {
         onClear?.()
       }}
     >
-      <title>{label}</title>
+      <title>{hint ?? label}</title>
       {children}
     </g>
   )

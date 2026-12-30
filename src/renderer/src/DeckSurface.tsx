@@ -15,6 +15,7 @@ import { buildName } from './buildText'
 import type { DeckId } from '../../shared/types'
 import { dragClass, dragProps } from './drag'
 import { hotCueVar, MODE_VAR, tint } from './palette'
+import { keyFor } from './keys'
 import { pitchText } from './mixerValues'
 import { TRACK_MIME } from './drop'
 import { Press } from './Press'
@@ -305,6 +306,7 @@ export function DeckPads({
           <Press
             key={i}
             label={p.name}
+            hint={`${p.name} (${keyFor(deck, i)} on the keyboard)`}
             className={`pad ${p.look}${d.pressedPads.has(i) ? ' held' : ''}`}
             x={L.left + (i % 4) * (L.padW + L.gap)}
             y={L.top + L.modeH + L.gap + (i < 4 ? 0 : L.padH + L.gap)}
@@ -387,6 +389,7 @@ export function DeckTransport({ session, deck }: Part): React.JSX.Element {
   }
   const keys: {
     label: string
+    hint?: string
     text: string
     on?: boolean
     lit?: boolean
@@ -394,14 +397,23 @@ export function DeckTransport({ session, deck }: Part): React.JSX.Element {
   }[] = [
     {
       label: 'Loop in',
+      hint: 'Loop in: start a loop here',
       text: 'IN',
       lit: true,
       on: d.loopIn !== null || s.looping,
       down: () => perf.loopIn(deck)
     },
-    { label: 'Loop out', text: 'OUT', lit: true, on: s.looping, down: () => perf.loopOut(deck) },
+    {
+      label: 'Loop out',
+      hint: 'Loop out: end the loop here and play it',
+      text: 'OUT',
+      lit: true,
+      on: s.looping,
+      down: () => perf.loopOut(deck)
+    },
     {
       label: '4 beat loop, or leave the loop',
+      hint: `4 beat loop, or leave the loop (${keyFor(deck, 'loop')} on the keyboard)`,
       text: s.looping ? 'EXIT' : '4 BEAT',
       on: s.looping,
       down: () => perf.loopToggle(deck)
@@ -417,6 +429,7 @@ export function DeckTransport({ session, deck }: Part): React.JSX.Element {
     <svg className="surface transport" ref={frame} viewBox={`0 0 ${w} ${h}`} aria-label="Transport">
       <Press
         label="Cue"
+        hint={`Cue (${keyFor(deck, 'cue')} on the keyboard). Stopped: marks this place, and plays while held there. Playing: goes back and stops`}
         className="big cue"
         x={cueAt.x}
         y={cueAt.y}
@@ -431,6 +444,7 @@ export function DeckTransport({ session, deck }: Part): React.JSX.Element {
       </Press>
       <Press
         label={s.playing ? 'Pause' : 'Play'}
+        hint={`${s.playing ? 'Pause' : 'Play'} (${keyFor(deck, 'play')} on the keyboard)`}
         className="big play"
         x={playAt.x}
         y={playAt.y}
@@ -453,6 +467,7 @@ export function DeckTransport({ session, deck }: Part): React.JSX.Element {
           <Press
             key={k.label}
             label={k.label}
+            hint={k.hint}
             className={`key c-loop${k.lit ? ' lit' : ''}`}
             x={p.x}
             y={p.y}
@@ -495,7 +510,7 @@ export function DeckTransport({ session, deck }: Part): React.JSX.Element {
         display={J.r > 0 ? undefined : 'none'}
       >
         <title>The jog wheel: its dot turns with the track</title>
-        <circle className="ring" r={J.r - Math.max(1.5, J.r * 0.05)} />
+        <circle className="ring" r={Math.max(0, J.r - Math.max(1.5, J.r * 0.05))} />
         <g ref={spot}>
           <circle
             className="spot"

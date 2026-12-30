@@ -54,6 +54,7 @@ export function BuildCurve({ recipe, change, head }: Props): React.JSX.Element {
         <label>
           Template
           <select
+            title="Start from one of these shapes. It replaces the points you have drawn"
             value={recipe.kind}
             onChange={(e) => {
               const base = BUILD_PADS.find((p) => p.kind === e.target.value)!
@@ -68,7 +69,7 @@ export function BuildCurve({ recipe, change, head }: Props): React.JSX.Element {
           </select>
         </label>
         <span className="pe-space" />
-        <span>Bars</span>
+        <span title="How long the build-up runs before the drop">Bars</span>
         {BARS.map((n) => (
           <button
             key={n}

@@ -2,6 +2,7 @@
 import { useId, useMemo, useState } from 'react'
 import { mixCues } from '../../audio/mixCues'
 import type { DeckId, HotCue, MemoryCue } from '../../shared/types'
+import { HelpLink } from './Help'
 import type { DeckTrack, Session } from './session'
 import { formatTime, useFrame } from './useFrame'
 import { hotCueVar } from './palette'
@@ -119,6 +120,7 @@ export function CueList({ session, deck, track, compact }: Props): React.JSX.Ele
                   Add {available} mix {available === 1 ? 'cue' : 'cues'}
                 </button>
               )}
+              <HelpLink about="cues" to={{ topic: 'pads', section: 'Cue and memory cues' }} />
               <button
                 type="button"
                 className="drop"

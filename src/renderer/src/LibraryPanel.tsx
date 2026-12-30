@@ -18,6 +18,7 @@ import {
   type ColumnChoices
 } from './libraryColumns'
 import { SourceTabs } from './SourceTabs'
+import { TipCard } from './TipCard'
 import { PREVIEW_POINTS, TRACK_COLOURS, type LibraryTrack } from '../../shared/library'
 import type { DeckId } from '../../shared/types'
 import { drawBands } from './bandsDraw'
@@ -392,6 +393,7 @@ function TrackList({ session, onMenu }: { session: Session; onMenu: OpenMenu }):
 
   return (
     <div className="list" ref={list}>
+      <TipCard session={session} />
       {columnMenu && (
         <ContextMenu
           at={columnMenu}
@@ -565,13 +567,15 @@ function TrackList({ session, onMenu }: { session: Session; onMenu: OpenMenu }):
           {rows.length === 0 ? (
             <div className="empty">
               {view.playlist !== null && view.query === ''
-                ? 'This playlist is empty.'
+                ? view.playlistOwn
+                  ? 'This playlist is empty. Drag tracks onto its name, or right-click a track to add it.'
+                  : 'This playlist is empty.'
                 : view.folders.length === 0 && view.playlist === null
                   ? 'Add a music folder, or drop one here, and its tracks show up in this list.'
                   : filterCount > 0
-                    ? 'Nothing passes the filters.'
+                    ? 'No track passes all the filters. Turn one off to see more.'
                     : view.query !== ''
-                      ? 'Nothing matches that search.'
+                      ? 'Nothing matches that search. Try fewer words, or press Esc to clear it.'
                       : view.scanning
                         ? 'Looking for music.'
                         : 'No MP3, FLAC, WAV or M4A files here.'}

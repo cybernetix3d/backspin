@@ -61,6 +61,7 @@ export function Stage({ session }: { session: Session }): React.JSX.Element {
           role="separator"
           aria-orientation="horizontal"
           aria-label="Resize the library"
+          title="Drag to resize the library. Each view keeps its own size"
           aria-valuenow={Math.round(top * 100)}
           tabIndex={0}
           onPointerDown={(ev) => ev.currentTarget.setPointerCapture(ev.pointerId)}

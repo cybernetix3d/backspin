@@ -1,9 +1,11 @@
 // The words in the help guide, and the search over them. Keep them in step with what the app does.
 import { keyFor, type KeyAction } from './keys'
+import { TIPS, type Tip } from './tips'
 
 export type HelpBlock =
   | { kind: 'text'; text: string }
   | { kind: 'steps'; steps: string[] }
+  | { kind: 'bullets'; items: string[] }
   /** A name and what it does. */
   | { kind: 'list'; items: [name: string, about: string][] }
   | { kind: 'table'; head: string[]; rows: string[][] }
@@ -27,6 +29,13 @@ const row = (name: string, action: KeyAction[1]): string[] => [
   keyFor(0, action),
   keyFor(1, action)
 ]
+
+const tipSteps = (wanted: (tip: Tip) => boolean): HelpBlock => ({
+  kind: 'bullets',
+  items: TIPS.filter(wanted).map((t) =>
+    t.keys === undefined ? t.text : `${t.text} Shortcut: ${t.keys}`
+  )
+})
 
 export const HELP: readonly HelpTopic[] = [
   {
@@ -67,6 +76,41 @@ export const HELP: readonly HelpTopic[] = [
           ),
           text(
             'The recording is the master mix. A microphone plugged into the FLX4 is not in it, because the sound never reaches the computer.'
+          )
+        ]
+      }
+    ]
+  },
+  {
+    id: 'tips',
+    title: 'Quick tips',
+    sections: [
+      {
+        title: 'Music and layout',
+        blocks: [
+          tipSteps((t) => t.only !== 'controller' && ['empty', 'library'].includes(t.moment))
+        ]
+      },
+      {
+        title: 'With a track on a deck',
+        blocks: [tipSteps((t) => t.only !== 'controller' && t.moment === 'loaded')]
+      },
+      {
+        title: 'Mixing two tracks',
+        blocks: [tipSteps((t) => t.only !== 'controller' && t.moment === 'both')]
+      },
+      {
+        title: 'With the FLX4',
+        blocks: [tipSteps((t) => t.only === 'controller')]
+      },
+      {
+        title: 'Tips in the app',
+        blocks: [
+          text(
+            'These also show one at a time in the corner of the library, only while nothing is playing or recording. Untick Show tips in the app, at the bottom left of this guide, to stop them. Tick it to start them again from the first.'
+          ),
+          text(
+            'Point at a key or knob to see what it does and its keyboard shortcut. The ? in the pad editor, Cues and Up next opens this guide at the right place.'
           )
         ]
       }
@@ -247,7 +291,7 @@ export const HELP: readonly HelpTopic[] = [
             ],
             [
               'Sampler',
-              'Right-click a track and choose Cut sample, or open Pad editor. Drag across the waveform, preview and save up to 30 seconds to a pad. Press the pad to play, SHIFT and the pad to stop.'
+              'Plays your own sounds. Press the pad to play, SHIFT and the pad to stop. Make sounds in the pad editor, or drag a track from the library onto a pad.'
             ],
             [
               'Key shift',
@@ -260,14 +304,12 @@ export const HELP: readonly HelpTopic[] = [
         title: 'Build up to a drop',
         blocks: [
           text(
-            'In Pad editor, choose PAD FX2, a pad and a template. Drag points to program each effect. Test build plays the test beat or your cut through the drop. Preview uses headphones on four-channel outputs and master on stereo. Save to apply the pad to both decks.'
+            'Choose PAD FX 2 with SHIFT + PAD FX. Press a pad to arm a build-up for the next drop. It starts by itself, the deck counts down, and the effect cuts at the drop. Press the pad again to cancel.'
           ),
           text(
-            'Choose PAD FX2 with SHIFT + PAD FX. Press a pad to arm a build for the next drop. The deck counts down, then cuts the effect at the drop. Press the pad again to cancel.'
+            'Backspin guesses where the drops are. Hold SHIFT and press any PAD FX 2 pad to mark a drop where the track is now, or to remove the one there.'
           ),
-          text(
-            'Backspin guesses where the drops are. Hold SHIFT and press any PAD FX2 pad to mark a drop where the track is now, or to remove the one there.'
-          )
+          text('You can change what each pad does. See Program a build-up, under Pad editor.')
         ]
       },
       {
@@ -289,6 +331,73 @@ export const HELP: readonly HelpTopic[] = [
           text(
             'Open Cues in any view to save memory cues or loops. In Full decks, MEM saves the current place or loop and the arrows move between marks.'
           )
+        ]
+      }
+    ]
+  },
+  {
+    id: 'pad-editor',
+    title: 'Pad editor',
+    sections: [
+      {
+        title: 'Cut a sample',
+        blocks: [
+          steps(
+            'Right-click a track in the library and choose Cut sample. Or open Pad editor in the top bar and pick a file, the selected track or a deck. Choosing a deck starts the cut where that deck is now.',
+            'Click the small waveform to go to a part of the track.',
+            'Drag across the big waveform to choose the cut, up to 30 seconds. Drag an edge to trim it, or the middle to move it.',
+            'Press Preview, or the space bar, to hear it.',
+            'Choose one of the eight pads, type a name and press Save.'
+          ),
+          text(
+            'Play it from any deck: choose SAMPLER and press the pad. The sample is a copy, so you can move or delete the track.'
+          )
+        ]
+      },
+      {
+        title: 'Get a clean cut',
+        blocks: [
+          list(
+            ['Snap', 'Keeps the edges on the beats. Turn it off to cut anywhere.'],
+            ['Beats', 'Makes the cut exactly 1, 2, 4, 8 or 16 beats long.'],
+            ['In and Out', 'Type exact times in seconds.'],
+            ['− + and Fit cut', 'Zoom out, zoom in, or fill the view with the cut.'],
+            ['Fade in and Fade out', 'Soften the edges. Raise them a little if you hear a click.'],
+            ['Gain and Reverse', 'Make it louder or quieter, or play it backwards.'],
+            [
+              'Next cut',
+              'Moves on by the same length and picks the next empty pad. Good for slicing up a break.'
+            ],
+            ['Edit pad', 'Opens a saved sample so you can change it.']
+          ),
+          text('Snap and Beats need a track with a beat grid.')
+        ]
+      },
+      {
+        title: 'Program a build-up',
+        blocks: [
+          steps(
+            'Open Pad editor and choose PAD FX2, then one of the eight pads.',
+            'Choose a template and how many bars it runs before the drop, from 1 to 32.',
+            'Choose an effect on the left and drag its points. Left is the start and right is the drop. A lit dot marks the effects in use.',
+            'Press Test build and listen for the clean beat after the drop.',
+            'Press Save. Do this for each pad marked Edited, as closing the editor drops changes you have not saved.'
+          ),
+          text(
+            'Choosing another template replaces the points you have drawn. Clear lane takes one effect out. Restore preset puts back the original, and you still need to save it.'
+          ),
+          text(
+            'Both decks share these eight build-ups. To use one, see Build up to a drop, under Pads, cues and loops.'
+          )
+        ]
+      },
+      {
+        title: 'Who hears the preview',
+        blocks: [
+          text(
+            'With the FLX4, or another output with four channels, previews play in your headphones. On a stereo output they play on the master, so the crowd hears them too. The editor shows which one beside the Preview key.'
+          ),
+          text('Previews are never in a recording.')
         ]
       }
     ]
@@ -496,6 +605,10 @@ export const HELP: readonly HelpTopic[] = [
               ['Move through tracks', '↑ ↓ Page Up Page Down'],
               ['Load the chosen track', 'Enter'],
               ['Open the track’s menu', 'Shift + F10'],
+              ['Add tracks to Up next', 'N'],
+              ['Put tracks first in Up next', 'Shift + N'],
+              ['Select every track in the list', 'Ctrl or Cmd + A'],
+              ['Preview in the pad editor', 'Space'],
               ['Open this guide', 'F1, or Ctrl or Cmd + /']
             ]
           }
@@ -625,6 +738,8 @@ const wordsOf = (block: HelpBlock): string => {
       return block.text
     case 'steps':
       return block.steps.join(' ')
+    case 'bullets':
+      return block.items.join(' ')
     case 'list':
       return block.items.flat().join(' ')
     case 'table':

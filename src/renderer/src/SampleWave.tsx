@@ -196,13 +196,18 @@ export function SampleWave({ source, region, change, head }: Props): React.JSX.E
         <span className="pe-space" />
         {grid ? (
           <>
-            <button aria-pressed={snap} onClick={() => setSnap(!snap)}>
+            <button
+              title="Keep the edges on the beats"
+              aria-pressed={snap}
+              onClick={() => setSnap(!snap)}
+            >
               Snap
             </button>
             <span>Beats</span>
             {[1, 2, 4, 8, 16].map((n) => (
               <button
                 key={n}
+                title={`Make the cut ${n} beat${n === 1 ? '' : 's'} long`}
                 disabled={n * beat > duration + 0.0001 || n * beat > SAMPLE_SECONDS}
                 onClick={() => change(regionAt(duration, quantize(start), n * beat))}
               >

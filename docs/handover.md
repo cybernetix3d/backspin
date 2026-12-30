@@ -1,4 +1,7 @@
-# Handover: start here
+# Handover from 2026-12-16 (history)
+
+Everything below has since been merged into `main`, and most of its gaps are built. For how the app works now, read
+the [user guide](user-guide.md). For the code, read the [README](../README.md).
 
 Written 2026-12-16, on the Mac. Older background: `docs/mac-handover.md` (set-up, how Tim works, developer aids)
 and `docs/2026-12-14-dj-app-design.md` (the original design).

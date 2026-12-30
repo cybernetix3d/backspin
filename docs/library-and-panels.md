@@ -16,7 +16,8 @@ Views differ in how much of the decks they draw. Cmd or Ctrl with 1 to 4 switche
 | **Full decks** | Everything, in panels that move, hide and lock | Playing without the controller |
 
 - The bar above the library drags to size it. Each view keeps its own size.
-- Beat grid, memory cues, the tempo fader and choosing a Beat FX on screen are only in Full decks.
+- The tempo fader and choosing a Beat FX on screen are only in Full decks. Beat grid keys are beside the waveforms in
+  Performance too, and Cues opens in every view.
 - Views and their deck size are listed in `src/renderer/src/layout.ts`, and drawn in `Stage.tsx`. Row heights
   are in `panelSizes.ts`. `mixerParts.ts` is shared by the full and the small mixer.
 
@@ -35,7 +36,7 @@ Views differ in how much of the decks they draw. Cmd or Ctrl with 1 to 4 switche
 
 ## Not built
 
-Playlists, editing tags, artwork, rekordbox import, AIFF files, tracks over 30 minutes.
+AIFF files, tracks over 30 minutes, writing tags back to the music files.
 
 ## To check on the FLX4
 

@@ -31,7 +31,7 @@ on screen or on the controller, gets a white outline. The FLX4's own pad lights 
 
 ## Not built
 
-Sampler, Keyboard, Key Shift and Pad FX 2 modes, loop in/out adjust, beat grid editing, key lock.
+Keyboard pad mode (BUILD is in its place), loop in/out adjust, beat grid moves smaller than half a beat.
 
 ## To check on the FLX4
 

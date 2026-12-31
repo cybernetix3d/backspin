@@ -88,12 +88,30 @@ body {
   font-size: 12px;
 }
 
-.show-recording {
+.show-recording,
+.auto-mix-chip {
   border: 0;
   font-family: var(--body);
   cursor: pointer;
 }
-.show-recording:hover {
+.auto-mix-chip,
+.auto-mix-chip > * {
+  flex-shrink: 0;
+}
+.auto-mix-chip b {
+  max-width: 200px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-weight: 450;
+}
+/* Less than this and the title would push out the other readouts. The tooltip and Up next name it. */
+@media (max-width: 1760px) {
+  .auto-mix-chip b {
+    display: none;
+  }
+}
+.show-recording:hover,
+.auto-mix-chip:hover {
   background: var(--raised);
   color: var(--text);
 }
@@ -178,6 +196,7 @@ body {
   box-shadow: 0 0 7px 1px color-mix(in srgb, var(--red) 75%, transparent);
 }
 .record:focus-visible,
+.auto-mix-chip:focus-visible,
 .show-recording:focus-visible {
   outline: 2px solid var(--text);
   outline-offset: 2px;

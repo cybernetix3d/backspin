@@ -119,6 +119,34 @@ export function mixCues(
   return times.map((sec, i) => ({ sec, name: NAMES[i], color: null }))
 }
 
+/** Where a track is mixed in and out, in seconds. */
+export interface MixPoints {
+  in: number
+  fullyIn: number
+  out: number
+  fullyOut: number
+}
+
+/** The suggested points, with the track's own cues of the same names in their place if they make sense. */
+export function mixPoints(
+  proposed: HotCue[],
+  own: readonly (HotCue | null)[],
+  durationSec: number
+): MixPoints {
+  const pick = (sec: (name: string, i: number) => number): MixPoints => {
+    const [a, b, c, d] = NAMES.map(sec)
+    return { in: a, fullyIn: b, out: c, fullyOut: d }
+  }
+  const suggested = pick((_, i) => proposed[i]?.sec ?? (durationSec * i) / 3)
+  const chosen = pick(
+    (name, i) => own.find((cue) => cue?.name === name)?.sec ?? Object.values(suggested)[i]
+  )
+  const { in: from, fullyIn, out, fullyOut } = chosen
+  return from < fullyIn && from < out && out < fullyOut && fullyOut <= durationSec
+    ? chosen
+    : suggested
+}
+
 /** Original energy-based suggestions, also used to recognise unedited older sets. */
 function energyCues(
   zoom: Bands,

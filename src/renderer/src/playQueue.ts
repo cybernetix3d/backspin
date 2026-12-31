@@ -88,12 +88,12 @@ export class PlayQueue<T> {
     this.patch({ continuous, notice: '' })
   }
 
-  add(items: string[], first = false): void {
+  add(items: string[], first = false, open = true): void {
     if (!items.length) return
     const old = this.view.paths
     this.patch({
       paths: [...new Set(first ? [...items, ...old] : [...old, ...items])],
-      open: true,
+      open: open || this.view.open,
       notice: ''
     })
   }
@@ -160,12 +160,15 @@ export class PlayQueue<T> {
         this.remove(path)
         return
       }
-      this.remove(path)
-      this.patch({
-        notice: 'Skipped ' + (path.split(/[\\/]/).pop() ?? path) + ' · ' + track,
-        pending: this.view.paths.length > 0
-      })
+      this.skip(path, track)
+      this.patch({ pending: this.view.paths.length > 0 })
     }
+  }
+
+  /** Leaves out a track that cannot be played, and says why. */
+  skip(path: string, why: string): void {
+    this.remove(path)
+    this.patch({ notice: 'Skipped ' + (path.split(/[\\/]/).pop() ?? path) + ' · ' + why })
   }
 }
 

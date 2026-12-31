@@ -2,7 +2,7 @@
 // beat jump, pads, Beat FX and the two Smart buttons. The controller and the
 // on-screen buttons both come through here, so they always behave the same.
 import { faderToRate, type TempoRange } from '../audio/core/tempo'
-import { shiftGrid, type BeatGrid } from '../audio/beatgrid'
+import { beatRatio, shiftGrid, type BeatGrid } from '../audio/beatgrid'
 import { mergeMixCues } from '../audio/mixCues'
 import { fromCentre } from '../audio/core/curves'
 import { FX_BEATS, FX_KINDS, type FxKind, type FxSetting } from '../shared/fx'
@@ -97,11 +97,12 @@ export interface DeckPerformance {
   keyLock: boolean
   /** Semitones the key is moved by, -12 to 12. */
   keyShift: number
+  /** Playback speed asked for: 1 = normal. */
+  rate: number
 }
 interface DeckInternal extends DeckPerformance {
   /** SHIFT held on the controller. `shift` is this or the on-screen latch. */
   shiftHeld: boolean
-  rate: number
   /** The fader is somewhere else than the tempo in use, until it is moved across it. */
   waiting: boolean
   heldPads: Set<number>
@@ -325,6 +326,13 @@ export class Performance {
     return target
   }
 
+  /** Auto mix sets a deck's speed. The tempo fader takes over again once it is moved across it. */
+  easeRate(deck: DeckId, rate: number): void {
+    if (this.follows(deck)) return
+    this.own[deck].waiting = true
+    this.setRate(deck, rate)
+  }
+
   cycleRange(deck: DeckId): void {
     const d = this.own[deck]
     d.range = TEMPO_RANGES[(TEMPO_RANGES.indexOf(d.range) + 1) % TEMPO_RANGES.length]
@@ -411,9 +419,7 @@ export class Performance {
 
   /** How many of this track's beats go into one of `bpm`'s: 1, or 2 or a half when that is closer. */
   private beatRatio(deck: DeckId, bpm: number): number {
-    const own = this.own[deck].grid?.bpm ?? bpm
-    const distance = (k: number): number => Math.abs(Math.log((bpm * k) / own))
-    return [1, 2, 0.5].reduce((best, k) => (distance(k) < distance(best) - 1e-9 ? k : best))
+    return beatRatio(this.own[deck].grid?.bpm ?? bpm, bpm)
   }
 
   private matchTempo(deck: DeckId): void {

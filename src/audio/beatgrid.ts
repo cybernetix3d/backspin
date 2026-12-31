@@ -29,6 +29,12 @@ export function shiftGrid(grid: BeatGrid, beats: number): BeatGrid {
   return { bpm: grid.bpm, firstBeatSec: first < 0 ? first + beat : first, firstBarSec: bar }
 }
 
+/** How many beats at `own` BPM go into one at `bpm`: 1, or 2 or a half when that is closer. */
+export function beatRatio(own: number, bpm: number): number {
+  const distance = (k: number): number => Math.abs(Math.log((bpm * k) / own))
+  return [1, 2, 0.5].reduce((best, k) => (distance(k) < distance(best) - 1e-9 ? k : best))
+}
+
 const HOP = 256
 const MIN_BPM = 70
 const MAX_BPM = 180

@@ -92,6 +92,9 @@ The installers go to `dist/`. The Windows installer adds Start menu and desktop 
 are in `electron-builder.yml`. Each installer must be built on its own platform, and the Mac build is not
 signed or notarised.
 
+No Mac to hand? On GitHub open Actions, choose Mac dmg and press Run workflow. The dmg (Apple Silicon) is at the
+bottom of the finished run for 14 days.
+
 ## Where things are
 
 | Path                    | What it holds                                                                                      |

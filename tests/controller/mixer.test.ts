@@ -47,3 +47,37 @@ describe('MixerState', () => {
     }
   })
 })
+
+describe('positions held for auto mix', () => {
+  test('the crossfader stays where auto mix put it until the real one is moved', () => {
+    const m = new MixerState(null)
+    m.handle({ type: 'sharedKnob', knob: 'crossfader', value: 0.5 })
+    m.holdCrossfader(1)
+    expect(m.positions.crossfader).toBe(1)
+    expect(m.isSure('crossfader')).toBe(false)
+    m.handle({ type: 'sharedKnob', knob: 'crossfader', value: 0.52 })
+    expect(m.positions.crossfader).toBe(1)
+    m.handle({ type: 'sharedKnob', knob: 'crossfader', value: 0.6 })
+    expect(m.positions.crossfader).toBe(0.6)
+    expect(m.holdsCrossfader).toBe(false)
+    expect(m.isSure('crossfader')).toBe(true)
+  })
+
+  test('held positions are not saved as where the hardware is', () => {
+    const m = new MixerState(null)
+    m.connected()
+    m.holdCrossfader(1)
+    m.openChannel(0)
+    expect(m.positions.channels[0].fader).toBe(1)
+    const next = new MixerState(m.save())
+    next.connected()
+    expect(next.positions).toEqual(neutralMixer(0))
+  })
+
+  test('a channel that is already up is left alone', () => {
+    const m = new MixerState(null)
+    m.handle({ type: 'knob', deck: 1, knob: 'fader', value: 0.4 })
+    m.openChannel(1)
+    expect(m.positions.channels[1].fader).toBe(0.4)
+  })
+})

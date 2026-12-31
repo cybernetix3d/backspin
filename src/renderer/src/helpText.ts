@@ -459,13 +459,51 @@ export const HELP: readonly HelpTopic[] = [
             'Pick tracks and press N to queue them, or Shift+N to put them first. On the FLX4, hold Shift and press the browse knob to queue your selection.',
             'Open Up next to reorder tracks with the arrows. + List adds the current filtered list in order. Each track appears once.',
             'Choose deck A or B, then switch on Continuous play. If that deck is stopped, Play starts the first queued track immediately and replaces anything paused on that deck.',
-            'When the track ends, the next file plays from the beginning on that deck. There is no automatic crossfade. Pausing and cueing keep your place. The last track plays to the end and stops.'
+            'When the track ends, the next file plays from the beginning on that deck. There is no blend between them; use Auto mix for that. Pausing and cueing keep your place. The last track plays to the end and stops.'
           ),
           text(
             'Closing the panel leaves playback alone. Switching decks turns continuous play off. The queue is saved between sessions and automatic playback starts off.'
           ),
           text(
             'Suggestions follow the last track in the queue or the selected deck. They favour compatible keys and nearby tempos in your filtered list, including half and double time. Loaded, queued and recently played tracks are excluded.'
+          )
+        ]
+      },
+      {
+        title: 'Auto mix',
+        blocks: [
+          text(
+            'Auto mix plays Up next for you. It swaps between decks A and B, matches the tempo, lines up the beats and blends each track into the next.'
+          ),
+          steps(
+            'Add tracks to Up next and open it.',
+            'Press Auto mix. It joins the deck that is playing, or starts the first track in the list if nothing is.',
+            'Watch the top bar in any view. It shows what is happening, the time to the next blend and, when there is room, the next track.',
+            'Press Auto mix again to turn it off. A blend that has started is finished first. When the list runs out, the last track plays to its end and auto mix turns off.'
+          ),
+          list(
+            [
+              'Where it blends',
+              'From Mix out on the old track and Mix in on the new one, moved to the nearest phrase or bar that fits. To change a blend, move those cues. Tracks without them get the same suggestions as Auto cues, which often means blends of about a minute.'
+            ],
+            [
+              'Sound',
+              'The crossfader moves across and the bass swaps around the middle. Afterwards the new track eases back to its own tempo.'
+            ],
+            [
+              'When beats cannot be matched',
+              'Tracks without a beat grid, or more than 10% apart in tempo, get a plain fade of up to 8 seconds at the end. Half and double time count as close.'
+            ],
+            ['Files that will not load', 'They are skipped, and Up next says which one.']
+          ),
+          text(
+            'You can step in at any time. Move the crossfader or a channel fader during a blend and the mix is yours. Auto mix carries on once one deck has played alone for 8 seconds. Knobs, effects and scratching do not stop it.'
+          ),
+          text(
+            'The FLX4’s own crossfader cannot move by itself, so the one on screen shows where the mix is. Move the real one a little to take it back.'
+          ),
+          text(
+            'Pausing the only deck playing makes auto mix wait until you press Play. A loop holds the next blend until you leave it. A track you load on the free deck plays next. Continuous play and Auto mix cannot be on together.'
           )
         ]
       },

@@ -5,6 +5,7 @@ import { OutputMenu } from './OutputMenu'
 import { PanelMenu } from './PanelMenu'
 import { QuantizeButton } from './QuantizeButton'
 import { AutoGainButton } from './AutoGainButton'
+import { AutoMixChip } from './AutoMixSwitch'
 import { RecordButton } from './RecordButton'
 import { getSession, NOTICES, type Session } from './session'
 import { Stage } from './Stage'
@@ -46,6 +47,7 @@ function Screen({ session }: { session: Session }): React.JSX.Element {
         <ViewSwitch session={session} />
         <PadEditorButton session={session} />
         <span className="spacer" />
+        <AutoMixChip session={session} />
         <LibraryActivity session={session} />
         {view.controllerConnected ? (
           <span className="chip">

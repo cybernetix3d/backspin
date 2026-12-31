@@ -70,6 +70,12 @@ export const TIPS: readonly Tip[] = [
     help: { topic: 'library', section: 'Up next and continuous play' }
   },
   {
+    id: 'auto-mix',
+    moment: 'library',
+    text: 'Want the set to run itself? Press Auto mix in Up next to beat match and blend the list.',
+    help: { topic: 'library', section: 'Auto mix' }
+  },
+  {
     id: 'library-size',
     moment: 'library',
     text: 'Drag the bar above the library to make it bigger or smaller. Each view remembers its size.',

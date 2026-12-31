@@ -1,6 +1,7 @@
 import { useMemo, useState, useSyncExternalStore } from 'react'
 import { fileName } from '../../shared/library'
 import { wheelName } from '../../shared/key'
+import { AutoMixSwitch } from './AutoMixSwitch'
 import { Cover } from './Cover'
 import { TRACK_MIME, TRACKS_MIME } from './drop'
 import { lengthText } from './libraryText'
@@ -15,6 +16,7 @@ type Props = { session: Session }
 export function QueueButton({ session }: Props): React.JSX.Element {
   const { queue } = session
   const { paths, open, continuous, deck } = useSyncExternalStore(queue.subscribe, queue.getView)
+  const { on } = useSyncExternalStore(session.autoMix.subscribe, session.autoMix.getView)
   return (
     <button
       type="button"
@@ -29,6 +31,7 @@ export function QueueButton({ session }: Props): React.JSX.Element {
       </svg>
       Up next <b>{paths.length}</b>
       {continuous && <strong>Auto {'AB'[deck]}</strong>}
+      {on && <strong>Auto mix</strong>}
     </button>
   )
 }
@@ -39,6 +42,7 @@ export function UpNext({ session }: Props): React.JSX.Element {
     queue.subscribe,
     queue.getView
   )
+  const { on: mixing } = useSyncExternalStore(session.autoMix.subscribe, session.autoMix.getView)
   const { rows, playedSince, picked } = useSyncExternalStore(library.subscribe, library.getView)
   const { decks } = useSyncExternalStore(session.subscribe, session.getView)
   const [playing, setPlaying] = useState(false)
@@ -117,6 +121,7 @@ export function UpNext({ session }: Props): React.JSX.Element {
               key={d}
               aria-label={'Use deck ' + 'AB'[d]}
               aria-pressed={deck === d}
+              disabled={mixing}
               onClick={() => queue.select(d)}
             >
               {'AB'[d]}
@@ -140,16 +145,19 @@ export function UpNext({ session }: Props): React.JSX.Element {
         <button
           type="button"
           className="queue-start"
-          disabled={pending || playing || !paths.length || decks[deck].loading}
+          disabled={mixing || pending || playing || !paths.length || decks[deck].loading}
           title={
-            playing
-              ? 'Stop deck ' + letter + ' to start a different track'
-              : 'Load and play the first queued track on deck ' + letter
+            mixing
+              ? 'Auto mix starts the tracks'
+              : playing
+                ? 'Stop deck ' + letter + ' to start a different track'
+                : 'Load and play the first queued track on deck ' + letter
           }
           onClick={() => void queue.play()}
         >
           ▶ {pending ? 'Loading' : 'Play ' + letter}
         </button>
+        <AutoMixSwitch session={session} />
       </div>
       <div className="queue-body">
         {notice && (

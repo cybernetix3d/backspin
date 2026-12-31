@@ -18,6 +18,7 @@ export function SourceTabs({ session }: { session: Session }): React.JSX.Element
   const { mode, folded, source, tree } = useSyncExternalStore(layout.subscribe, layout.getView)
   const open = !folded.includes(mode)
   const queue = useSyncExternalStore(session.queue.subscribe, session.queue.getView)
+  const { on: mixing } = useSyncExternalStore(session.autoMix.subscribe, session.autoMix.getView)
   return (
     <nav className="source-tabs" aria-label="Library">
       {SOURCES.map((s) => {
@@ -53,6 +54,7 @@ export function SourceTabs({ session }: { session: Session }): React.JSX.Element
         >
           Up next · {queue.paths.length}
           {queue.continuous ? ' · Auto ' + 'AB'[queue.deck] : ''}
+          {mixing && ' · Auto mix'}
         </button>
       )}
       {mode === 'browse' ? null : (

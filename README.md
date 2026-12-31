@@ -9,6 +9,7 @@ What it does today:
 - A library with BPM, key, beat grid and bar analysis, playlists, and rekordbox XML import.
 - Two decks with hot cues, loops, beat jump, Beat Sync with a Master deck, and grid nudging.
 - Up next with opt-in continuous playback on one deck, plus key and tempo suggestions.
+- Auto mix, which plays Up next hands-free: it swaps between the decks and beat matches each blend.
 - Genre and group editing, with filters for both. The music files stay untouched.
 - Optional automatic mix cues on pads A–D and a cue editor in every view.
 - Right-click the library header to show or hide columns. Ctrl+A (Cmd+A on Mac) selects the filtered list for batch actions.
@@ -62,7 +63,8 @@ latency figure estimates the delay from the playback buffers and excludes any ex
 Pull requests to main run the test suite, build the Mac app and check playback on macOS.
 To exercise the library and two-deck workflow locally with a temporary profile, run
 `npm run build` followed by `node scripts/check-live-mix.mjs`. `node scripts/check-pad-editor.mjs` does the
-same for the pad editor. Before opening a pull request, run:
+same for the pad editor, and `node scripts/check-auto-mix.mjs` lets auto mix play four tracks, then times the
+beats in a recording of it. Before opening a pull request, run:
 
 ```
 npm test

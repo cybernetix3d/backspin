@@ -27,8 +27,10 @@ import { memoryFromRekordbox, savedMemoryCues, saveMemoryCues } from './memorySt
 import { LibraryStore } from './library'
 import { hearing, PlayedCounter } from './played'
 import { withOwnGrid } from './tempo'
-import { mixCues, mergeMixCues, matchesOldMixCues } from '../../audio/mixCues'
+import { mixCues, mixPoints, mergeMixCues, matchesOldMixCues } from '../../audio/mixCues'
+import type { MixTrack } from '../../audio/mixPlan'
 import type { OwnGrid, RekordboxCues } from '../../shared/library'
+import { AutoMix } from './autoMix'
 import { PlayQueue } from './playQueue'
 
 const CONTROLLER_NAME = 'FLX4'
@@ -202,14 +204,13 @@ export class Session {
   readonly queue = new PlayQueue<Prepared>(
     {
       prepare: (path) => this.prepare(path),
-      available: (deck) =>
-        !this.engine.state[deck].playing &&
-        !this.engine.state[deck].scratching &&
-        !this.view.decks[deck].loading,
+      available: (deck) => this.deckFree(deck),
       start: (deck, path, prepared) => this.install(deck, path, prepared, true)
     },
     localStorage
   )
+  /** Plays the queue across both decks, beat matched. */
+  readonly autoMix: AutoMix<Prepared>
 
   private readonly listeners = new Set<() => void>()
   private readonly loadToken = [0, 0]
@@ -235,6 +236,18 @@ export class Session {
     this.recorder = new Recorder(engine)
     this.sampler = new SamplerSlots(engine)
     this.perf = new Performance((cmd) => engine.send(cmd), this.mixer)
+    this.autoMix = new AutoMix(
+      {
+        prepare: (path) => this.prepare(path),
+        available: (deck) => this.deckFree(deck),
+        install: (deck, path, prepared) => this.install(deck, path, prepared, false),
+        track: (deck) => this.mixTrack(deck)
+      },
+      this.queue,
+      this.perf,
+      this.mixer,
+      (cmd) => engine.send(cmd)
+    )
     const { builds } = this.perf
     builds.recipes.forEach((_, pad) => {
       const saved = localStorage.getItem(programKey(pad))
@@ -355,6 +368,7 @@ export class Session {
     })
     await session.connectController(controllerName)
     engine.subscribe((state) => session.queue.update(state))
+    engine.subscribe((state) => session.autoMix.update(state))
     session.listenToKeyboard()
     return session
   }
@@ -488,6 +502,33 @@ export class Session {
       return
     }
     this.install(deck, path, track, false)
+    this.autoMix.loaded(path)
+  }
+
+  /** Nothing would be cut off by loading or starting a track here. */
+  private deckFree(deck: DeckId): boolean {
+    const { playing, scratching } = this.engine.state[deck]
+    return !playing && !scratching && !this.view.decks[deck].loading
+  }
+
+  private readonly mixTracks: ({
+    track: DeckTrack
+    cues: HotCues
+    mix: MixTrack & { path: string }
+  } | null)[] = [null, null]
+
+  /** Where a deck's track can be mixed. Worked out again only when its grid or cues change. */
+  private mixTrack(deck: DeckId): (MixTrack & { path: string }) | null {
+    const { track } = this.view.decks[deck]
+    const cues = this.perf.decks[deck].hotCues
+    if (track === null) return null
+    const known = this.mixTracks[deck]
+    if (known?.track === track && known.cues === cues) return known.mix
+    const { path, grid, durationSec, zoom, sampleRate } = track
+    const points = mixPoints(mixCues(zoom, sampleRate, durationSec, grid), cues, durationSec)
+    const mix = { path, grid, durationSec, points }
+    this.mixTracks[deck] = { track, cues, mix }
+    return mix
   }
 
   private openEditor?: (path: string) => void

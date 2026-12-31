@@ -1,6 +1,7 @@
 // Which tracks have really been played: heard through the master for at least half their
 // length. Checking a track in the headphones, or skipping through it, does not count.
 import { crossfaderGain } from '../../audio/core/curves'
+import { FADER_DOWN } from '../../controller/mixer'
 import type { MixerPositions } from '../../shared/mixer'
 import type { DeckId, EngineState } from '../../shared/types'
 
@@ -8,8 +9,6 @@ import type { DeckId, EngineState } from '../../shared/types'
 export const PLAYED_SHARE = 0.5
 /** Played marks older than this are not shown. */
 export const PLAYED_SHOWN_MS = 12 * 60 * 60 * 1000
-/** Below this the channel fader counts as down. */
-const FADER_DOWN = 0.05
 /** Below this the crossfader counts as cutting the deck. */
 const CROSSFADER_CUT = 0.05
 /** Each second of the track counts once, however often it is heard. */

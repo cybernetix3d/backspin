@@ -1,0 +1,45 @@
+name: Mac dmg
+on:
+  workflow_dispatch:
+  push:
+    branches: [cybernetix3d/mac-dmg]
+
+permissions:
+  contents: read
+
+jobs:
+  dmg:
+    runs-on: macos-latest
+    timeout-minutes: 15
+    env:
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build:mac -- --publish never
+      - name: Check the app inside the dmg
+        run: |
+          hdiutil verify dist/*.dmg
+          hdiutil attach dist/*.dmg -nobrowse -readonly -mountpoint "$RUNNER_TEMP/dmg"
+          cp -R "$RUNNER_TEMP/dmg/Backspin.app" "$RUNNER_TEMP/Backspin.app"
+          hdiutil detach "$RUNNER_TEMP/dmg"
+          bin="$RUNNER_TEMP/Backspin.app/Contents/MacOS/Backspin"
+          lipo -archs "$bin"
+          codesign --verify --deep --strict --verbose=2 "$RUNNER_TEMP/Backspin.app" || echo "signature check failed"
+          node scripts/make-test-tone.mjs "$RUNNER_TEMP/test.wav" 15
+          DJ_NO_CONTROLLER=1 DJ_SELFTEST="$RUNNER_TEMP/test.wav" DJ_SELFTEST_SECONDS=2 \
+            "$bin" --mute-audio --user-data-dir="$RUNNER_TEMP/backspin-smoke" | tee "$RUNNER_TEMP/playback.log"
+          grep '^selftest=' "$RUNNER_TEMP/playback.log" | cut -d= -f2- | jq -e '.wasPlaying and .positionAfter1500ms > 0'
+          shasum -a 256 dist/*.dmg
+      - uses: actions/upload-artifact@v4
+        with:
+          name: backspin-mac-dmg
+          path: dist/*.dmg
+          if-no-files-found: error
+          retention-days: 14

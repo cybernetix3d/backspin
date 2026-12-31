@@ -48,7 +48,64 @@ describe('MixerState', () => {
   })
 })
 
+describe('moved on screen with no controller', () => {
+  test('one control moves and the rest stay as they were', () => {
+    const saved = new MixerState(null)
+    saved.handle({ type: 'knob', deck: 0, knob: 'low', value: 0.1 })
+    saved.handle({ type: 'sharedKnob', knob: 'crossfader', value: 0.9 })
+    for (const memory of [null, saved.save()]) {
+      const m = new MixerState(memory)
+      m.press({ type: 'knob', deck: 1, knob: 'filter', value: 0.7 })
+      const wanted = neutralMixer(1)
+      wanted.channels[1].filter = 0.7
+      expect(m.positions).toEqual(wanted)
+      expect(m.isSure('fader0')).toBe(true)
+    }
+  })
+
+  test('it does not change where the FLX4 is remembered to be', () => {
+    const m = new MixerState(null)
+    m.handle({ type: 'knob', deck: 0, knob: 'fader', value: 0.6 })
+    const later = new MixerState(m.save())
+    later.press({ type: 'knob', deck: 0, knob: 'fader', value: 0.2 })
+    expect(later.save()).toBe(m.save())
+  })
+
+  test('plugging in afterwards does not make the sound jump, but nothing is certain yet', () => {
+    const m = new MixerState(null)
+    m.press({ type: 'knob', deck: 0, knob: 'fader', value: 0.8 })
+    const before = m.positions
+    m.connected()
+    expect(m.positions).toEqual(before)
+    expect(m.isSure('fader0')).toBe(false)
+    m.handle({ type: 'knob', deck: 0, knob: 'fader', value: 0.5 })
+    expect(m.positions.channels[0].fader).toBe(0.5)
+    expect(m.isSure('fader0')).toBe(true)
+  })
+
+  test('the headphone buttons work', () => {
+    const m = new MixerState(null)
+    m.press({ type: 'phones', deck: 1, down: true })
+    expect(m.positions.cue).toEqual([false, true])
+  })
+})
+
 describe('positions held for auto mix', () => {
+  test('decks auto mix opened stay open when an FLX4 is plugged in', () => {
+    const m = new MixerState(null)
+    m.openChannel(0)
+    m.connected()
+    expect(m.positions.channels[0].fader).toBe(1)
+  })
+
+  test('any move on screen takes over', () => {
+    const m = new MixerState(null)
+    m.holdCrossfader(0.5)
+    m.press({ type: 'sharedKnob', knob: 'crossfader', value: 0.51 })
+    expect(m.holdsCrossfader).toBe(false)
+    expect(m.positions.crossfader).toBe(0.51)
+  })
+
   test('the crossfader stays where auto mix put it until the real one is moved', () => {
     const m = new MixerState(null)
     m.handle({ type: 'sharedKnob', knob: 'crossfader', value: 0.5 })

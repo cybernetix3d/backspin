@@ -42,7 +42,9 @@ function restore(saved: string | null): MixerPositions {
  */
 export class MixerState {
   onChange: (p: MixerPositions) => void = () => {}
-  private readonly hardware: MixerPositions
+  private hardware: MixerPositions
+  /** Set on screen while no controller has been seen, so the FLX4's own positions are not lost. */
+  private screen: MixerPositions | null = null
   private readonly moved = new Set<string>()
   private seen = false
   private smartFader = false
@@ -56,7 +58,7 @@ export class MixerState {
 
   /** Neutral until a controller has been seen: without one, tracks can still be previewed. */
   get positions(): MixerPositions {
-    const p = this.seen ? this.hardware : neutralMixer(1)
+    const p = this.unheld
     const [a, b] = p.channels
     return {
       ...p,
@@ -69,11 +71,16 @@ export class MixerState {
     }
   }
 
+  /** The positions without the ones auto mix holds. */
+  private get unheld(): MixerPositions {
+    return this.seen ? this.hardware : (this.screen ?? neutralMixer(1))
+  }
+
   // ---- auto mix ----
 
   /** Moves the crossfader for auto mix, and holds it there until it is moved by hand. */
   holdCrossfader(value: number): void {
-    const hardware = this.held.get('crossfader')?.hardware ?? this.hardware.crossfader
+    const hardware = this.held.get('crossfader')?.hardware ?? this.unheld.crossfader
     this.held.set('crossfader', { value, hardware })
     this.onChange(this.positions)
   }
@@ -85,11 +92,12 @@ export class MixerState {
   /** Makes sure a deck coming in can be heard: a channel fader that is down is held up. */
   openChannel(deck: DeckId): void {
     const { fader } = this.positions.channels[deck]
-    // With no controller seen the faders are open. Keep them so when a control is first moved.
-    if (this.seen && fader > FADER_DOWN) return
+    const up = fader > FADER_DOWN
+    // With no controller seen, hold it even so: plugging one in must not cut the mix.
+    if (this.seen && up) return
     this.held.set('fader' + deck, {
-      value: this.seen ? 1 : fader,
-      hardware: this.hardware.channels[deck].fader
+      value: up ? fader : 1,
+      hardware: this.unheld.channels[deck].fader
     })
     this.onChange(this.positions)
   }
@@ -101,7 +109,8 @@ export class MixerState {
     this.onChange(this.positions)
   }
 
-  private letGo(control: string, value: number): void {
+  private touched(control: string, value: number): void {
+    if (this.seen) this.moved.add(control)
     const held = this.held.get(control)
     if (held !== undefined && Math.abs(value - held.hardware) > TAKE_OVER) this.held.delete(control)
   }
@@ -114,31 +123,48 @@ export class MixerState {
   /** An unplug mid-mix keeps the last positions, so a deck that was faded out stays out. */
   connected(): void {
     if (this.seen) return
-    this.seen = true
+    this.see()
     this.onChange(this.positions)
   }
 
-  handle(ev: MixerEvent): void {
+  /** What was set on screen carries on, so plugging in mid-mix does not make the sound jump. */
+  private see(): void {
+    if (this.seen) return
     this.seen = true
-    this.press(ev)
+    if (this.screen !== null) this.hardware = this.screen
+    const { crossfader, channels } = this.hardware
+    for (const [control, held] of this.held)
+      held.hardware =
+        control === 'crossfader' ? crossfader : channels[control === 'fader0' ? 0 : 1].fader
   }
 
-  /** Same as `handle`, for the on-screen buttons: they say nothing about whether a controller is there. */
+  /** A control on the controller. */
+  handle(ev: MixerEvent): void {
+    this.see()
+    this.apply(ev, this.hardware)
+  }
+
+  /** The same control on screen, which says nothing about whether a controller is there. */
   press(ev: MixerEvent): void {
+    // A mouse does not jitter as a worn fader can, so any move takes over from auto mix.
+    if (ev.type === 'knob') this.held.delete(ev.knob + ev.deck)
+    else if (ev.type === 'sharedKnob') this.held.delete(ev.knob)
+    this.apply(ev, this.seen ? this.hardware : (this.screen ??= neutralMixer(1)))
+  }
+
+  private apply(ev: MixerEvent, to: MixerPositions): void {
     if (ev.type === 'knob') {
-      this.hardware.channels[ev.deck][ev.knob] = ev.value
-      this.moved.add(ev.knob + ev.deck)
-      this.letGo(ev.knob + ev.deck, ev.value)
+      to.channels[ev.deck][ev.knob] = ev.value
+      this.touched(ev.knob + ev.deck, ev.value)
     } else if (ev.type === 'sharedKnob') {
-      this.hardware[ev.knob] = ev.value
-      this.moved.add(ev.knob)
-      this.letGo(ev.knob, ev.value)
+      to[ev.knob] = ev.value
+      this.touched(ev.knob, ev.value)
     } else if (!ev.down) {
       return
     } else if (ev.type === 'phonesMaster') {
-      this.hardware.cueMaster = !this.hardware.cueMaster
+      to.cueMaster = !to.cueMaster
     } else {
-      this.hardware.cue[ev.deck] = !this.hardware.cue[ev.deck]
+      to.cue[ev.deck] = !to.cue[ev.deck]
     }
     this.onChange(this.positions)
   }

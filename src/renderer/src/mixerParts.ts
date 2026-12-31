@@ -44,10 +44,10 @@ export function mixerDrags(session: Session): {
   channelDrag: (deck: DeckId, knob: ChannelKnob, span: number, reset?: number) => Drag
   sharedDrag: (knob: SharedKnob, span: number, direction: Drag['direction'], reset?: number) => Drag
 } {
-  // A drag counts as the hardware moving: the controller's next move takes over again.
+  // With a controller, a drag counts as it moving: its own next move takes over again.
   const channelDrag = (deck: DeckId, knob: ChannelKnob, span: number, reset?: number): Drag => ({
     value: () => session.mixer.positions.channels[deck][knob],
-    change: (value) => session.mixer.handle({ type: 'knob', deck, knob, value }),
+    change: (value) => session.mixer.press({ type: 'knob', deck, knob, value }),
     direction: 'up',
     span,
     reset
@@ -59,7 +59,7 @@ export function mixerDrags(session: Session): {
     reset?: number
   ): Drag => ({
     value: () => session.mixer.positions[knob],
-    change: (value) => session.mixer.handle({ type: 'sharedKnob', knob, value }),
+    change: (value) => session.mixer.press({ type: 'sharedKnob', knob, value }),
     direction,
     span,
     reset
